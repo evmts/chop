@@ -193,7 +193,7 @@ export const MiningServiceLive: Layer.Layer<MiningService, never, BlockchainServ
 								to: tx.to ?? null,
 								cumulativeGasUsed: cumulativeGas,
 								gasUsed: txGas,
-								contractAddress: null,
+								contractAddress: tx.contractAddress ?? null,
 								logs: [],
 								status: tx.status ?? 1,
 								effectiveGasPrice: tx.effectiveGasPrice ?? tx.gasPrice,

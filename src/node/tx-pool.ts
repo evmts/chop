@@ -40,6 +40,8 @@ export interface PoolTransaction {
 	readonly status?: number
 	/** Transaction type: 0 = legacy, 2 = EIP-1559 (for receipt creation during mining). */
 	readonly type?: number
+	/** Address created by a successful contract-creation tx (for receipt creation during mining). */
+	readonly contractAddress?: string
 }
 
 /** Transaction receipt — generated after mining. */

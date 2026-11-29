@@ -31,6 +31,21 @@ export interface ExecuteResult {
 	readonly output: Uint8Array
 	/** Gas consumed during execution. */
 	readonly gasUsed: bigint
+	/**
+	 * Storage writes from a successful execution, one per written slot.
+	 * Nothing is persisted by the EVM; transaction callers commit these and eth_call drops them.
+	 */
+	readonly storageWrites?: readonly StorageWrite[]
+}
+
+/** Final value written to one storage slot during execution. */
+export interface StorageWrite {
+	/** Contract address (20 bytes). */
+	readonly address: Uint8Array
+	/** Storage slot (32 bytes). */
+	readonly slot: Uint8Array
+	/** Value written. */
+	readonly value: bigint
 }
 
 /** Result of EVM execution with tracing. Extends ExecuteResult with structLogs. */
@@ -418,6 +433,49 @@ const bigintToAddress = (n: bigint): Uint8Array => {
 const formatStackEntry = (n: bigint): string => n.toString(16).padStart(64, "0")
 
 /**
+ * CODECOPY: pop destOffset, offset, size; copy bytecode[offset..offset+size)
+ * into memory, zero-padding past the end of code. Returns the gas charged,
+ * or an error message for underflow or out-of-range memory.
+ */
+const codeCopy = (stack: bigint[], memory: Uint8Array, bytecode: Uint8Array): bigint | string => {
+	const destOffset = stack.pop()
+	const offset = stack.pop()
+	const size = stack.pop()
+	if (destOffset === undefined || offset === undefined || size === undefined) {
+		return "CODECOPY: stack underflow"
+	}
+	if (destOffset + size > BigInt(memory.length)) {
+		return "CODECOPY: memory out of range"
+	}
+	const dest = Number(destOffset)
+	const length = Number(size)
+	memory.fill(0, dest, dest + length)
+	if (offset < BigInt(bytecode.length)) {
+		const start = Number(offset)
+		memory.set(bytecode.subarray(start, Math.min(start + length, bytecode.length)), dest)
+	}
+	return 3n + 3n * ((size + 31n) / 32n)
+}
+
+/** Spread into a success result so storageWrites appears only when a slot was written. */
+const storageWritesOf = (
+	storage: ReadonlyMap<bigint, bigint>,
+	address: Uint8Array | undefined,
+): { readonly storageWrites?: readonly StorageWrite[] } =>
+	storage.size === 0
+		? {}
+		: {
+				storageWrites: [...storage].map(([slot, value]) => ({
+					address: address ?? new Uint8Array(20),
+					slot: bigintToBytes32(slot),
+					value,
+				})),
+			}
+
+/** 2^256, for wrapping arithmetic. */
+const WORD = 1n << 256n
+
+/**
  * Minimal EVM interpreter supporting a subset of opcodes.
  * Used as a test double for EvmWasmService when the real WASM binary
  * is not available.
@@ -425,6 +483,7 @@ const formatStackEntry = (n: bigint): string => n.toString(16).padStart(64, "0")
  * Supported opcodes:
  * - 0x00 STOP
  * - 0x31 BALANCE (async only)
+ * - 0x39 CODECOPY
  * - 0x51 MLOAD
  * - 0x52 MSTORE
  * - 0x54 SLOAD (async only)
@@ -440,6 +499,8 @@ const runMiniEvm = (
 		const { bytecode } = params
 		const stack: bigint[] = []
 		const memory = new Uint8Array(4096)
+		// Slot → value written by SSTORE during this execution
+		const storage = new Map<bigint, bigint>()
 		let pc = 0
 		let gasUsed = 0n
 
@@ -451,7 +512,7 @@ const runMiniEvm = (
 			switch (opcode) {
 				case 0x00: {
 					// STOP
-					return { success: true, output: new Uint8Array(0), gasUsed }
+					return { success: true, output: new Uint8Array(0), gasUsed, ...storageWritesOf(storage, params.address) }
 				}
 
 				case 0x31: {
@@ -469,6 +530,17 @@ const runMiniEvm = (
 					}
 					pc++
 					gasUsed += 100n
+					break
+				}
+
+				case 0x39: {
+					// CODECOPY
+					const cost = codeCopy(stack, memory, bytecode)
+					if (typeof cost === "string") {
+						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
+					}
+					pc++
+					gasUsed += cost
 					break
 				}
 
@@ -507,7 +579,10 @@ const runMiniEvm = (
 						return yield* Effect.fail(new WasmExecutionError({ message: "SLOAD: stack underflow" }))
 					}
 					const slotBytes = bigintToBytes32(slot)
-					if (callbacks?.onStorageRead) {
+					const written = storage.get(slot)
+					if (written !== undefined) {
+						stack.push(written)
+					} else if (callbacks?.onStorageRead) {
 						const storageValue = yield* callbacks.onStorageRead(params.address ?? new Uint8Array(20), slotBytes)
 						stack.push(bytesToBigint(storageValue))
 					} else {
@@ -515,6 +590,66 @@ const runMiniEvm = (
 					}
 					pc++
 					gasUsed += 2100n
+					break
+				}
+
+				case 0x01: {
+					// ADD
+					const a = stack.pop()
+					const b = stack.pop()
+					if (a === undefined || b === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "ADD: stack underflow" }))
+					}
+					stack.push((a + b) % WORD)
+					pc++
+					gasUsed += 3n
+					break
+				}
+
+				case 0x36: {
+					// CALLDATASIZE
+					stack.push(BigInt(params.calldata?.length ?? 0))
+					pc++
+					gasUsed += 2n
+					break
+				}
+
+				case 0x55: {
+					// SSTORE (flat 20k gas; written slots are reported, not persisted)
+					const slot = stack.pop()
+					const value = stack.pop()
+					if (slot === undefined || value === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "SSTORE: stack underflow" }))
+					}
+					storage.set(slot, value)
+					pc++
+					gasUsed += 20000n
+					break
+				}
+
+				case 0x57: {
+					// JUMPI
+					const dest = stack.pop()
+					const cond = stack.pop()
+					if (dest === undefined || cond === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "JUMPI: stack underflow" }))
+					}
+					gasUsed += 10n
+					if (cond === 0n) {
+						pc++
+						break
+					}
+					if (dest >= BigInt(bytecode.length) || bytecode[Number(dest)] !== 0x5b) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "JUMPI: invalid jump destination" }))
+					}
+					pc = Number(dest)
+					break
+				}
+
+				case 0x5b: {
+					// JUMPDEST
+					pc++
+					gasUsed += 1n
 					break
 				}
 
@@ -541,7 +676,7 @@ const runMiniEvm = (
 					const start = Number(retOffset)
 					const end = start + Number(retSize)
 					const output = new Uint8Array(memory.buffer.slice(start, end))
-					return { success: true, output, gasUsed }
+					return { success: true, output, gasUsed, ...storageWritesOf(storage, params.address) }
 				}
 
 				case 0xfd: {
@@ -565,7 +700,7 @@ const runMiniEvm = (
 		}
 
 		// Fell off end of bytecode — implicit STOP
-		return { success: true, output: new Uint8Array(0), gasUsed }
+		return { success: true, output: new Uint8Array(0), gasUsed, ...storageWritesOf(storage, params.address) }
 	})
 
 // ---------------------------------------------------------------------------
@@ -584,6 +719,8 @@ const runMiniEvmWithTrace = (
 		const { bytecode } = params
 		const stack: bigint[] = []
 		const memory = new Uint8Array(4096)
+		// Slot → value written by SSTORE during this execution
+		const storage = new Map<bigint, bigint>()
 		const structLogs: StructLog[] = []
 		let pc = 0
 		let gasUsed = 0n
@@ -618,7 +755,13 @@ const runMiniEvmWithTrace = (
 			switch (opcode) {
 				case 0x00: {
 					// STOP
-					return { success: true, output: new Uint8Array(0), gasUsed, structLogs }
+					return {
+						success: true,
+						output: new Uint8Array(0),
+						gasUsed,
+						structLogs,
+						...storageWritesOf(storage, params.address),
+					}
 				}
 
 				case 0x31: {
@@ -636,6 +779,17 @@ const runMiniEvmWithTrace = (
 					}
 					pc++
 					gasUsed += 100n
+					break
+				}
+
+				case 0x39: {
+					// CODECOPY
+					const cost = codeCopy(stack, memory, bytecode)
+					if (typeof cost === "string") {
+						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
+					}
+					pc++
+					gasUsed += cost
 					break
 				}
 
@@ -674,7 +828,10 @@ const runMiniEvmWithTrace = (
 						return yield* Effect.fail(new WasmExecutionError({ message: "SLOAD: stack underflow" }))
 					}
 					const slotBytes = bigintToBytes32(slot)
-					if (callbacks?.onStorageRead) {
+					const written = storage.get(slot)
+					if (written !== undefined) {
+						stack.push(written)
+					} else if (callbacks?.onStorageRead) {
 						const storageValue = yield* callbacks.onStorageRead(params.address ?? new Uint8Array(20), slotBytes)
 						stack.push(bytesToBigint(storageValue))
 					} else {
@@ -682,6 +839,66 @@ const runMiniEvmWithTrace = (
 					}
 					pc++
 					gasUsed += 2100n
+					break
+				}
+
+				case 0x01: {
+					// ADD
+					const a = stack.pop()
+					const b = stack.pop()
+					if (a === undefined || b === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "ADD: stack underflow" }))
+					}
+					stack.push((a + b) % WORD)
+					pc++
+					gasUsed += 3n
+					break
+				}
+
+				case 0x36: {
+					// CALLDATASIZE
+					stack.push(BigInt(params.calldata?.length ?? 0))
+					pc++
+					gasUsed += 2n
+					break
+				}
+
+				case 0x55: {
+					// SSTORE (flat 20k gas; written slots are reported, not persisted)
+					const slot = stack.pop()
+					const value = stack.pop()
+					if (slot === undefined || value === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "SSTORE: stack underflow" }))
+					}
+					storage.set(slot, value)
+					pc++
+					gasUsed += 20000n
+					break
+				}
+
+				case 0x57: {
+					// JUMPI
+					const dest = stack.pop()
+					const cond = stack.pop()
+					if (dest === undefined || cond === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "JUMPI: stack underflow" }))
+					}
+					gasUsed += 10n
+					if (cond === 0n) {
+						pc++
+						break
+					}
+					if (dest >= BigInt(bytecode.length) || bytecode[Number(dest)] !== 0x5b) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "JUMPI: invalid jump destination" }))
+					}
+					pc = Number(dest)
+					break
+				}
+
+				case 0x5b: {
+					// JUMPDEST
+					pc++
+					gasUsed += 1n
 					break
 				}
 
@@ -708,7 +925,7 @@ const runMiniEvmWithTrace = (
 					const start = Number(retOffset)
 					const end = start + Number(retSize)
 					const output = new Uint8Array(memory.buffer.slice(start, end))
-					return { success: true, output, gasUsed, structLogs }
+					return { success: true, output, gasUsed, structLogs, ...storageWritesOf(storage, params.address) }
 				}
 
 				case 0xfd: {
@@ -732,7 +949,13 @@ const runMiniEvmWithTrace = (
 		}
 
 		// Fell off end of bytecode — implicit STOP
-		return { success: true, output: new Uint8Array(0), gasUsed, structLogs }
+		return {
+			success: true,
+			output: new Uint8Array(0),
+			gasUsed,
+			structLogs,
+			...storageWritesOf(storage, params.address),
+		}
 	})
 
 // ---------------------------------------------------------------------------

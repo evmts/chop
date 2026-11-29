@@ -1,6 +1,8 @@
 import { Effect } from "effect"
-import { hexToBytes } from "../evm/conversions.js"
+import { Address } from "voltaire-effect"
+import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { ConversionError } from "../evm/errors.js"
+import type { StorageWrite } from "../evm/wasm.js"
 import { calculateIntrinsicGas } from "../evm/intrinsic-gas.js"
 import type { TevmNodeShape } from "../node/index.js"
 import {
@@ -94,6 +96,88 @@ const safeHexToBytes = (hex: string): Effect.Effect<Uint8Array, ConversionError>
 	Effect.try({
 		try: () => hexToBytes(hex),
 		catch: (e) => e as ConversionError,
+	})
+
+/** EIP-170 runtime code size limit. */
+const MAX_CODE_SIZE = 24_576
+
+/** Gas charged per byte of deployed runtime code. */
+const CODE_DEPOSIT_GAS_PER_BYTE = 200n
+
+/** Outcome of running a transaction's EVM code (init code or a contract call). */
+interface ExecutionOutcome {
+	/** 1 on success, 0 on revert or exceptional halt. */
+	readonly status: 0 | 1
+	/** Execution gas, plus code-deposit gas for creates (excludes intrinsic gas). */
+	readonly gasUsed: bigint
+	/** Executing address: the CREATE address or the call target (lowercase 0x hex). */
+	readonly address: string
+	/** Runtime code to deploy. Empty for calls and failed creates. */
+	readonly code: Uint8Array
+	/** Storage writes to commit. Empty unless status is 1. */
+	readonly storageWrites: readonly StorageWrite[]
+}
+
+/**
+ * Run init code at the CREATE address, or the code at `to` with calldata.
+ * Returns undefined for a call to an address without code.
+ * Revert keeps the execution gas; any exceptional halt consumes all execution gas.
+ */
+const executeTransaction = (
+	node: TevmNodeShape,
+	tx: {
+		readonly from: string
+		readonly to?: string
+		readonly nonce: bigint
+		readonly data: Uint8Array
+		readonly value: bigint
+		readonly gas: bigint
+	},
+): Effect.Effect<ExecutionOutcome | undefined, ConversionError> =>
+	Effect.gen(function* () {
+		const isCreate = tx.to === undefined
+		let target: Uint8Array
+		let bytecode: Uint8Array
+		if (tx.to === undefined) {
+			const sender = yield* Address.fromHex(tx.from).pipe(Effect.orDie)
+			target = yield* Address.calculateCreateAddress(sender, tx.nonce).pipe(Effect.orDie)
+			bytecode = tx.data
+		} else {
+			target = yield* safeHexToBytes(tx.to)
+			bytecode = (yield* node.hostAdapter.getAccount(target)).code
+			if (bytecode.length === 0) return undefined
+		}
+		const address = bytesToHex(target).toLowerCase()
+		const halted: ExecutionOutcome = {
+			status: 0,
+			gasUsed: tx.gas,
+			address,
+			code: new Uint8Array(0),
+			storageWrites: [],
+		}
+
+		const result = yield* node.evm
+			.executeAsync(
+				{
+					bytecode,
+					caller: yield* safeHexToBytes(tx.from),
+					address: target,
+					value: bigintToBytes32(tx.value),
+					gas: tx.gas,
+					...(isCreate ? {} : { calldata: tx.data }),
+				},
+				node.hostAdapter.hostCallbacks,
+			)
+			.pipe(Effect.option)
+
+		if (result._tag === "None") return halted
+		const { success, output, gasUsed, storageWrites = [] } = result.value
+		if (!success) return { ...halted, gasUsed }
+
+		const code = isCreate ? output : new Uint8Array(0)
+		const total = gasUsed + BigInt(code.length) * CODE_DEPOSIT_GAS_PER_BYTE
+		if (code.length > MAX_CODE_SIZE || code[0] === 0xef || total > tx.gas) return halted
+		return { status: 1, gasUsed: total, address, code, storageWrites }
 	})
 
 // ---------------------------------------------------------------------------
@@ -226,26 +310,54 @@ export const sendTransactionHandler =
 			// 8. Compute tx hash (deterministic from sender + nonce)
 			const txHash = computeTxHash(params.from, txNonce)
 
-			// 9. For simple transfers, gasUsed = intrinsicGas
-			//    For contract calls, we'd run EVM and get actual gas used
-			const gasUsed = intrinsicGas
+			// 9. Transfers to accounts without code use gasUsed = intrinsicGas.
+			//    Creates run init code and deploy its RETURN output; calls run the code at `to`.
+			const execution = yield* executeTransaction(node, {
+				from: params.from,
+				...(params.to !== undefined ? { to: params.to } : {}),
+				nonce: txNonce,
+				data: calldataBytes,
+				value,
+				gas: gasLimit - intrinsicGas,
+			})
+			const gasUsed = intrinsicGas + (execution?.gasUsed ?? 0n)
+			const succeeded = execution === undefined || execution.status === 1
+			const transferred = succeeded ? value : 0n
 
 			// 10. Update sender: nonce = txNonce + 1, balance -= (value + gasUsed * effectiveGasPrice)
-			const actualCost = value + gasUsed * effectiveGasPrice
+			const actualCost = transferred + gasUsed * effectiveGasPrice
 			yield* node.hostAdapter.setAccount(fromBytes, {
 				...senderAccount,
 				nonce: txNonce + 1n,
 				balance: senderAccount.balance - actualCost,
 			})
 
-			// 11. Transfer value to recipient (if not create and value > 0)
-			if (params.to && value > 0n) {
+			// 11. Transfer value to recipient (if not create, succeeded, and value > 0)
+			if (params.to && succeeded && value > 0n) {
 				const toBytes = yield* safeHexToBytes(params.to)
 				const recipientAccount = yield* node.hostAdapter.getAccount(toBytes)
 				yield* node.hostAdapter.setAccount(toBytes, {
 					...recipientAccount,
 					balance: recipientAccount.balance + value,
 				})
+			}
+			const deployed = isCreate && execution?.status === 1 ? execution : undefined
+			if (deployed) {
+				const createdBytes = yield* safeHexToBytes(deployed.address)
+				const created = yield* node.hostAdapter.getAccount(createdBytes)
+				yield* node.hostAdapter.setAccount(createdBytes, {
+					...created,
+					nonce: 1n,
+					balance: created.balance + value,
+					code: deployed.code,
+					// Same non-empty code marker as anvil_setCode
+					codeHash: deployed.code.length > 0 ? new Uint8Array(32).fill(1) : new Uint8Array(32),
+				})
+			}
+
+			// 11b. Commit storage writes from successful execution (the account exists by now).
+			for (const write of execution?.storageWrites ?? []) {
+				yield* node.hostAdapter.setStorage(write.address, write.slot, write.value).pipe(Effect.orDie)
 			}
 
 			// 12. Store transaction in pool as PENDING (no block info yet).
@@ -261,8 +373,9 @@ export const sendTransactionHandler =
 				data: params.data ?? "0x",
 				gasUsed,
 				effectiveGasPrice,
-				status: 1,
+				status: execution?.status ?? 1,
 				type: params.maxFeePerGas !== undefined ? 2 : 0,
+				...(deployed ? { contractAddress: deployed.address } : {}),
 			})
 
 			// 13. Auto-mine if in auto mode — mine(1) creates block, marks tx mined, creates receipt.

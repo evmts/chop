@@ -8,10 +8,16 @@
 /** Map opcode byte values to human-readable names. */
 export const OPCODE_NAMES: Record<number, string> = {
 	0: "STOP",
+	1: "ADD",
 	49: "BALANCE",
+	54: "CALLDATASIZE",
+	57: "CODECOPY",
 	81: "MLOAD",
 	82: "MSTORE",
 	84: "SLOAD",
+	85: "SSTORE",
+	87: "JUMPI",
+	91: "JUMPDEST",
 	96: "PUSH1",
 	243: "RETURN",
 	253: "REVERT",
@@ -21,10 +27,16 @@ export const OPCODE_NAMES: Record<number, string> = {
 /** Gas cost per opcode for the mini EVM interpreter. */
 export const OPCODE_GAS_COSTS: Record<number, bigint> = {
 	0: 0n, // STOP
+	1: 3n, // ADD
 	49: 100n, // BALANCE
+	54: 2n, // CALLDATASIZE
+	57: 3n, // CODECOPY (plus 3 per word)
 	81: 3n, // MLOAD
 	82: 3n, // MSTORE
 	84: 2100n, // SLOAD
+	85: 20000n, // SSTORE (flat)
+	87: 10n, // JUMPI
+	91: 1n, // JUMPDEST
 	96: 3n, // PUSH1
 	243: 0n, // RETURN
 	253: 0n, // REVERT
