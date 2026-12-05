@@ -697,4 +697,47 @@ describe("EvmWasmService — executeAsync edge cases", () => {
 			expect(result).toBeInstanceOf(WasmExecutionError)
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
+
+	it.effect("JUMPI infinite loop halts with Out of gas in both executeAsync and executeWithTrace", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			// 00: JUMPDEST  01: PUSH1 0x01  03: PUSH1 0x00  05: JUMPI
+			const loop = new Uint8Array([0x5b, 0x60, 0x01, 0x60, 0x00, 0x57])
+
+			const asyncErr = yield* evm
+				.executeAsync({ bytecode: loop, gas: 100n }, {})
+				.pipe(Effect.catchTag("WasmExecutionError", (e) => Effect.succeed(e)))
+			expect(asyncErr).toBeInstanceOf(WasmExecutionError)
+			expect((asyncErr as WasmExecutionError).message).toBe("Out of gas")
+
+			const traceErr = yield* evm
+				.executeWithTrace({ bytecode: loop, gas: 100n }, {})
+				.pipe(Effect.catchTag("WasmExecutionError", (e) => Effect.succeed(e)))
+			expect(traceErr).toBeInstanceOf(WasmExecutionError)
+			expect((traceErr as WasmExecutionError).message).toBe("Out of gas")
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+
+	it.effect("JUMPI rejects jumping into a 0x5b immediate byte of PUSH1", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			// 00: PUSH1 0x5b (byte at index 1 is push data, NOT a valid JUMPDEST)
+			// 02: PUSH1 0x01 (cond = 1)
+			// 04: PUSH1 0x01 (dest = 1)
+			// 06: JUMPI
+			const bytecode = new Uint8Array([0x60, 0x5b, 0x60, 0x01, 0x60, 0x01, 0x57])
+
+			const asyncErr = yield* evm
+				.executeAsync({ bytecode, gas: 10_000n }, {})
+				.pipe(Effect.catchTag("WasmExecutionError", (e) => Effect.succeed(e)))
+			expect(asyncErr).toBeInstanceOf(WasmExecutionError)
+			expect((asyncErr as WasmExecutionError).message).toBe("JUMPI: invalid jump destination")
+
+			const traceErr = yield* evm
+				.executeWithTrace({ bytecode, gas: 10_000n }, {})
+				.pipe(Effect.catchTag("WasmExecutionError", (e) => Effect.succeed(e)))
+			expect(traceErr).toBeInstanceOf(WasmExecutionError)
+			expect((traceErr as WasmExecutionError).message).toBe("JUMPI: invalid jump destination")
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
 })

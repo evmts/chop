@@ -476,17 +476,39 @@ const storageWritesOf = (
 const WORD = 1n << 256n
 
 /**
+ * Collect valid JUMPDEST bytecode offsets, skipping PUSH1..PUSH32 immediate bytes
+ * per EVM Yellow Paper jumpdest analysis.
+ */
+const collectValidJumpDests = (bytecode: Uint8Array): Set<number> => {
+	const dests = new Set<number>()
+	for (let i = 0; i < bytecode.length; i++) {
+		const op = bytecode[i]
+		if (op === 0x5b) {
+			dests.add(i)
+		} else if (op !== undefined && op >= 0x60 && op <= 0x7f) {
+			i += op - 0x5f
+		}
+	}
+	return dests
+}
+
+/**
  * Minimal EVM interpreter supporting a subset of opcodes.
  * Used as a test double for EvmWasmService when the real WASM binary
  * is not available.
  *
  * Supported opcodes:
  * - 0x00 STOP
+ * - 0x01 ADD
  * - 0x31 BALANCE (async only)
+ * - 0x36 CALLDATASIZE
  * - 0x39 CODECOPY
  * - 0x51 MLOAD
  * - 0x52 MSTORE
  * - 0x54 SLOAD (async only)
+ * - 0x55 SSTORE
+ * - 0x57 JUMPI
+ * - 0x5b JUMPDEST
  * - 0x60 PUSH1
  * - 0xf3 RETURN
  * - 0xfd REVERT
@@ -501,6 +523,8 @@ const runMiniEvm = (
 		const memory = new Uint8Array(4096)
 		// Slot → value written by SSTORE during this execution
 		const storage = new Map<bigint, bigint>()
+		const validJumpDests = collectValidJumpDests(bytecode)
+		const gasLimit = params.gas ?? 10_000_000n
 		let pc = 0
 		let gasUsed = 0n
 
@@ -639,7 +663,7 @@ const runMiniEvm = (
 						pc++
 						break
 					}
-					if (dest >= BigInt(bytecode.length) || bytecode[Number(dest)] !== 0x5b) {
+					if (dest >= BigInt(bytecode.length) || !validJumpDests.has(Number(dest))) {
 						return yield* Effect.fail(new WasmExecutionError({ message: "JUMPI: invalid jump destination" }))
 					}
 					pc = Number(dest)
@@ -697,6 +721,10 @@ const runMiniEvm = (
 						new WasmExecutionError({ message: `Unsupported opcode: 0x${opcode.toString(16).padStart(2, "0")}` }),
 					)
 			}
+
+			if (gasUsed > gasLimit) {
+				return yield* Effect.fail(new WasmExecutionError({ message: "Out of gas" }))
+			}
 		}
 
 		// Fell off end of bytecode — implicit STOP
@@ -721,6 +749,7 @@ const runMiniEvmWithTrace = (
 		const memory = new Uint8Array(4096)
 		// Slot → value written by SSTORE during this execution
 		const storage = new Map<bigint, bigint>()
+		const validJumpDests = collectValidJumpDests(bytecode)
 		const structLogs: StructLog[] = []
 		let pc = 0
 		let gasUsed = 0n
@@ -888,7 +917,7 @@ const runMiniEvmWithTrace = (
 						pc++
 						break
 					}
-					if (dest >= BigInt(bytecode.length) || bytecode[Number(dest)] !== 0x5b) {
+					if (dest >= BigInt(bytecode.length) || !validJumpDests.has(Number(dest))) {
 						return yield* Effect.fail(new WasmExecutionError({ message: "JUMPI: invalid jump destination" }))
 					}
 					pc = Number(dest)
@@ -946,6 +975,10 @@ const runMiniEvmWithTrace = (
 						new WasmExecutionError({ message: `Unsupported opcode: 0x${opcode.toString(16).padStart(2, "0")}` }),
 					)
 			}
+
+			if (gasUsed > gasLimit) {
+				return yield* Effect.fail(new WasmExecutionError({ message: "Out of gas" }))
+			}
 		}
 
 		// Fell off end of bytecode — implicit STOP
@@ -964,8 +997,9 @@ const runMiniEvmWithTrace = (
 
 /**
  * Test layer using a pure TypeScript mini EVM interpreter.
- * No WASM binary required. Supports PUSH1, MSTORE, MLOAD, RETURN,
- * STOP, SLOAD (async), BALANCE (async), and REVERT.
+ * No WASM binary required. Supports STOP, ADD, BALANCE (async), CALLDATASIZE,
+ * CODECOPY, MLOAD, MSTORE, SLOAD (async), SSTORE, JUMPI, JUMPDEST, PUSH1,
+ * RETURN, and REVERT.
  */
 export const EvmWasmTest: Layer.Layer<EvmWasmService, never, never> = Layer.scoped(
 	EvmWasmService,

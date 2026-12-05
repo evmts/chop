@@ -150,7 +150,7 @@ chop node [options]
 | `--fork-url <url>` | Fork from an RPC endpoint |
 | `--fork-block-number <n>` | Pin fork to a specific block |
 
-The node binds to loopback and uses well-known development keys by default. It rejects browser-originated requests and request bodies over 1 MiB. It supports account funding, balance and block queries, transaction bookkeeping, snapshots, and selected Anvil-compatible methods. Its execution engine implements a limited opcode set, and contract creation transactions do not install runtime bytecode. Use a local Anvil instance for full Solidity contract execution and deployment. Full in-process execution is tracked in [#30](https://github.com/evmts/chop/issues/30).
+The node binds to loopback and uses well-known development keys by default. It rejects browser-originated requests and request bodies over 1 MiB. It supports account funding, balance and block queries, transaction bookkeeping, snapshots, and selected Anvil-compatible methods. Its in-process execution engine runs contract creation init code (installing returned runtime bytecode), persists `SSTORE` writes, and serves `eth_call` reads, but implements a limited opcode subset. Use a local Anvil instance for full Solidity contract execution and deployment. Full in-process EVM execution is tracked in [#30](https://github.com/evmts/chop/issues/30).
 
 ### Solidity Compiler
 
@@ -164,6 +164,7 @@ The bundled solc-js compiler builds file or inline sources without a separate co
 
 | Option | Description |
 |--------|-------------|
+| `--source <solidity>` | Compile inline Solidity source instead of a file path |
 | `--format json\|hex\|combined` | Structured compiler output, creation bytecode, or readable ABI and bytecode |
 | `--contract <name>` | Select a contract when an entry file defines several |
 | `--optimize`, `--optimizer-runs <n>` | Enable the optimizer and set its runs (default 200) |
@@ -198,8 +199,7 @@ Run `bun dist/bin/chop.js` in a source checkout or `bun run --bun "$(command -v 
 6. **Transactions** -- Transaction list with decoded calldata
 7. **Settings** -- Node configuration (mining mode, gas limit, etc.)
 8. **State Inspector** -- Tree browser for account storage with edit support
-
-9. **Compiler** — Select a Solidity file in the current directory, compile it, and inspect diagnostics, ABI, and bytecode.
+9. **Compiler** -- Select a Solidity file in the current directory, compile it, and inspect diagnostics, ABI, and bytecode
 
 Press `1`–`9` to switch tabs, `?` for help, and `q` to quit. In Settings, press `g`, then `y`, to replace the ten funded test accounts and invalidate saved snapshots. Press `4` to see the new address list. In Compiler, use `j/k` to select a file and Enter to compile. Supply `--rpc-url http://127.0.0.1:8545` at TUI startup to enable `d` followed by Enter to submit the selected contract from the first unlocked account.
 
@@ -269,6 +269,7 @@ src/
   cli/             Command definitions and CLI framework
   compiler/        Solidity compilation, watch mode, and loopback deployment
   handlers/        Pure business logic (Effect-based)
+  procedures/      JSON-RPC procedure adapters (eth_*, anvil_*, evm_*, debug_*)
   evm/             Test interpreter and optional WASM adapter
   state/           World state, journal, account management
   blockchain/      Block store, chain management

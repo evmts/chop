@@ -96,6 +96,38 @@ it("runs the packaged local RPC server on a dynamic port", { timeout: 20_000 }, 
 		expect(blocked.status).toBe(403)
 		const oversized = await fetch(url, { method: "POST", body: " ".repeat(1024 * 1024 + 1) })
 		expect(oversized.status).toBe(413)
+
+		// Contract deployment, state mutation, eth_call read, and revert over packaged chop node HTTP RPC
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+		const runtime = "60005460010160005536600e57005b60006000fd"
+		const init = `0x602a6000556014601160003960146000f3${runtime}`
+		const slot0 = `0x${"00".repeat(32)}`
+
+		const deployHash = await rpc(url, "eth_sendTransaction", [{ from, data: init }])
+		const deployReceipt = (await rpc(url, "eth_getTransactionReceipt", [deployHash])) as {
+			status: string
+			contractAddress: string
+		}
+		expect(deployReceipt.status).toBe("0x1")
+		expect(deployReceipt.contractAddress).toMatch(/^0x[0-9a-f]{40}$/)
+		expect(await rpc(url, "eth_getCode", [deployReceipt.contractAddress, "latest"])).toBe(`0x${runtime}`)
+		expect(await rpc(url, "eth_getStorageAt", [deployReceipt.contractAddress, slot0, "latest"])).toBe(
+			`0x${(42).toString(16).padStart(64, "0")}`,
+		)
+
+		// State-mutating call increments slot 0 to 43
+		const incHash = await rpc(url, "eth_sendTransaction", [{ from, to: deployReceipt.contractAddress, data: "0x" }])
+		expect(await rpc(url, "eth_getTransactionReceipt", [incHash])).toMatchObject({ status: "0x1" })
+		expect(await rpc(url, "eth_getStorageAt", [deployReceipt.contractAddress, slot0, "latest"])).toBe(
+			`0x${(43).toString(16).padStart(64, "0")}`,
+		)
+
+		// Reverting call (non-empty calldata) fails with status 0x0 and leaves slot 0 at 43
+		const revHash = await rpc(url, "eth_sendTransaction", [{ from, to: deployReceipt.contractAddress, data: "0x01" }])
+		expect(await rpc(url, "eth_getTransactionReceipt", [revHash])).toMatchObject({ status: "0x0" })
+		expect(await rpc(url, "eth_getStorageAt", [deployReceipt.contractAddress, slot0, "latest"])).toBe(
+			`0x${(43).toString(16).padStart(64, "0")}`,
+		)
 	} finally {
 		await node.stop()
 	}

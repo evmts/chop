@@ -1,7 +1,9 @@
 import { Effect } from "effect"
 import fc from "fast-check"
 import { expect, it } from "vitest"
+import { Keccak256 } from "voltaire-effect"
 import { abiDecodeHandler, abiEncodeHandler } from "../src/cli/commands/abi.js"
+import { computeAddressHandler, toCheckSumAddressHandler } from "../src/cli/commands/address.js"
 import { bigintToBytes32, bytesToBigint, bytesToHex, hexToBytes } from "../src/evm/conversions.js"
 
 const uint256 = fc.bigInt({ min: 0n, max: (1n << 256n) - 1n })
@@ -35,6 +37,53 @@ it("round-trips typed calldata values including full-width uint256", async () =>
 			const decoded = await Effect.runPromise(abiDecodeHandler(signature, encoded))
 			expect(decoded).toEqual([String(value), String(flag), hex])
 		}),
+		{ numRuns: 150 },
+	)
+})
+
+it("EIP-55 checksumming is idempotent and case-insensitive on input", async () => {
+	await fc.assert(
+		fc.asyncProperty(fc.uint8Array({ minLength: 20, maxLength: 20 }), async (rawBytes) => {
+			const lower = bytesToHex(rawBytes)
+			const upper = `0x${lower.slice(2).toUpperCase()}`
+			const checksummed = await Effect.runPromise(
+				toCheckSumAddressHandler(lower).pipe(Effect.provide(Keccak256.KeccakLive)),
+			)
+			const fromUpper = await Effect.runPromise(
+				toCheckSumAddressHandler(upper).pipe(Effect.provide(Keccak256.KeccakLive)),
+			)
+			const twice = await Effect.runPromise(
+				toCheckSumAddressHandler(checksummed).pipe(Effect.provide(Keccak256.KeccakLive)),
+			)
+			expect(checksummed.toLowerCase()).toBe(lower)
+			expect(fromUpper).toBe(checksummed)
+			expect(twice).toBe(checksummed)
+		}),
+		{ numRuns: 200 },
+	)
+})
+
+it("CREATE address computation is deterministic and distinct across consecutive nonces", async () => {
+	await fc.assert(
+		fc.asyncProperty(
+			fc.uint8Array({ minLength: 20, maxLength: 20 }),
+			fc.bigInt({ min: 0n, max: 1_000_000n }),
+			async (rawBytes, nonce) => {
+				const deployer = bytesToHex(rawBytes)
+				const addrA = await Effect.runPromise(
+					computeAddressHandler(deployer, String(nonce)).pipe(Effect.provide(Keccak256.KeccakLive)),
+				)
+				const addrB = await Effect.runPromise(
+					computeAddressHandler(deployer, String(nonce)).pipe(Effect.provide(Keccak256.KeccakLive)),
+				)
+				const nextAddr = await Effect.runPromise(
+					computeAddressHandler(deployer, String(nonce + 1n)).pipe(Effect.provide(Keccak256.KeccakLive)),
+				)
+				expect(addrA).toBe(addrB)
+				expect(addrA).toMatch(/^0x[0-9a-fA-F]{40}$/)
+				expect(nextAddr).not.toBe(addrA)
+			},
+		),
 		{ numRuns: 150 },
 	)
 })
