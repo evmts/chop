@@ -2,8 +2,8 @@ import { Effect } from "effect"
 import { Address } from "voltaire-effect"
 import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { ConversionError } from "../evm/errors.js"
-import type { StorageWrite } from "../evm/wasm.js"
 import { calculateIntrinsicGas } from "../evm/intrinsic-gas.js"
+import type { StorageWrite } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import {
 	InsufficientBalanceError,
