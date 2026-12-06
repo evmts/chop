@@ -23,6 +23,14 @@ describe("estimateGasHandler", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
+	it.effect("includes the Prague calldata floor in a transfer estimate", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const gas = yield* estimateGasHandler(node)({ to: `0x${"22".repeat(20)}`, data: "0x00ff" })
+			expect(gas).toBe(21050n)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
 	it.effect("returns bigint type", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService

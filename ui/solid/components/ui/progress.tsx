@@ -68,7 +68,7 @@ export const Progress = <T extends ValidComponent = 'div'>(props: PolymorphicPro
 	const [local, rest] = splitProps(props as ProgressProps, ['class', 'children', 'fillClass', 'size', 'indeterminate'])
 
 	return (
-		<ProgressPrimitive class={cn('flex w-full flex-col gap-2', local.class)} {...rest}>
+		<ProgressPrimitive indeterminate={local.indeterminate ?? false} class={cn('flex w-full flex-col gap-2', local.class)} {...rest}>
 			{local.children}
 			<ProgressPrimitive.Track class={progressTrackVariants({ size: local.size })}>
 				<ProgressPrimitive.Fill

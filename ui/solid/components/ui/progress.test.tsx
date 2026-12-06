@@ -60,12 +60,14 @@ describe('Progress Component', () => {
 			const { container } = render(() => <Progress indeterminate value={0} />)
 			const fill = container.querySelector('.animate-pulse')
 			expect(fill).toBeInTheDocument()
+			expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow')
 		})
 
 		it('should not animate when indeterminate is false', () => {
 			const { container } = render(() => <Progress indeterminate={false} value={50} />)
 			const fill = container.querySelector('.animate-pulse')
 			expect(fill).not.toBeInTheDocument()
+			expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
 		})
 	})
 

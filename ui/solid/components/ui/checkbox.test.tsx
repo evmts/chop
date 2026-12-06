@@ -155,7 +155,7 @@ describe('Checkbox Components', () => {
 	describe('Size Variants', () => {
 		it('should render small size', () => {
 			render(() => (
-				<Checkbox>
+				<Checkbox checked>
 					<CheckboxControl size="sm" />
 				</Checkbox>
 			))
@@ -163,6 +163,7 @@ describe('Checkbox Components', () => {
 			const control = screen.getByRole('checkbox').nextElementSibling
 			expect(control).toHaveClass('h-3')
 			expect(control).toHaveClass('w-3')
+			expect(control?.querySelector('svg')).toHaveClass('h-3', 'w-3')
 		})
 
 		it('should render medium size (default)', () => {
@@ -191,7 +192,7 @@ describe('Checkbox Components', () => {
 
 		it('should scale icon size with checkbox size', () => {
 			render(() => (
-				<Checkbox>
+				<Checkbox checked>
 					<CheckboxControl size="lg" data-testid="large" />
 				</Checkbox>
 			))

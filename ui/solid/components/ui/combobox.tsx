@@ -25,7 +25,7 @@ type comboboxInputProps<T extends ValidComponent = 'input'> = VoidProps<
 export const ComboboxInput = <T extends ValidComponent = 'input'>(
 	props: PolymorphicProps<T, comboboxInputProps<T>>,
 ) => {
-	const [local, rest] = splitProps(props as comboboxInputProps, ['class'])
+	const [local, rest] = splitProps(props as comboboxInputProps, ['class', 'onKeyDown'])
 
 	return (
 		<ComboboxPrimitive.Input
@@ -33,6 +33,14 @@ export const ComboboxInput = <T extends ValidComponent = 'input'>(
 				'h-full bg-transparent text-sm placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
 				local.class,
 			)}
+			onKeyDown={(event) => {
+				// Escape dismisses the open list. Keep parent dialogs from handling the same key.
+				if (event.key === 'Escape' && event.currentTarget.getAttribute('aria-expanded') === 'true') {
+					event.stopImmediatePropagation()
+				}
+				if (typeof local.onKeyDown === 'function') local.onKeyDown(event)
+				else if (local.onKeyDown) local.onKeyDown[0](local.onKeyDown[1], event)
+			}}
 			{...rest}
 		/>
 	)

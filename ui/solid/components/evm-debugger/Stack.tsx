@@ -1,7 +1,7 @@
 import { isMobile } from '@solid-primitives/platform'
 import CopyIcon from 'lucide-solid/icons/copy'
 import RectangleEllipsisIcon from 'lucide-solid/icons/rectangle-ellipsis'
-import { type Component, For, Show } from 'solid-js'
+import { type Component, createMemo, For, Show } from 'solid-js'
 import { toast } from 'solid-sonner'
 import Code from '~/components/Code'
 import InfoTooltip from '~/components/InfoTooltip'
@@ -25,9 +25,9 @@ interface StackProps {
 	state: EvmState
 }
 
-const Stack: Component<StackProps> = ({ state }) => {
+const Stack: Component<StackProps> = (props) => {
 	// CRITICAL FIX: Use spread operator to avoid mutating original array
-	const reversedStack = () => [...state.stack].reverse()
+	const reversedStack = createMemo(() => [...props.state.stack].reverse())
 
 	const handleCopy = (item: string, index: number) => {
 		try {
@@ -43,19 +43,18 @@ const Stack: Component<StackProps> = ({ state }) => {
 		}
 	}
 
-	const stack = reversedStack()
 
 	return (
 		<Card class="overflow-hidden">
 			<CardHeader class="border-b p-3">
 				<div class="flex items-center justify-between">
-					<CardTitle class="text-sm">Stack ({stack.length})</CardTitle>
+					<CardTitle class="text-sm">Stack ({reversedStack().length})</CardTitle>
 					<InfoTooltip>Top of stack at bottom</InfoTooltip>
 				</div>
 			</CardHeader>
 			<CardContent class="max-h-[300px] overflow-y-auto p-0">
 				<Show
-					when={stack.length > 0}
+					when={reversedStack().length > 0}
 					fallback={
 						<div class="flex items-center justify-center gap-2 p-8 text-muted-foreground text-sm italic">
 							<RectangleEllipsisIcon class="h-5 w-5" />
@@ -64,11 +63,11 @@ const Stack: Component<StackProps> = ({ state }) => {
 					}
 				>
 					<div class="divide-y">
-						<For each={stack}>
+						<For each={reversedStack()}>
 							{(item, index) => (
 								<div class="group flex justify-between px-4 py-1.5 transition-colors hover:bg-muted/50">
 									<div class="flex items-center">
-										<span class="w-16 font-medium text-muted-foreground text-xs">{stack.length - 1 - index()}:</span>
+										<span class="w-16 font-medium text-muted-foreground text-xs">{reversedStack().length - 1 - index()}:</span>
 										<Code class="break-all text-sm">{isMobile ? formatHex(item) : item}</Code>
 									</div>
 									<Button

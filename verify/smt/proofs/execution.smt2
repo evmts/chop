@@ -1,0 +1,16 @@
+(set-logic QF_LIA)
+(declare-const standard Int)
+(declare-const floorGas Int)
+(declare-const gasLimit Int)
+(declare-const execution Int)
+(define-fun minimum () Int (ite (> floorGas standard) floorGas standard))
+; Admitted transaction and execution respecting the budget passed to the EVM.
+(assert (and (>= standard 0) (>= floorGas 0) (>= gasLimit minimum)
+             (<= 0 execution) (<= execution (- gasLimit standard))))
+(define-fun cost () Int (+ standard execution))
+(define-fun charged () Int (ite (< cost minimum) minimum cost))
+(check-sat)
+; Settlement both honors the floor and stays within the reservation.
+(assert (not (and (<= minimum charged) (<= cost charged) (<= charged gasLimit)
+                  (= charged (ite (< cost floorGas) floorGas cost)))))
+(check-sat)

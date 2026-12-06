@@ -1,0 +1,33 @@
+name: EVM verification
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y elan z3
+      - run: lake build
+        working-directory: verify/lean
+      - run: python3 verify/lean/check_axioms.py
+      - run: python3 verify/smt/run_smt_suite.py
+      - run: python3 verify/smt/check_mutation.py
+      - run: python3 scripts/check-safety-audit.py
+  browser:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run test:coverage -- --run --maxWorkers=2
+      - run: npm run build

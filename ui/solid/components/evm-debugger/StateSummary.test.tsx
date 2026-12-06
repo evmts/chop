@@ -1,3 +1,4 @@
+import { createSignal } from 'solid-js'
 import { render, screen } from '@solidjs/testing-library'
 import { describe, it, expect, beforeEach } from 'vitest'
 import StateSummary from './StateSummary'
@@ -174,14 +175,12 @@ describe('StateSummary', () => {
 			expect(screen.getByText(/\/ 5/)).toBeInTheDocument()
 		})
 
-		it('should use createMemo for performance optimization', () => {
-			const { rerender } = render(() => <StateSummary state={mockState} isUpdating={false} />)
-
-			// Re-render with same state
-			rerender(() => <StateSummary state={mockState} isUpdating={false} />)
-
-			// Should still display correct total
+		it('updates the instruction total when the execution blocks change', () => {
+			const [state, setState] = createSignal(mockState)
+			render(() => <StateSummary state={state()} isUpdating={false} />)
 			expect(screen.getByText(/\/ 5/)).toBeInTheDocument()
+			setState({ ...mockState, blocks: [] })
+			expect(screen.getByText(/\/ 0/)).toBeInTheDocument()
 		})
 
 		it('should handle empty blocks array', () => {
@@ -301,7 +300,7 @@ describe('StateSummary', () => {
 
 			render(() => <StateSummary state={state} isUpdating={false} />)
 
-			expect(screen.getByText('0')).toBeInTheDocument()
+			expect(screen.getByText('Gas Left').nextElementSibling).toHaveTextContent(/^0$/)
 			expect(screen.getByText('critical')).toBeInTheDocument()
 		})
 

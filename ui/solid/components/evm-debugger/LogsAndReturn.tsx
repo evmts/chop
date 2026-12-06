@@ -26,7 +26,7 @@ interface LogsAndReturnProps {
 	state: EvmState
 }
 
-const LogsAndReturn: Component<LogsAndReturnProps> = ({ state }) => {
+const LogsAndReturn: Component<LogsAndReturnProps> = (props) => {
 	const [activeTab, setActiveTab] = createSignal('returnData')
 
 	// Maximum content length before truncation (for performance)
@@ -68,11 +68,11 @@ const LogsAndReturn: Component<LogsAndReturnProps> = ({ state }) => {
 	const handleCopyReturnData = () => {
 		try {
 			// Validate return data
-			if (!state.returnData || typeof state.returnData !== 'string') {
+			if (!props.state.returnData || typeof props.state.returnData !== 'string') {
 				toast.error('Invalid return data')
 				return
 			}
-			copyToClipboard(state.returnData)
+			copyToClipboard(props.state.returnData)
 			toast.info('Copied return data to clipboard')
 		} catch (error) {
 			toast.error('Failed to copy return data to clipboard')
@@ -81,12 +81,12 @@ const LogsAndReturn: Component<LogsAndReturnProps> = ({ state }) => {
 	}
 
 	// Process return data with truncation
-	const processedReturnData = createMemo(() => truncateContent(state.returnData))
+	const processedReturnData = createMemo(() => truncateContent(props.state.returnData))
 
 	// Process logs with validation
 	const validLogs = createMemo(() => {
-		if (!Array.isArray(state.logs)) return []
-		return state.logs.filter((log) => log && typeof log === 'string')
+		if (!Array.isArray(props.state.logs)) return []
+		return props.state.logs.filter((log) => log && typeof log === 'string')
 	})
 
 	return (
@@ -171,7 +171,7 @@ const LogsAndReturn: Component<LogsAndReturnProps> = ({ state }) => {
 				</Show>
 				<Show when={activeTab() === 'returnData'}>
 					<Show
-						when={state.returnData !== '0x' && state.returnData.length > 2}
+						when={typeof props.state.returnData === 'string' && props.state.returnData.length > 2}
 						fallback={
 							<div class="flex items-center justify-center gap-2 p-8 text-muted-foreground text-sm italic">
 								<RectangleEllipsisIcon class="h-5 w-5" />

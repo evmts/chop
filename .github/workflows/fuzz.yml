@@ -1,0 +1,28 @@
+name: EVM differential fuzzing
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '13 3 * * *'
+permissions:
+  contents: read
+jobs:
+  differential:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.1
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: sudo apt-get update && sudo apt-get install -y elan
+      - run: lake build
+        working-directory: verify/lean
+      - run: bun verify/fuzz/run.mjs
+      - if: github.event_name == 'schedule'
+        run: FUZZ_ITERATIONS=65536 FUZZ_SEED="$GITHUB_RUN_NUMBER" bun verify/fuzz/run.mjs
+      - run: bun bench/intrinsic-gas.mjs

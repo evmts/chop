@@ -1,0 +1,3 @@
+verification:
+  audit-current: { baseline: pass }
+  models-current: { baseline: pass }

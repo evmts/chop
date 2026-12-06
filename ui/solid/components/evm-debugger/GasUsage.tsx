@@ -23,7 +23,7 @@ interface GasUsageProps {
 }
 
 const GasUsage: Component<GasUsageProps> = (props) => {
-	const [initialGas, setInitialGas] = createSignal(props.initialGas || 1000000)
+	const [initialGas, setInitialGas] = createSignal(props.initialGas ?? 1000000)
 
 	// CRITICAL FIX: Replace onMount with createEffect to handle race conditions
 	// This ensures initialGas updates whenever state.gasLeft changes, not just on mount
@@ -97,7 +97,7 @@ const GasUsage: Component<GasUsageProps> = (props) => {
 					<Progress value={gasPercentage()} fillClass={cn('bg-gradient-to-r', gasUsageColor())}>
 						<div class="mb-1 flex items-center justify-between">
 							<ProgressLabel class="text-muted-foreground text-xs">Gas Usage</ProgressLabel>
-							<ProgressValueLabel class="font-medium text-xs">{gasPercentage().toFixed(1)}%</ProgressValueLabel>
+							<ProgressValueLabel class="font-medium text-xs" />
 						</div>
 					</Progress>
 				</div>

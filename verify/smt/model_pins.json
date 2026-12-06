@@ -1,0 +1,68 @@
+{
+  "jumpdest": [
+    {
+      "path": "src/evm/wasm.ts",
+      "start": "const collectValidJumpDests =",
+      "end": "return dests\n}",
+      "sha256": "2c7e3053544dbd81a4a315ef4e861bfcb48bff2ec92f8f0d4040b6815e589354"
+    }
+  ],
+  "gas": [
+    {
+      "path": "src/evm/intrinsic-gas.ts",
+      "start": "const TX_BASE_COST",
+      "end": "const AUTHORIZATION_GAS = 12500n",
+      "sha256": "31332d75e344c012c48c94eb50e31b1d78616ebcdee5ed0231a752d9e0e9be67"
+    },
+    {
+      "path": "src/evm/intrinsic-gas.ts",
+      "start": "export const intrinsicGasCosts",
+      "end": "intrinsicGasCosts(params, spec).minimum",
+      "sha256": "a5069d62afbdbe487810e4ef0bac3406ce8cd30ab57cbfe6d904218b37f2446b"
+    }
+  ],
+  "abi": [
+    {
+      "path": "src/cli/commands/abi.ts",
+      "start": "const extractParenContent =",
+      "end": "return null\n}",
+      "sha256": "0f2a75ab60d00323adde337892de5e640bdd8c761890e3d8b028e6ca54677f16"
+    }
+  ],
+  "address": [
+    {
+      "path": "src/compiler/deploy.ts",
+      "start": "if (sender === undefined ||",
+      "end": "throw new Error(\"Deployment requires an unlocked devnet account\")\n\t}",
+      "sha256": "3fcbac17ed6b3a7713d9288d5031149f834f6e50b8e4458c93a1000b70b00346"
+    }
+  ],
+  "transaction": [
+    {
+      "path": "src/handlers/sendTransaction.ts",
+      "start": "const txNonce =",
+      "end": "// 3.",
+      "sha256": "04b515f9302567fd8b56664e5b446443bd040945412053f8c44f4b86289907ac"
+    },
+    {
+      "path": "src/handlers/sendTransaction.ts",
+      "start": "const actualCost =",
+      "end": "balance: senderAccount.balance - actualCost,\n\t\t\t})",
+      "sha256": "e735c3b414a58f131c3f0e615a088d08b6be91fe35dfd32771ea361627df3b70"
+    }
+  ],
+  "execution": [
+    {
+      "path": "src/handlers/sendTransaction.ts",
+      "start": "const { standard, minimum }",
+      "end": "// 7.",
+      "sha256": "c22db06fc8d392fbd896b55bc51654095855931bf4eddf0f0ac3ee87ded80cd1"
+    },
+    {
+      "path": "src/handlers/sendTransaction.ts",
+      "start": "const execution = yield* executeTransaction",
+      "end": "const succeeded =",
+      "sha256": "6b4ecfe2f8aabbb163b51620ba75c888e80bf7b6ca365860b7562b88c50963e8"
+    }
+  ]
+}

@@ -79,7 +79,7 @@ describe('Accessibility Tests', () => {
 				/>
 			))
 
-			const settingsButton = screen.getByLabelText('Open settings')
+			const settingsButton = screen.getByRole('button', { name: 'Settings' })
 			expect(settingsButton).toBeInTheDocument()
 		})
 
@@ -490,7 +490,7 @@ describe('Accessibility Tests', () => {
 			const themeButton = screen.getByLabelText(/switch to/i)
 			expect(themeButton).toBeInTheDocument()
 
-			const settingsButton = screen.getByLabelText(/settings/i)
+			const settingsButton = screen.getByRole('button', { name: 'Settings' })
 			expect(settingsButton).toBeInTheDocument()
 		})
 	})

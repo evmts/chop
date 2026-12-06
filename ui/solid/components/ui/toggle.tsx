@@ -3,7 +3,7 @@ import type { ToggleButtonRootProps } from '@kobalte/core/toggle-button'
 import { ToggleButton as ToggleButtonPrimitive } from '@kobalte/core/toggle-button'
 import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
-import type { ValidComponent } from 'solid-js'
+import type { JSX, ValidComponent } from 'solid-js'
 import { splitProps } from 'solid-js'
 import { cn } from '~/lib/cn'
 
@@ -61,15 +61,13 @@ export const ToggleButton = <T extends ValidComponent = 'button'>(props: Polymor
 	)
 }
 
-/**
- * Toggle namespace for related components.
- */
-export const Toggle = Object.assign(ToggleButton, {
-	Label: ToggleButtonPrimitive.Label,
-	ErrorMessage: ToggleButtonPrimitive.ErrorMessage,
-	Description: ToggleButtonPrimitive.Description,
-})
+/** Link these elements to the button with for, aria-describedby or aria-errormessage. */
+export const ToggleLabel = (props: JSX.IntrinsicElements['label']) => <label {...props} />
+export const ToggleDescription = (props: JSX.IntrinsicElements['span']) => <span {...props} />
+export const ToggleErrorMessage = (props: JSX.IntrinsicElements['span']) => <span role="alert" {...props} />
 
-export const ToggleLabel = ToggleButtonPrimitive.Label
-export const ToggleErrorMessage = ToggleButtonPrimitive.ErrorMessage
-export const ToggleDescription = ToggleButtonPrimitive.Description
+export const Toggle = Object.assign(ToggleButton, {
+	Label: ToggleLabel,
+	ErrorMessage: ToggleErrorMessage,
+	Description: ToggleDescription,
+})

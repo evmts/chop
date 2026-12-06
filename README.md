@@ -259,6 +259,25 @@ bun run lint
 bun run build
 ```
 
+### Verification and performance
+
+| Gate | Scope | Reproduce from the repository root |
+|---|---|---|
+| Lean 4.35 | Six theorems on Prague gas bounds, initcode rounding and PUSH instruction boundaries | `(cd verify/lean && lake build) && python3 verify/lean/check_axioms.py` |
+| Z3 | Six models with satisfiable premises and no counterexample, tied to nine production source spans | `python3 verify/smt/run_smt_suite.py && python3 verify/smt/check_mutation.py` |
+| Differential fuzzing | Seed 802841 passed 4,096 Prague gas comparisons with Lean and 4,688 JUMPDEST comparisons with an independent decoder | Build the Lean oracle, then run `bun verify/fuzz/run.mjs` |
+| Safety inventory | 232 reviewed runtime modules, source digests and evidence references in [SAFETY.md](SAFETY.md) | `python3 scripts/check-safety-audit.py` |
+| Tests | 3,767 tests across 189 package files passed coverage thresholds. Separate gates exercise generated properties, packaged CLI/MCP, Anvil deployment and terminal interaction | Use the development commands above |
+| Browser debugger | Component and native-bridge integration tests enforce line, statement, function and branch coverage | In `ui/`, run `npm ci --ignore-scripts && npm run test:coverage -- --run --maxWorkers=2 && npm run build` |
+| Intrinsic gas benchmark | Each of 101 warm and 101 cold samples returned exactly 154,120 gas | `bun bench/intrinsic-gas.mjs` |
+
+One four-vCPU Cloudflare run measured the following times for a 4,096-byte Prague creation transaction. Cold timings include starting Bun and importing the module. Warm timings cover a single calculator call. The harness alternates measurement order and reports milliseconds.
+
+| Mode | Median | p95 | p99 | IQR |
+|---|---:|---:|---:|---:|
+| Warm | 0.049710 | 0.109880 | 0.144250 | 0.020209 |
+| Cold | 12.386339 | 14.516059 | 15.631959 | 1.067960 |
+
 ### Architecture
 
 ```

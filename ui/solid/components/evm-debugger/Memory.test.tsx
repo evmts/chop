@@ -1,3 +1,4 @@
+import { createSignal } from 'solid-js'
 import { render, screen, fireEvent, waitFor } from '@solidjs/testing-library'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import Memory from './Memory'
@@ -58,9 +59,10 @@ describe('Memory', () => {
 			expect(screen.getByText(/Memory is empty/i)).toBeInTheDocument()
 		})
 
-		it('should show info tooltip', () => {
+		it('should show info tooltip', async () => {
 			render(() => <Memory state={mockState} />)
-			expect(screen.getByText('Hexadecimal representation')).toBeInTheDocument()
+			screen.getByRole('button', { name: 'More information' }).focus()
+			expect(await screen.findByText('Hexadecimal representation')).toBeInTheDocument()
 		})
 	})
 
@@ -133,16 +135,12 @@ describe('Memory', () => {
 	})
 
 	describe('Performance Optimization', () => {
-		it('should use createMemo for memory chunks', () => {
-			// Render multiple times to ensure memo is working
-			const { rerender } = render(() => <Memory state={mockState} />)
-
+		it('recomputes memory chunks after a state update', () => {
+			const [state, setState] = createSignal(mockState)
+			render(() => <Memory state={state()} />)
 			expect(screen.getByText(/Memory \(2 chunks, 64 bytes\)/i)).toBeInTheDocument()
-
-			// Re-render with same state
-			rerender(() => <Memory state={mockState} />)
-
-			expect(screen.getByText(/Memory \(2 chunks, 64 bytes\)/i)).toBeInTheDocument()
+			setState({ ...mockState, memory: '0x1234' })
+			expect(screen.getByText(/Memory \(1 chunks, 2 bytes\)/i)).toBeInTheDocument()
 		})
 	})
 
@@ -202,7 +200,7 @@ describe('Memory', () => {
 
 			render(() => <Memory state={partialState} />)
 
-			expect(screen.getByText(/Memory \(1 chunks, 24 bytes\)/i)).toBeInTheDocument()
+			expect(screen.getByText(/Memory \(2 chunks, 48 bytes\)/i)).toBeInTheDocument()
 		})
 	})
 

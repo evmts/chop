@@ -479,7 +479,7 @@ const WORD = 1n << 256n
  * Collect valid JUMPDEST bytecode offsets, skipping PUSH1..PUSH32 immediate bytes
  * per EVM Yellow Paper jumpdest analysis.
  */
-const collectValidJumpDests = (bytecode: Uint8Array): Set<number> => {
+export const collectValidJumpDests = (bytecode: Uint8Array): Set<number> => {
 	const dests = new Set<number>()
 	for (let i = 0; i < bytecode.length; i++) {
 		const op = bytecode[i]

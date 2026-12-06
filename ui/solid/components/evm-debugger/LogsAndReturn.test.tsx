@@ -52,10 +52,11 @@ describe('LogsAndReturn', () => {
 			expect(screen.getByText('0x48656c6c6f20576f726c64')).toBeInTheDocument()
 		})
 
-		it('should show info tooltip', () => {
+		it('should show info tooltip', async () => {
 			render(() => <LogsAndReturn state={mockState} />)
 
-			expect(screen.getByText('Function return data and event logs')).toBeInTheDocument()
+			screen.getByRole('button', { name: 'More information' }).focus()
+			expect(await screen.findByText('Function return data and event logs')).toBeInTheDocument()
 		})
 	})
 
@@ -287,14 +288,11 @@ describe('LogsAndReturn', () => {
 		})
 
 		it('should validate return data before copying', async () => {
-			const invalidState = {
-				...mockState,
-				returnData: null as any,
-			}
-
-			render(() => <LogsAndReturn state={invalidState} />)
-
+			const state = { ...mockState, returnData: '0xff' }
+			render(() => <LogsAndReturn state={state} />)
 			const copyButton = screen.getByLabelText('Copy to clipboard')
+			// A bridge update may invalidate the payload before the click is handled.
+			Object.assign(state, { returnData: null })
 			fireEvent.click(copyButton)
 
 			await waitFor(() => {
@@ -311,7 +309,7 @@ describe('LogsAndReturn', () => {
 			render(() => <LogsAndReturn state={longState} />)
 
 			// Should show truncation indicator
-			expect(screen.getByText(/truncated/i)).toBeInTheDocument()
+			expect(screen.getByText(/Content truncated/i)).toBeInTheDocument()
 		})
 
 		it('should show full data indicator for truncated content', () => {

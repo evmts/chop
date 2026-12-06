@@ -68,11 +68,12 @@ describe('ExecutionStepsView', () => {
 	})
 
 	describe('Typo Fix', () => {
-		it('should show "preanalyzed" instead of "prenalyzed" in tooltip', () => {
+		it('should show "preanalyzed" instead of "prenalyzed" in tooltip', async () => {
 			render(() => <ExecutionStepsView {...defaultProps} />)
 
 			// Check that the corrected text is present
-			expect(screen.getByText(/preanalyzed blocks/i)).toBeInTheDocument()
+			screen.getByRole('button', { name: 'More information' }).focus()
+			expect(await screen.findByText(/preanalyzed blocks/i)).toBeInTheDocument()
 		})
 	})
 

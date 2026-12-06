@@ -1,5 +1,5 @@
-import type { CheckboxControlProps } from '@kobalte/core/checkbox'
-import { Checkbox as CheckboxPrimitive } from '@kobalte/core/checkbox'
+import type { CheckboxControlProps as KobalteCheckboxControlProps } from '@kobalte/core/checkbox'
+import { Checkbox as CheckboxPrimitive, useCheckboxContext } from '@kobalte/core/checkbox'
 import type { PolymorphicProps } from '@kobalte/core/polymorphic'
 import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
@@ -49,13 +49,15 @@ export const checkboxVariants = cva(
  * ```
  */
 export type CheckboxControlProps<T extends ValidComponent = 'div'> = VoidProps<
-	CheckboxControlProps<T> & VariantProps<typeof checkboxVariants> & { class?: string }
+	KobalteCheckboxControlProps<T> & VariantProps<typeof checkboxVariants> & { class?: string }
 >
 
 export const CheckboxControl = <T extends ValidComponent = 'div'>(
 	props: PolymorphicProps<T, CheckboxControlProps<T>>,
 ) => {
-	const [local, rest] = splitProps(props as CheckboxControlProps, ['class', 'children', 'size'])
+	const [local, rest] = splitProps(props as CheckboxControlProps, ['class', 'size', 'aria-label', 'aria-labelledby', 'aria-describedby'])
+
+	const state = useCheckboxContext()
 
 	const iconSize = () => {
 		switch (local.size) {
@@ -70,7 +72,12 @@ export const CheckboxControl = <T extends ValidComponent = 'div'>(
 
 	return (
 		<>
-			<CheckboxPrimitive.Input class="[&:focus-visible+div]:outline-none [&:focus-visible+div]:ring-[1.5px] [&:focus-visible+div]:ring-ring [&:focus-visible+div]:ring-offset-2 [&:focus-visible+div]:ring-offset-background" />
+			<CheckboxPrimitive.Input
+				aria-label={local['aria-label']}
+				aria-labelledby={local['aria-labelledby']}
+				aria-describedby={local['aria-describedby']}
+				class="[&:focus-visible+div]:outline-none [&:focus-visible+div]:ring-[1.5px] [&:focus-visible+div]:ring-ring [&:focus-visible+div]:ring-offset-2 [&:focus-visible+div]:ring-offset-background"
+			/>
 			<CheckboxPrimitive.Control
 				class={cn(
 					checkboxVariants({
@@ -82,7 +89,7 @@ export const CheckboxControl = <T extends ValidComponent = 'div'>(
 			>
 				<CheckboxPrimitive.Indicator class="flex items-center justify-center text-current">
 					{/* Show checkmark when checked */}
-					<Show when={!rest.indeterminate}>
+					<Show when={!state.indeterminate()}>
 						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class={iconSize()}>
 							<path
 								fill="none"
@@ -96,7 +103,7 @@ export const CheckboxControl = <T extends ValidComponent = 'div'>(
 						</svg>
 					</Show>
 					{/* Show minus icon when indeterminate */}
-					<Show when={rest.indeterminate}>
+					<Show when={state.indeterminate()}>
 						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class={iconSize()}>
 							<path
 								fill="none"

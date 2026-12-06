@@ -84,9 +84,9 @@ export interface IntrinsicGasParams {
  *
  * @param params - Transaction parameters for gas calculation.
  * @param spec - Release spec with hardfork feature flags.
- * @returns The intrinsic gas cost as a bigint.
+ * @returns Standard intrinsic gas and the minimum admissible transaction gas limit.
  */
-export const calculateIntrinsicGas = (params: IntrinsicGasParams, spec: ReleaseSpecShape): bigint => {
+export const intrinsicGasCosts = (params: IntrinsicGasParams, spec: ReleaseSpecShape) => {
 	let gas = TX_BASE_COST
 
 	// Contract creation cost
@@ -97,11 +97,12 @@ export const calculateIntrinsicGas = (params: IntrinsicGasParams, spec: ReleaseS
 	// Calldata cost — zero vs non-zero byte pricing
 	const nonZeroGas = spec.isEip2028Enabled ? TX_DATA_NON_ZERO_GAS_EIP2028 : TX_DATA_NON_ZERO_GAS_FRONTIER
 
-	let calldataGas = 0n
+	let nonZeroBytes = 0n
 	for (let i = 0; i < params.data.length; i++) {
-		calldataGas += params.data[i] === 0 ? TX_DATA_ZERO_GAS : nonZeroGas
+		if (params.data[i] !== 0) nonZeroBytes++
 	}
-	gas += calldataGas
+	const zeroBytes = BigInt(params.data.length) - nonZeroBytes
+	gas += zeroBytes * TX_DATA_ZERO_GAS + nonZeroBytes * nonZeroGas
 
 	// Access list cost (EIP-2930)
 	if (spec.isEip2930Enabled && params.accessList) {
@@ -122,13 +123,9 @@ export const calculateIntrinsicGas = (params: IntrinsicGasParams, spec: ReleaseS
 		gas += BigInt(params.authorizationCount) * AUTHORIZATION_GAS
 	}
 
-	// EIP-7623: Floor calldata cost
-	if (spec.isEip7623Enabled) {
-		const floorGas = TX_BASE_COST + FLOOR_COST_MULTIPLIER * calldataGas
-		if (floorGas > gas) {
-			gas = floorGas
-		}
-	}
-
-	return gas
+	const floorGas = spec.isEip7623Enabled ? TX_BASE_COST + FLOOR_COST_MULTIPLIER * (zeroBytes + 4n * nonZeroBytes) : 0n
+	return { standard: gas, minimum: floorGas > gas ? floorGas : gas }
 }
+
+export const calculateIntrinsicGas = (params: IntrinsicGasParams, spec: ReleaseSpecShape): bigint =>
+	intrinsicGasCosts(params, spec).minimum

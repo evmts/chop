@@ -31,7 +31,7 @@ const InfoTooltip = (props: InfoTooltipProps) => {
 			when={isMobile()}
 			fallback={
 				<Tooltip openDelay={0}>
-					<TooltipTrigger class="text-muted-foreground transition-colors hover:text-foreground">
+					<TooltipTrigger aria-label="More information" class="text-muted-foreground transition-colors hover:text-foreground">
 						<CircleQuestionMarkIcon class="h-4 w-4" />
 					</TooltipTrigger>
 					<TooltipContent>{props.children}</TooltipContent>
@@ -39,7 +39,7 @@ const InfoTooltip = (props: InfoTooltipProps) => {
 			}
 		>
 			<Popover>
-				<PopoverTrigger class="text-muted-foreground transition-colors hover:text-foreground">
+				<PopoverTrigger aria-label="More information" class="text-muted-foreground transition-colors hover:text-foreground">
 					<CircleQuestionMarkIcon class="h-4 w-4" />
 				</PopoverTrigger>
 				<PopoverContent class="px-4 py-3">{props.children}</PopoverContent>

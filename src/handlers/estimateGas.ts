@@ -1,7 +1,9 @@
 import { Effect } from "effect"
+import { hexToBytes } from "../evm/conversions.js"
+import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { type CallParams, callHandler } from "./call.js"
-import type { HandlerError } from "./errors.js"
+import { HandlerError } from "./errors.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -32,14 +34,15 @@ export const estimateGasHandler =
 				return 21000n
 			}
 
-			// If just sending to an address with no data, return intrinsic gas
-			if (params.to && !params.data) {
-				return 21000n
-			}
-
-			// Execute the call and use the gas consumed
+			const data = yield* Effect.try({
+				try: () => hexToBytes(params.data ?? "0x"),
+				catch: (cause) => new HandlerError({ message: "Invalid transaction calldata", cause }),
+			})
+			const isCreate = params.to === undefined
+			const { standard, minimum } = intrinsicGasCosts({ data, isCreate }, node.releaseSpec)
 			const result = yield* callHandler(node)(params)
-			// Add buffer: at minimum the intrinsic gas cost
-			const gasUsed = result.gasUsed > 0n ? result.gasUsed : 21000n
-			return gasUsed
+			if (!result.success) return yield* Effect.fail(new HandlerError({ message: "Gas estimation execution failed" }))
+			const deposit = isCreate ? 200n * BigInt(result.output.length) : 0n
+			const total = standard + result.gasUsed + deposit
+			return total < minimum ? minimum : total
 		})

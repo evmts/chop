@@ -10,6 +10,24 @@ import { sendTransactionHandler } from "./sendTransaction.js"
 // ============================================================================
 
 describe("sendTransactionHandler — legacy gasPrice path", () => {
+	it.effect("charges the Prague floor after executing a contract at the minimum gas limit", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const target = hexToBytes(`0x${"22".repeat(20)}`)
+			const account = yield* node.hostAdapter.getAccount(target)
+			yield* node.hostAdapter.setAccount(target, { ...account, code: hexToBytes("0x600100") })
+			const result = yield* sendTransactionHandler(node)({
+				from: node.accounts[0]!.address,
+				to: `0x${"22".repeat(20)}`,
+				data: "0xff",
+				gas: 21040n,
+			})
+			const receipt = yield* node.txPool.getReceipt(result.hash)
+			expect(receipt.status).toBe(1)
+			expect(receipt.gasUsed).toBe(21040n)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
 	it.effect("uses gasPrice when maxFeePerGas is not set (legacy tx)", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService

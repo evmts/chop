@@ -87,7 +87,7 @@ const validateBytecode = (bytecode: string): BytecodeValidationResult => {
 
 const BytecodeLoader: Component<BytecodeLoaderProps> = (props) => {
 	const defaultContract = getDefaultContract()
-	const [selectedContract, setSelectedContract] = createSignal(defaultContract.name)
+	const [selectedContract, setSelectedContract] = createSignal(defaultContract)
 	const [isLoading, setIsLoading] = createSignal(false)
 	const [validationError, setValidationError] = createSignal('')
 
@@ -139,10 +139,9 @@ const BytecodeLoader: Component<BytecodeLoaderProps> = (props) => {
 					optionLabel="name"
 					value={selectedContract()}
 					onChange={(value) => {
-						setSelectedContract(value || '')
-						const contract = sampleContracts.find((c) => c.name === value)
-						if (contract) {
-							props.setBytecode(contract.bytecode)
+						if (value) {
+							setSelectedContract(value)
+							props.setBytecode(value.bytecode)
 						}
 					}}
 					placeholder="Select sample contract"

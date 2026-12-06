@@ -56,7 +56,7 @@ const forkBlockNumberOption = Options.integer("fork-block-number").pipe(
  *
  * @param port - The port the server is listening on.
  * @param accounts - The pre-funded test accounts.
- * @param forkUrl - Optional fork URL to display.
+ * @param forkUrl - Optional fork URL whose origin is displayed.
  * @param forkBlockNumber - Optional fork block number to display.
  * @returns A formatted banner string.
  */
@@ -77,7 +77,11 @@ export const formatBanner = (
 	if (forkUrl !== undefined) {
 		lines.push("  Fork Mode")
 		lines.push("  ───────────────────────────────────────────────────────────────")
-		lines.push(`  Fork URL: ${forkUrl}`)
+		// Provider credentials can occur in userinfo, paths, query strings and fragments.
+		const endpoint = URL.parse(forkUrl)
+		if (endpoint?.protocol === "http:" || endpoint?.protocol === "https:") {
+			lines.push(`  Fork URL: ${endpoint.origin}`)
+		}
 		if (forkBlockNumber !== undefined) {
 			lines.push(`  Block Number: ${forkBlockNumber}`)
 		}

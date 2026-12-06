@@ -1,0 +1,8 @@
+verification:
+  title: EVM verification
+  description: Detect drift between production code, its audit evidence, and the solver models.
+  run: python3 .agents/uphill/measure.py
+  audit-current:
+    description: Keep the production safety inventory and its evidence current.
+  models-current:
+    description: Keep the SMT models pinned to the reviewed production source.

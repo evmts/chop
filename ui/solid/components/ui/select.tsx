@@ -1,5 +1,4 @@
 import type { PolymorphicProps } from '@kobalte/core/polymorphic'
-import type { SelectContentProps, SelectItemProps, SelectTriggerProps } from '@kobalte/core/select'
 import { Select as SelectPrimitive } from '@kobalte/core/select'
 import type { ParentProps, ValidComponent } from 'solid-js'
 import { splitProps } from 'solid-js'
@@ -10,14 +9,12 @@ import { cn } from '~/lib/cn'
  *
  * @example
  * ```tsx
- * <Select>
+ * <Select options={['One', 'Two']} placeholder="Select an option"
+ *   itemComponent={({ item }) => <SelectItem item={item}>{item.rawValue}</SelectItem>}>
  *   <SelectTrigger>
- *     <SelectValue placeholder="Select an option" />
+ *     <SelectValue />
  *   </SelectTrigger>
- *   <SelectContent>
- *     <SelectItem value="option1">Option 1</SelectItem>
- *     <SelectItem value="option2">Option 2</SelectItem>
- *   </SelectContent>
+ *   <SelectContent />
  * </Select>
  * ```
  *

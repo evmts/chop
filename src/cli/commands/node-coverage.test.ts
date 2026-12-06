@@ -41,7 +41,7 @@ describe("formatBanner — coverage", () => {
 		const banner = formatBanner(3000, [sampleAccount], "https://eth-mainnet.alchemyapi.io/v2/key", 19_500_000n)
 
 		expect(banner).toContain("Fork Mode")
-		expect(banner).toContain("Fork URL: https://eth-mainnet.alchemyapi.io/v2/key")
+		expect(banner).toContain("Fork URL: https://eth-mainnet.alchemyapi.io")
 		expect(banner).toContain("Block Number: 19500000")
 		expect(banner).toContain("http://127.0.0.1:3000")
 	})
@@ -50,7 +50,7 @@ describe("formatBanner — coverage", () => {
 		const banner = formatBanner(4000, [sampleAccount], "https://rpc.ankr.com/eth")
 
 		expect(banner).toContain("Fork Mode")
-		expect(banner).toContain("Fork URL: https://rpc.ankr.com/eth")
+		expect(banner).toContain("Fork URL: https://rpc.ankr.com")
 		expect(banner).not.toContain("Block Number:")
 	})
 

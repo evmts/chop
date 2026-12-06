@@ -269,7 +269,7 @@ describe('Popover Components', () => {
 			await user.click(screen.getByRole('button'))
 
 			await waitFor(() => {
-				const content = screen.getByText('Custom Styled').parentElement
+				const content = screen.getByRole('dialog')
 				expect(content).toHaveClass('custom-popover')
 			})
 		})
@@ -287,7 +287,7 @@ describe('Popover Components', () => {
 			await user.click(screen.getByRole('button'))
 
 			await waitFor(() => {
-				const content = screen.getByText('Merged Classes').parentElement
+				const content = screen.getByRole('dialog')
 				expect(content).toHaveClass('my-custom-class')
 				expect(content).toHaveClass('rounded-md')
 			})

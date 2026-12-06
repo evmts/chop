@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor } from '@solidjs/testing-library'
+import userEvent from '@testing-library/user-event'
+import { render, screen, fireEvent, waitFor, within } from '@solidjs/testing-library'
 import { createSignal } from 'solid-js'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import Header from './Header'
@@ -11,7 +12,9 @@ describe('Header', () => {
 		return {
 			isDarkMode,
 			setIsDarkMode,
-			activePanel: activePanel(),
+			get activePanel() {
+				return activePanel()
+			},
 			setActivePanel,
 		}
 	}
@@ -88,7 +91,7 @@ describe('Header', () => {
 			const props = createProps()
 			render(() => <Header {...props} />)
 
-			const toggleButton = screen.getByLabelText('Toggle dark mode')
+			const toggleButton = screen.getByLabelText('Switch to dark mode')
 			expect(toggleButton).toBeInTheDocument()
 		})
 
@@ -96,9 +99,9 @@ describe('Header', () => {
 			const props = createProps()
 			render(() => <Header {...props} />)
 
-			const toggleButton = screen.getByLabelText('Toggle dark mode')
+			const toggleButton = screen.getByLabelText('Switch to dark mode')
 			const moonIcon = toggleButton.querySelector('svg')
-			expect(moonIcon).toBeInTheDocument()
+			expect(moonIcon).toHaveClass('lucide-moon')
 		})
 
 		it('should show sun icon when in dark mode', () => {
@@ -114,16 +117,16 @@ describe('Header', () => {
 				/>
 			))
 
-			const toggleButton = screen.getByLabelText('Toggle dark mode')
+			const toggleButton = screen.getByLabelText('Switch to light mode')
 			const sunIcon = toggleButton.querySelector('svg')
-			expect(sunIcon).toBeInTheDocument()
+			expect(sunIcon).toHaveClass('lucide-sun')
 		})
 
 		it('should toggle dark mode when clicked', async () => {
 			const props = createProps()
 			render(() => <Header {...props} />)
 
-			const toggleButton = screen.getByLabelText('Toggle dark mode')
+			const toggleButton = screen.getByLabelText('Switch to dark mode')
 			fireEvent.click(toggleButton)
 
 			await waitFor(() => {
@@ -135,7 +138,7 @@ describe('Header', () => {
 			const props = createProps()
 			render(() => <Header {...props} />)
 
-			const toggleButton = screen.getByLabelText('Toggle dark mode')
+			const toggleButton = screen.getByLabelText('Switch to dark mode')
 
 			// First click - turn on
 			fireEvent.click(toggleButton)
@@ -165,8 +168,8 @@ describe('Header', () => {
 			const props = createProps()
 			render(() => <Header {...props} />)
 
-			const settingsButton = screen.getByLabelText('Settings')
-			fireEvent.mouseEnter(settingsButton)
+			const hint = screen.getByLabelText('Settings availability')
+			await userEvent.setup().hover(hint)
 
 			await waitFor(() => {
 				expect(screen.getByText('Settings coming soon')).toBeInTheDocument()
@@ -194,6 +197,7 @@ describe('Header', () => {
 	})
 
 	describe('Mobile Navigation', () => {
+		const menu = () => within(screen.getByRole('navigation', { name: 'Mobile panel selection' }))
 		beforeEach(() => {
 			// Set viewport to mobile size
 			window.innerWidth = 375
@@ -207,7 +211,7 @@ describe('Header', () => {
 
 			// Desktop buttons should be hidden on mobile
 			const allPanelsButton = screen.getByText('All panels')
-			expect(allPanelsButton.closest('div')).toHaveClass('hidden')
+			expect(allPanelsButton.closest('nav')).toHaveClass('hidden')
 		})
 
 		it('should render hamburger menu button on mobile', () => {
@@ -238,13 +242,9 @@ describe('Header', () => {
 			fireEvent.click(menuButton)
 
 			await waitFor(() => {
-				expect(screen.getByText('All panels')).toBeInTheDocument()
-				expect(screen.getByText('Stack')).toBeInTheDocument()
-				expect(screen.getByText('Memory')).toBeInTheDocument()
-				expect(screen.getByText('Storage')).toBeInTheDocument()
-				expect(screen.getByText('Logs')).toBeInTheDocument()
-				expect(screen.getByText('Bytecode')).toBeInTheDocument()
-				expect(screen.getByText('Gas')).toBeInTheDocument()
+				for (const label of ['All panels', 'Stack', 'Memory', 'Storage', 'Logs', 'Bytecode', 'Gas']) {
+					expect(menu().getByRole('button', { name: label })).toBeInTheDocument()
+				}
 			})
 		})
 
@@ -256,10 +256,10 @@ describe('Header', () => {
 			fireEvent.click(menuButton)
 
 			await waitFor(() => {
-				expect(screen.getByText('Select Panel')).toBeInTheDocument()
+				expect(menu().getByText('Select Panel')).toBeInTheDocument()
 			})
 
-			const stackOption = screen.getByText('Stack')
+			const stackOption = menu().getByText('Stack')
 			fireEvent.click(stackOption)
 
 			await waitFor(() => {
@@ -275,10 +275,10 @@ describe('Header', () => {
 			fireEvent.click(menuButton)
 
 			await waitFor(() => {
-				expect(screen.getByText('Select Panel')).toBeInTheDocument()
+				expect(menu().getByText('Select Panel')).toBeInTheDocument()
 			})
 
-			const memoryOption = screen.getByText('Memory')
+			const memoryOption = menu().getByText('Memory')
 			fireEvent.click(memoryOption)
 
 			await waitFor(() => {
@@ -294,7 +294,7 @@ describe('Header', () => {
 			fireEvent.click(menuButton)
 
 			await waitFor(() => {
-				expect(screen.getByText('Select Panel')).toBeInTheDocument()
+				expect(menu().getByText('Select Panel')).toBeInTheDocument()
 			})
 
 			// Click backdrop (the overlay behind the menu)
@@ -318,7 +318,7 @@ describe('Header', () => {
 			fireEvent.click(menuButton)
 
 			await waitFor(() => {
-				const storageButton = screen.getByText('Storage').closest('button')
+				const storageButton = menu().getByText('Storage').closest('button')
 				expect(storageButton).toHaveClass('bg-amber-100')
 			})
 		})
@@ -378,8 +378,15 @@ describe('Header', () => {
 			window.dispatchEvent(new Event('resize'))
 
 			await waitFor(() => {
-				expect(screen.getByLabelText('Open menu')).toBeInTheDocument()
+				expect(screen.getByLabelText('Open menu')).toBeVisible()
 			})
+
+			fireEvent.click(screen.getByLabelText('Open menu'))
+			expect(screen.getByRole('navigation', { name: 'Mobile panel selection' })).toBeVisible()
+			window.innerWidth = 1024
+			window.dispatchEvent(new Event('resize'))
+			expect(screen.queryByRole('navigation', { name: 'Mobile panel selection' })).not.toBeInTheDocument()
+			expect(screen.getByLabelText('Open menu')).toHaveAttribute('aria-expanded', 'false')
 		})
 
 		it('should have responsive padding and gaps', () => {
@@ -407,7 +414,7 @@ describe('Header', () => {
 			const props = createProps()
 			render(() => <Header {...props} />)
 
-			expect(screen.getByLabelText('Toggle dark mode')).toBeInTheDocument()
+			expect(screen.getByLabelText('Switch to dark mode')).toBeInTheDocument()
 			expect(screen.getByLabelText('Settings')).toBeInTheDocument()
 			expect(screen.getByLabelText('Open menu')).toBeInTheDocument()
 		})

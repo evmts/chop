@@ -181,31 +181,16 @@ describe("calculateIntrinsicGas", () => {
 	// EIP-7623 floor cost
 	// -----------------------------------------------------------------------
 
-	it("applies EIP-7623 floor cost when it exceeds standard cost", () => {
-		// EIP-7623 floor = 21000 + 10 * total_calldata_cost
-		// For 100 zero bytes: standard calldata cost = 100*4 = 400, floor = 21000 + 10*400 = 25000
-		// Standard = 21000 + 400 = 21400
-		// Floor (25000) > standard (21400), so floor applies
-		const params: IntrinsicGasParams = {
-			data: new Uint8Array(100), // all zero bytes
-			isCreate: false,
-		}
-		// Standard: 21000 + 100*4 = 21400
-		// Floor: 21000 + 10 * 100*4 = 25000
-		// max(21400, 25000) = 25000
-		expect(calculateIntrinsicGas(params, PRAGUE)).toBe(25000n)
+	it.each([
+		[new Uint8Array(100), 22000n],
+		[new Uint8Array([0xff]), 21040n],
+		[new Uint8Array([0, 1]), 21050n],
+	] as const)("charges the Prague floor per calldata token", (data, expected) => {
+		expect(calculateIntrinsicGas({ data, isCreate: false }, PRAGUE)).toBe(expected)
 	})
 
-	it("does not apply EIP-7623 floor when standard is higher", () => {
-		// Small calldata — standard cost already exceeds floor
-		const params: IntrinsicGasParams = {
-			data: new Uint8Array([0xff]), // 1 non-zero byte
-			isCreate: false,
-		}
-		// Standard: 21000 + 16 = 21016
-		// Floor: 21000 + 10*16 = 21160
-		// max(21016, 21160) = 21160
-		expect(calculateIntrinsicGas(params, PRAGUE)).toBe(21160n)
+	it("retains the creation charge when standard gas exceeds the floor", () => {
+		expect(calculateIntrinsicGas({ data: new Uint8Array([0xff]), isCreate: true }, PRAGUE)).toBe(53018n)
 	})
 
 	it("does not apply EIP-7623 floor when disabled", () => {
@@ -259,8 +244,8 @@ describe("calculateIntrinsicGas", () => {
 		// Initcode (EIP-3860): ceil(2/32) * 2 = 1*2 = 2
 		// Authorization (EIP-7702): 1 * 12500 = 12500
 		// Standard: 21000 + 32000 + 20 + 4300 + 2 + 12500 = 69822
-		// Floor (EIP-7623): 21000 + 10 * 20 = 21200
-		// max(69822, 21200) = 69822
+		// Floor (EIP-7623): 21000 + 10 * 5 = 21050
+		// max(69822, 21050) = 69822
 		expect(calculateIntrinsicGas(params, PRAGUE)).toBe(69822n)
 	})
 })

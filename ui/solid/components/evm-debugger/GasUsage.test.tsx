@@ -27,7 +27,7 @@ describe('GasUsage', () => {
 		it('should render gas usage with correct values', () => {
 			render(() => <GasUsage state={mockState} initialGas={1000000} />)
 
-			expect(screen.getByText('Gas Usage')).toBeInTheDocument()
+			expect(screen.getByRole('heading', { name: 'Gas Usage' })).toBeInTheDocument()
 			expect(screen.getByText('750,000')).toBeInTheDocument()
 		})
 
@@ -50,7 +50,7 @@ describe('GasUsage', () => {
 			render(() => <GasUsage state={mockState} initialGas={1000000} />)
 
 			// 25% used (250,000 / 1,000,000)
-			expect(screen.getByText(/25.0%/i)).toBeInTheDocument()
+			expect(screen.getByText('25%')).toBeInTheDocument()
 		})
 	})
 
@@ -63,17 +63,17 @@ describe('GasUsage', () => {
 				return <GasUsage state={state()} initialGas={500000} />
 			}
 
-			const { rerender } = render(() => <TestComponent />)
+			render(() => <TestComponent />)
 
 			// Initial render
-			expect(screen.getByText('500,000')).toBeInTheDocument()
+			expect(screen.getByText('Initial').nextElementSibling).toHaveTextContent('500,000')
 
 			// Update gas - simulating bytecode loading after mount
 			setGasLeft(1000000)
 
 			await waitFor(() => {
 				// Should update to show new gas value
-				expect(screen.getByText('1,000,000')).toBeInTheDocument()
+				expect(screen.getByText('Initial').nextElementSibling).toHaveTextContent('1,000,000')
 			})
 		})
 
@@ -85,7 +85,7 @@ describe('GasUsage', () => {
 
 			await waitFor(() => {
 				// Should update to track the higher gas value
-				expect(screen.getByText('2,000,000')).toBeInTheDocument()
+				expect(screen.getByText('Initial').nextElementSibling).toHaveTextContent('2,000,000')
 			})
 		})
 	})
@@ -105,7 +105,7 @@ describe('GasUsage', () => {
 			render(() => <GasUsage state={state} initialGas={1000000} />)
 
 			// Should cap at 0% or 100% depending on validation
-			expect(screen.getByText(/Gas Usage/i)).toBeInTheDocument()
+			expect(screen.getByRole('heading', { name: 'Gas Usage' })).toBeInTheDocument()
 		})
 
 		it('should handle gas used exceeding initial gas', () => {
@@ -123,7 +123,7 @@ describe('GasUsage', () => {
 			render(() => <GasUsage state={state} />)
 
 			// Should render without crashing
-			expect(screen.getByText('Gas Usage')).toBeInTheDocument()
+			expect(screen.getByRole('heading', { name: 'Gas Usage' })).toBeInTheDocument()
 		})
 	})
 
@@ -134,7 +134,8 @@ describe('GasUsage', () => {
 			render(() => <GasUsage state={state} initialGas={1000000} />)
 
 			// 20% usage should be green
-			expect(screen.getByText(/20.0%/i)).toBeInTheDocument()
+			expect(screen.getByText('20%')).toBeInTheDocument()
+			expect(screen.getByRole('progressbar').querySelector('.from-green-500')).toBeInTheDocument()
 		})
 
 		it('should show yellow for moderate gas usage (50-75%)', () => {
@@ -143,7 +144,8 @@ describe('GasUsage', () => {
 			render(() => <GasUsage state={state} initialGas={1000000} />)
 
 			// 60% usage should be yellow
-			expect(screen.getByText(/60.0%/i)).toBeInTheDocument()
+			expect(screen.getByText('60%')).toBeInTheDocument()
+			expect(screen.getByRole('progressbar').querySelector('.from-yellow-500')).toBeInTheDocument()
 		})
 
 		it('should show orange for high gas usage (75-90%)', () => {
@@ -152,7 +154,8 @@ describe('GasUsage', () => {
 			render(() => <GasUsage state={state} initialGas={1000000} />)
 
 			// 85% usage should be orange
-			expect(screen.getByText(/85.0%/i)).toBeInTheDocument()
+			expect(screen.getByText('85%')).toBeInTheDocument()
+			expect(screen.getByRole('progressbar').querySelector('.from-orange-500')).toBeInTheDocument()
 		})
 
 		it('should show red for critical gas usage (>90%)', () => {
@@ -161,7 +164,8 @@ describe('GasUsage', () => {
 			render(() => <GasUsage state={state} initialGas={1000000} />)
 
 			// 95% usage should be red
-			expect(screen.getByText(/95.0%/i)).toBeInTheDocument()
+			expect(screen.getByText('95%')).toBeInTheDocument()
+			expect(screen.getByRole('progressbar').querySelector('.from-red-500')).toBeInTheDocument()
 		})
 	})
 
@@ -234,7 +238,7 @@ describe('GasUsage', () => {
 			render(() => <GasUsage state={mockState} />)
 
 			// Should use default of 1,000,000
-			expect(screen.getByText('Gas Usage')).toBeInTheDocument()
+			expect(screen.getByRole('heading', { name: 'Gas Usage' })).toBeInTheDocument()
 		})
 
 		it('should format numbers with locale string', () => {

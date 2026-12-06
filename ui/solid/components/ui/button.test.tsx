@@ -187,7 +187,7 @@ describe('Button Component', () => {
 			const user = userEvent.setup()
 			const onClick = vi.fn()
 			render(() => (
-				<Button onClick={onClick} loading>
+				<Button onClick={onClick} loading disabled={false}>
 					Loading
 				</Button>
 			))

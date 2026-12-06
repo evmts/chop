@@ -1,0 +1,11 @@
+(set-logic QF_LIA)
+(declare-const zero Int)
+(declare-const nonzero Int)
+(assert (and (>= zero 0) (>= nonzero 0)))
+(define-fun standard () Int (+ 21000 (* 4 zero) (* 16 nonzero)))
+(define-fun floorGas () Int (+ 21000 (* 10 (+ zero (* 4 nonzero)))))
+(define-fun charged () Int (ite (> floorGas standard) floorGas standard))
+(check-sat)
+; Prague ordinary transfer with empty access/authorization lists.
+(assert (not (= charged (+ 21000 (* 10 zero) (* 40 nonzero)))))
+(check-sat)

@@ -2,7 +2,7 @@ import { Effect } from "effect"
 import { Address } from "voltaire-effect"
 import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { ConversionError } from "../evm/errors.js"
-import { calculateIntrinsicGas } from "../evm/intrinsic-gas.js"
+import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
 import type { StorageWrite } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import {
@@ -270,7 +270,7 @@ export const sendTransactionHandler =
 			)
 
 			// 5. Calculate intrinsic gas
-			const intrinsicGas = calculateIntrinsicGas(
+			const { standard, minimum } = intrinsicGasCosts(
 				{
 					data: calldataBytes,
 					isCreate,
@@ -279,11 +279,11 @@ export const sendTransactionHandler =
 			)
 
 			// 6. Validate gas >= intrinsic
-			if (gasLimit < intrinsicGas) {
+			if (gasLimit < minimum) {
 				return yield* Effect.fail(
 					new IntrinsicGasTooLowError({
-						message: `intrinsic gas too low: need ${intrinsicGas}, got ${gasLimit}`,
-						required: intrinsicGas,
+						message: `intrinsic gas too low: need ${minimum}, got ${gasLimit}`,
+						required: minimum,
 						provided: gasLimit,
 					}),
 				)
@@ -318,9 +318,10 @@ export const sendTransactionHandler =
 				nonce: txNonce,
 				data: calldataBytes,
 				value,
-				gas: gasLimit - intrinsicGas,
+				gas: gasLimit - standard,
 			})
-			const gasUsed = intrinsicGas + (execution?.gasUsed ?? 0n)
+			const standardGasUsed = standard + (execution?.gasUsed ?? 0n)
+			const gasUsed = standardGasUsed < minimum ? minimum : standardGasUsed
 			const succeeded = execution === undefined || execution.status === 1
 			const transferred = succeeded ? value : 0n
 

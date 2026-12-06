@@ -125,18 +125,16 @@ const Header: Component<HeaderProps> = (props) => {
 						onClick={() => props.setIsDarkMode(!props.isDarkMode())}
 						aria-label={props.isDarkMode() ? 'Switch to light mode' : 'Switch to dark mode'}
 					>
-						<Show when={props.isDarkMode} fallback={<MoonIcon class="h-4 w-4" aria-hidden="true" />}>
+						<Show when={props.isDarkMode()} fallback={<MoonIcon class="h-4 w-4" aria-hidden="true" />}>
 							<SunIcon class="h-4 w-4" aria-hidden="true" />
 						</Show>
 					</Button>
 					<Tooltip openDelay={0}>
-						<TooltipTrigger
-							as={(props: any) => (
-								<Button {...props} variant="ghost" size="icon" disabled aria-label="Settings">
-									<SettingsIcon class="h-4 w-4" />
-								</Button>
-							)}
-						/>
+						<TooltipTrigger as="span" tabindex="0" aria-label="Settings availability">
+							<Button variant="ghost" size="icon" disabled aria-label="Settings">
+								<SettingsIcon class="h-4 w-4" aria-hidden="true" />
+							</Button>
+						</TooltipTrigger>
 						<TooltipContent>Settings coming soon</TooltipContent>
 					</Tooltip>
 				</div>

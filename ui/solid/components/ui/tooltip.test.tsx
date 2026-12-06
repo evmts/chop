@@ -78,7 +78,7 @@ describe('Tooltip Components', () => {
 			await waitFor(() => expect(screen.getByText('Tooltip')).toBeInTheDocument(), { timeout: 1000 })
 
 			// Unhover to hide
-			await user.unhover(trigger)
+			await user.pointer({ target: document.body, coords: { clientX: 200, clientY: 200 } })
 			await waitFor(() => expect(screen.queryByText('Tooltip')).not.toBeInTheDocument(), { timeout: 1000 })
 		})
 	})
@@ -138,7 +138,7 @@ describe('Tooltip Components', () => {
 
 			await waitFor(() => expect(screen.getByText('Quick close')).toBeInTheDocument(), { timeout: 1000 })
 
-			await user.unhover(trigger)
+			await user.pointer({ target: document.body, coords: { clientX: 200, clientY: 200 } })
 
 			await waitFor(() => expect(screen.queryByText('Quick close')).not.toBeInTheDocument(), { timeout: 500 })
 		})
@@ -350,9 +350,7 @@ describe('Tooltip Components', () => {
 		it('should be keyboard accessible', async () => {
 			render(() => (
 				<Tooltip openDelay={0}>
-					<TooltipTrigger>
-						<button>Keyboard trigger</button>
-					</TooltipTrigger>
+					<TooltipTrigger>Keyboard trigger</TooltipTrigger>
 					<TooltipContent>Keyboard tooltip</TooltipContent>
 				</Tooltip>
 			))
@@ -366,9 +364,7 @@ describe('Tooltip Components', () => {
 		it('should handle disabled triggers gracefully', () => {
 			render(() => (
 				<Tooltip>
-					<TooltipTrigger disabled>
-						<button disabled>Disabled</button>
-					</TooltipTrigger>
+					<TooltipTrigger disabled>Disabled</TooltipTrigger>
 					<TooltipContent>Tooltip for disabled</TooltipContent>
 				</Tooltip>
 			))
@@ -436,9 +432,9 @@ describe('Tooltip Components', () => {
 
 			// Rapid hover on/off
 			await user.hover(trigger)
-			await user.unhover(trigger)
+			await user.pointer({ target: document.body, coords: { clientX: 200, clientY: 200 } })
 			await user.hover(trigger)
-			await user.unhover(trigger)
+			await user.pointer({ target: document.body, coords: { clientX: 200, clientY: 200 } })
 
 			// Should not throw errors
 			expect(trigger).toBeInTheDocument()

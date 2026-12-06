@@ -26,7 +26,7 @@ interface StorageProps {
 	state: EvmState
 }
 
-const Storage: Component<StorageProps> = ({ state }) => {
+const Storage: Component<StorageProps> = (props) => {
 	const handleCopy = (value: string, type: 'key' | 'value') => {
 		try {
 			copyToClipboard(value)
@@ -46,13 +46,13 @@ const Storage: Component<StorageProps> = ({ state }) => {
 			<CardHeader class="border-b p-3">
 				<div class="flex items-center justify-between">
 					{/* CRITICAL FIX: storage is an array, not an object - use .length */}
-					<CardTitle class="text-sm">Storage ({state.storage.length})</CardTitle>
+					<CardTitle class="text-sm">Storage ({props.state.storage.length})</CardTitle>
 					<InfoTooltip>Key-value pairs</InfoTooltip>
 				</div>
 			</CardHeader>
 			<CardContent class="max-h-[300px] overflow-y-auto p-0">
 				<Show
-					when={state.storage.length > 0}
+					when={props.state.storage.length > 0}
 					fallback={
 						<div class="flex items-center justify-center gap-2 p-8 text-muted-foreground text-sm italic">
 							<RectangleEllipsisIcon class="h-5 w-5" />
@@ -61,7 +61,7 @@ const Storage: Component<StorageProps> = ({ state }) => {
 					}
 				>
 					<div class="divide-y">
-						<For each={state.storage}>
+						<For each={props.state.storage}>
 							{(item, index) => (
 								<div class="group px-4 py-1.5 transition-colors hover:bg-muted/50">
 									<div class="flex items-center justify-between">

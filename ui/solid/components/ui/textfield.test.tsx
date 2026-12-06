@@ -40,17 +40,17 @@ describe('TextField Component', () => {
 
 	describe('TextFieldInput', () => {
 		it('should render input element', () => {
-			render(() => <TextFieldInput />)
+			render(() => <TextFieldInput />, { wrapper: TextFieldRoot })
 			expect(document.querySelector('input')).toBeInTheDocument()
 		})
 
 		it('should accept placeholder', () => {
-			render(() => <TextFieldInput placeholder="Type here..." />)
+			render(() => <TextFieldInput placeholder="Type here..." />, { wrapper: TextFieldRoot })
 			expect(screen.getByPlaceholderText('Type here...')).toBeInTheDocument()
 		})
 
 		it('should support different input types', () => {
-			render(() => <TextFieldInput type="password" />)
+			render(() => <TextFieldInput type="password" />, { wrapper: TextFieldRoot })
 			const input = document.querySelector('input')
 			expect(input).toHaveAttribute('type', 'password')
 		})
@@ -66,7 +66,7 @@ describe('TextField Component', () => {
 		})
 
 		it('should support file input styling', () => {
-			render(() => <TextFieldInput type="file" />)
+			render(() => <TextFieldInput type="file" />, { wrapper: TextFieldRoot })
 			const input = document.querySelector('input')
 			expect(input).toHaveClass('file:border-0')
 			expect(input).toHaveClass('file:bg-transparent')
@@ -100,19 +100,19 @@ describe('TextField Component', () => {
 		})
 
 		it('should accept custom class on input', () => {
-			render(() => <TextFieldInput class="custom-input" />)
+			render(() => <TextFieldInput class="custom-input" />, { wrapper: TextFieldRoot })
 			const input = document.querySelector('input')
 			expect(input).toHaveClass('custom-input')
 		})
 
 		it('should accept custom class on label', () => {
-			render(() => <TextFieldLabel class="custom-label">Label</TextFieldLabel>)
+			render(() => <TextFieldLabel class="custom-label">Label</TextFieldLabel>, { wrapper: TextFieldRoot })
 			const label = screen.getByText('Label')
 			expect(label).toHaveClass('custom-label')
 		})
 
 		it('should merge custom classes with defaults', () => {
-			render(() => <TextFieldInput class="my-custom-class" />)
+			render(() => <TextFieldInput class="my-custom-class" />, { wrapper: TextFieldRoot })
 			const input = document.querySelector('input')
 			expect(input).toHaveClass('my-custom-class')
 			expect(input).toHaveClass('w-full')
@@ -134,7 +134,7 @@ describe('TextField Component', () => {
 		})
 
 		it('should support aria-label', () => {
-			render(() => <TextFieldInput aria-label="Search field" />)
+			render(() => <TextFieldInput aria-label="Search field" />, { wrapper: TextFieldRoot })
 			const input = screen.getByLabelText('Search field')
 			expect(input).toBeInTheDocument()
 		})
@@ -150,7 +150,7 @@ describe('TextField Component', () => {
 		})
 
 		it('should have focus-visible styles', () => {
-			render(() => <TextFieldInput />)
+			render(() => <TextFieldInput />, { wrapper: TextFieldRoot })
 			const input = document.querySelector('input')
 			expect(input).toHaveClass('focus-visible:outline-none')
 			expect(input).toHaveClass('focus-visible:ring-[1.5px]')
@@ -159,7 +159,7 @@ describe('TextField Component', () => {
 
 	describe('Backward Compatibility', () => {
 		it('should support deprecated TextField export', () => {
-			render(() => <TextField placeholder="Legacy" />)
+			render(() => <TextField placeholder="Legacy" />, { wrapper: TextFieldRoot })
 			expect(screen.getByPlaceholderText('Legacy')).toBeInTheDocument()
 		})
 
@@ -170,7 +170,7 @@ describe('TextField Component', () => {
 
 	describe('HTML Attributes', () => {
 		it('should accept data attributes', () => {
-			render(() => <TextFieldInput data-testid="custom-input" data-field="username" />)
+			render(() => <TextFieldInput data-testid="custom-input" data-field="username" />, { wrapper: TextFieldRoot })
 			const input = screen.getByTestId('custom-input')
 			expect(input).toHaveAttribute('data-field', 'username')
 		})

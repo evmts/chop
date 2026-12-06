@@ -1,6 +1,13 @@
 import '@testing-library/jest-dom'
 import { cleanup } from '@solidjs/testing-library'
-import { afterEach, beforeEach } from 'vitest'
+import { Storage } from 'happy-dom'
+import { afterEach, beforeEach, vi } from 'vitest'
+
+// Happy DOM leaves the CSS initial animation name empty. Presence transitions
+// consult this property to decide whether an animationend event is pending.
+const initialStyles = document.createElement('style')
+initialStyles.textContent = ':where(*) { animation-name: none; }'
+document.head.append(initialStyles)
 
 // Cleanup after each test
 afterEach(() => {
@@ -9,6 +16,8 @@ afterEach(() => {
 
 // Setup window mocks before each test
 beforeEach(() => {
+	// Node can expose an unconfigured localStorage global before happy-dom starts.
+	vi.stubGlobal('localStorage', new Storage())
 	// Mock window functions that are used by App.tsx
 	window.hello_world = async (name: string) => `Hello, ${name}!`
 	window.load_bytecode = async (_bytecode: string) => 'OK'

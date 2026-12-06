@@ -5,8 +5,8 @@ import { Separator } from './separator'
 describe('Separator Component', () => {
 	describe('Basic Rendering', () => {
 		it('should render separator element', () => {
-			const { container } = render(() => <Separator />)
-			const separator = container.querySelector('[role="separator"]')
+			render(() => <Separator />)
+			const separator = screen.getByRole('separator')
 			expect(separator).toBeInTheDocument()
 		})
 
@@ -35,10 +35,9 @@ describe('Separator Component', () => {
 		})
 
 		it('should default to horizontal when not specified', () => {
-			const { container } = render(() => <Separator />)
-			const separator = container.querySelector('[role="separator"]')
-			// Default orientation is horizontal in Kobalte
-			expect(separator).toBeInTheDocument()
+			render(() => <Separator />)
+			const separator = screen.getByRole('separator')
+			expect(separator).toHaveAttribute('data-orientation', 'horizontal')
 		})
 	})
 
@@ -66,13 +65,13 @@ describe('Separator Component', () => {
 
 	describe('Accessibility', () => {
 		it('should have separator role', () => {
-			const { container } = render(() => <Separator />)
-			expect(container.querySelector('[role="separator"]')).toBeInTheDocument()
+			render(() => <Separator />)
+			expect(screen.getByRole('separator')).toBeInTheDocument()
 		})
 
 		it('should have aria-orientation attribute', () => {
-			const { container } = render(() => <Separator orientation="vertical" />)
-			const separator = container.querySelector('[role="separator"]')
+			render(() => <Separator orientation="vertical" />)
+			const separator = screen.getByRole('separator')
 			expect(separator).toHaveAttribute('aria-orientation', 'vertical')
 		})
 
@@ -113,7 +112,7 @@ describe('Separator Component', () => {
 
 	describe('HTML Attributes', () => {
 		it('should accept data attributes', () => {
-			const { container } = render(() => <Separator data-testid="test-sep" data-section="main" />)
+			render(() => <Separator data-testid="test-sep" data-section="main" />)
 			const separator = screen.getByTestId('test-sep')
 			expect(separator).toHaveAttribute('data-section', 'main')
 		})
@@ -131,14 +130,14 @@ describe('Separator Component', () => {
 
 	describe('Styling Classes', () => {
 		it('should have shrink-0 class to prevent flex shrinking', () => {
-			const { container } = render(() => <Separator />)
-			const separator = container.querySelector('[role="separator"]')
+			render(() => <Separator />)
+			const separator = screen.getByRole('separator')
 			expect(separator).toHaveClass('shrink-0')
 		})
 
 		it('should have bg-border class for theming', () => {
-			const { container } = render(() => <Separator />)
-			const separator = container.querySelector('[role="separator"]')
+			render(() => <Separator />)
+			const separator = screen.getByRole('separator')
 			expect(separator).toHaveClass('bg-border')
 		})
 	})

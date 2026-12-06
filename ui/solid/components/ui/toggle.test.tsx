@@ -1,6 +1,6 @@
 import { render, screen } from '@solidjs/testing-library'
 import { describe, expect, it } from 'vitest'
-import { Toggle, ToggleButton, ToggleDescription, ToggleErrorMessage, ToggleLabel } from './toggle'
+import { Toggle, ToggleButton, ToggleDescription, ToggleErrorMessage, ToggleLabel, toggleVariants } from './toggle'
 
 describe('Toggle Component', () => {
 	describe('Basic Rendering', () => {
@@ -80,11 +80,24 @@ describe('Toggle Component', () => {
 		})
 
 		it('should export ToggleErrorMessage', () => {
-			expect(ToggleErrorMessage).toBeDefined()
+			render(() => (
+				<>
+					<ToggleButton aria-errormessage="toggle-error" aria-invalid="true">Toggle</ToggleButton>
+					<ToggleErrorMessage id="toggle-error">Unavailable</ToggleErrorMessage>
+				</>
+			))
+			expect(screen.getByRole('alert')).toHaveTextContent('Unavailable')
+			expect(screen.getByRole('button')).toHaveAccessibleErrorMessage('Unavailable')
 		})
 
 		it('should export ToggleDescription', () => {
-			expect(ToggleDescription).toBeDefined()
+			render(() => (
+				<>
+					<ToggleButton aria-describedby="toggle-description">Toggle</ToggleButton>
+					<ToggleDescription id="toggle-description">Enable formatting</ToggleDescription>
+				</>
+			))
+			expect(screen.getByRole('button')).toHaveAccessibleDescription('Enable formatting')
 		})
 
 		it('Toggle namespace should work with dot notation', () => {
@@ -183,7 +196,6 @@ describe('Toggle Component', () => {
 
 	describe('CVA Integration', () => {
 		it('should export toggleVariants helper', () => {
-			const { toggleVariants } = require('./toggle')
 			const classes = toggleVariants({ variant: 'outline', size: 'sm' })
 			expect(classes).toContain('border')
 			expect(classes).toContain('h-8')

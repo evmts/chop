@@ -1,3 +1,4 @@
+import { createSignal } from 'solid-js'
 import { render, screen, fireEvent, waitFor } from '@solidjs/testing-library'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import Storage from './Storage'
@@ -52,15 +53,18 @@ describe('Storage', () => {
 		})
 
 		it('should display empty state when storage is empty', () => {
-			const emptyState = { ...mockState, storage: [] }
-			render(() => <Storage state={emptyState} />)
+			const [state, setState] = createSignal(mockState)
+			render(() => <Storage state={state()} />)
+			expect(screen.getByText(/Storage \(2\)/i)).toBeInTheDocument()
+			setState({ ...mockState, storage: [] })
 
 			expect(screen.getByText(/Storage is empty/i)).toBeInTheDocument()
 		})
 
-		it('should show info tooltip', () => {
+		it('should show info tooltip', async () => {
 			render(() => <Storage state={mockState} />)
-			expect(screen.getByText('Key-value pairs')).toBeInTheDocument()
+			screen.getByRole('button', { name: 'More information' }).focus()
+			expect(await screen.findByText('Key-value pairs')).toBeInTheDocument()
 		})
 
 		it('should display arrow between key and value', () => {

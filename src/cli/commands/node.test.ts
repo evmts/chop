@@ -206,9 +206,16 @@ describe("formatBanner — edge cases", () => {
 			"https://mainnet.infura.io/v3/abc123",
 		)
 		expect(banner).toContain("Fork Mode")
-		expect(banner).toContain("Fork URL: https://mainnet.infura.io/v3/abc123")
+		expect(banner).toContain("Fork URL: https://mainnet.infura.io")
 		// Without forkBlockNumber, should not include Block Number line
 		expect(banner).not.toContain("Block Number:")
+	})
+
+	it("shows only the upstream origin in the startup banner", () => {
+		const banner = formatBanner(8545, [], "https://user:password@rpc.example.com:9443/path-key?q=query-key#fragment")
+		expect(banner.split("\n")).toContain("  Fork URL: https://rpc.example.com:9443")
+		expect(banner).not.toMatch(/user|password|path-key|query-key|fragment/)
+		expect(formatBanner(8545, [], "invalid endpoint")).not.toContain("invalid endpoint")
 	})
 
 	it("fork mode banner includes block number when provided", () => {
@@ -224,7 +231,7 @@ describe("formatBanner — edge cases", () => {
 			18_000_000n,
 		)
 		expect(banner).toContain("Fork Mode")
-		expect(banner).toContain("Fork URL: https://mainnet.infura.io/v3/abc123")
+		expect(banner).toContain("Fork URL: https://mainnet.infura.io")
 		expect(banner).toContain("Block Number: 18000000")
 	})
 

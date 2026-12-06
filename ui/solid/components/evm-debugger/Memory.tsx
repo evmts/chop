@@ -25,7 +25,7 @@ interface MemoryProps {
 	state: EvmState
 }
 
-const Memory: Component<MemoryProps> = ({ state }) => {
+const Memory: Component<MemoryProps> = (props) => {
 	const handleCopy = (chunk: string, index: number) => {
 		try {
 			// CRITICAL FIX: Use padStart(4, '0') for consistent 4-digit hex addresses
@@ -43,11 +43,11 @@ const Memory: Component<MemoryProps> = ({ state }) => {
 	}
 
 	// Performance optimization: Use createMemo to avoid recalculating on every render
-	const memoryChunks = createMemo(() => formatMemory(state.memory))
+	const memoryChunks = createMemo(() => formatMemory(props.state.memory))
 
 	// Calculate total memory size in bytes
 	const memorySizeBytes = createMemo(() => {
-		const hex = state.memory.slice(2) // Remove '0x'
+		const hex = props.state.memory.slice(2) // Remove '0x'
 		return hex.length / 2 // 2 hex chars = 1 byte
 	})
 

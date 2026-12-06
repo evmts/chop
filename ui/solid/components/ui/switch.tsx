@@ -3,8 +3,8 @@ import type { SwitchControlProps as KobalteSwitchControlProps, SwitchThumbProps 
 import { Switch as SwitchPrimitive } from '@kobalte/core/switch'
 import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
-import type { ParentProps, ValidComponent, VoidProps } from 'solid-js'
-import { splitProps } from 'solid-js'
+import type { ComponentProps, ParentProps, ValidComponent, VoidProps } from 'solid-js'
+import { createContext, splitProps, useContext } from 'solid-js'
 import { cn } from '~/lib/cn'
 
 /**
@@ -20,7 +20,15 @@ import { cn } from '~/lib/cn'
  * </Switch>
  * ```
  */
-export const Switch = SwitchPrimitive
+const SwitchLabelContext = createContext<() => string | undefined>()
+export const Switch = Object.assign((props: ComponentProps<typeof SwitchPrimitive>) => {
+	const [local, rest] = splitProps(props, ['aria-label'])
+	return (
+		<SwitchLabelContext.Provider value={() => local['aria-label']}>
+			<SwitchPrimitive {...rest} />
+		</SwitchLabelContext.Provider>
+	)
+}, SwitchPrimitive)
 export const SwitchLabel = SwitchPrimitive.Label
 export const SwitchErrorMessage = SwitchPrimitive.ErrorMessage
 export const SwitchDescription = SwitchPrimitive.Description
@@ -67,11 +75,17 @@ export type SwitchControlProps<T extends ValidComponent = 'input'> = ParentProps
 export const SwitchControl = <T extends ValidComponent = 'input'>(
 	props: PolymorphicProps<T, SwitchControlProps<T>>,
 ) => {
-	const [local, rest] = splitProps(props as SwitchControlProps, ['class', 'children', 'size'])
+	const rootLabel = useContext(SwitchLabelContext)
+	const [local, rest] = splitProps(props as SwitchControlProps, ['class', 'children', 'size', 'aria-label', 'aria-labelledby', 'aria-describedby'])
 
 	return (
 		<>
-			<SwitchPrimitive.Input class="[&:focus-visible+div]:outline-none [&:focus-visible+div]:ring-[1.5px] [&:focus-visible+div]:ring-ring [&:focus-visible+div]:ring-offset-2 [&:focus-visible+div]:ring-offset-background" />
+			<SwitchPrimitive.Input
+				aria-label={local['aria-label'] ?? rootLabel?.()}
+				aria-labelledby={local['aria-labelledby']}
+				aria-describedby={local['aria-describedby']}
+				class="[&:focus-visible+div]:outline-none [&:focus-visible+div]:ring-[1.5px] [&:focus-visible+div]:ring-ring [&:focus-visible+div]:ring-offset-2 [&:focus-visible+div]:ring-offset-background"
+			/>
 			<SwitchPrimitive.Control
 				class={cn(switchControlVariants({ size: local.size }), local.class)}
 				{...rest}

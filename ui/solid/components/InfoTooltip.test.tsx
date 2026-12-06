@@ -1,11 +1,15 @@
-import { render, screen, fireEvent, waitFor } from '@solidjs/testing-library'
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { render, screen, waitFor } from '@solidjs/testing-library'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import InfoTooltip from './InfoTooltip'
 
 describe('InfoTooltip', () => {
 	const tooltipContent = 'This is helpful information'
 
+	let user: ReturnType<typeof userEvent.setup>
+
 	beforeEach(() => {
+		user = userEvent.setup()
 		// Reset viewport to desktop size
 		window.innerWidth = 1024
 		window.innerHeight = 768
@@ -37,7 +41,7 @@ describe('InfoTooltip', () => {
 			render(() => <InfoTooltip>{tooltipContent}</InfoTooltip>)
 
 			const trigger = screen.getByRole('button')
-			fireEvent.mouseEnter(trigger)
+			await user.hover(trigger)
 
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
@@ -53,13 +57,13 @@ describe('InfoTooltip', () => {
 			const trigger = screen.getByRole('button')
 
 			// Show tooltip
-			fireEvent.mouseEnter(trigger)
+			await user.hover(trigger)
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
 			})
 
 			// Hide tooltip
-			fireEvent.mouseLeave(trigger)
+			await user.pointer({ target: document.body, coords: { clientX: 200, clientY: 200 } })
 			await waitFor(() => {
 				expect(screen.queryByText(tooltipContent)).not.toBeInTheDocument()
 			})
@@ -92,7 +96,7 @@ describe('InfoTooltip', () => {
 			const trigger = screen.getByRole('button')
 			const startTime = Date.now()
 
-			fireEvent.mouseEnter(trigger)
+			await user.hover(trigger)
 
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
@@ -122,7 +126,7 @@ describe('InfoTooltip', () => {
 			render(() => <InfoTooltip>{tooltipContent}</InfoTooltip>)
 
 			const trigger = screen.getByRole('button')
-			fireEvent.click(trigger)
+			await user.click(trigger)
 
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
@@ -133,7 +137,7 @@ describe('InfoTooltip', () => {
 			render(() => <InfoTooltip>{tooltipContent}</InfoTooltip>)
 
 			const trigger = screen.getByRole('button')
-			fireEvent.click(trigger)
+			await user.click(trigger)
 
 			await waitFor(() => {
 				const content = screen.getByText(tooltipContent).closest('div')
@@ -145,7 +149,7 @@ describe('InfoTooltip', () => {
 			render(() => <InfoTooltip>{tooltipContent}</InfoTooltip>)
 
 			const trigger = screen.getByRole('button')
-			fireEvent.mouseEnter(trigger)
+			await user.hover(trigger)
 
 			// On mobile, hover should not show the popover
 			// Wait a bit to ensure nothing appears
@@ -163,7 +167,7 @@ describe('InfoTooltip', () => {
 			))
 
 			const trigger = screen.getByRole('button')
-			fireEvent.click(trigger)
+			await user.click(trigger)
 
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
@@ -171,7 +175,7 @@ describe('InfoTooltip', () => {
 
 			// Click outside
 			const outside = screen.getByTestId('outside')
-			fireEvent.click(outside)
+			await user.click(outside)
 
 			await waitFor(() => {
 				expect(screen.queryByText(tooltipContent)).not.toBeInTheDocument()
@@ -184,19 +188,19 @@ describe('InfoTooltip', () => {
 			const trigger = screen.getByRole('button')
 
 			// First click - open
-			fireEvent.click(trigger)
+			await user.click(trigger)
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
 			})
 
 			// Second click - close
-			fireEvent.click(trigger)
+			await user.click(trigger)
 			await waitFor(() => {
 				expect(screen.queryByText(tooltipContent)).not.toBeInTheDocument()
 			})
 
 			// Third click - open again
-			fireEvent.click(trigger)
+			await user.click(trigger)
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
 			})
@@ -214,25 +218,22 @@ describe('InfoTooltip', () => {
 			const trigger = screen.getByRole('button')
 
 			// Hover should work on desktop
-			fireEvent.mouseEnter(trigger)
+			await user.hover(trigger)
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
 			})
 
-			fireEvent.mouseLeave(trigger)
+			await user.pointer({ target: document.body, coords: { clientX: 200, clientY: 200 } })
 
 			// Resize to mobile
 			window.innerWidth = 375
 			window.dispatchEvent(new Event('resize'))
 
-			// Wait for reactive update
-			await waitFor(() => {
-				// Now hover shouldn't work, need click instead
-				fireEvent.mouseEnter(trigger)
-			})
+			const mobileTrigger = screen.getByRole('button', { name: 'More information' })
+			await user.hover(mobileTrigger)
+			expect(screen.queryByText(tooltipContent)).not.toBeInTheDocument()
 
-			// Click should work on mobile
-			fireEvent.click(trigger)
+			await user.click(mobileTrigger)
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
 			})
@@ -250,13 +251,13 @@ describe('InfoTooltip', () => {
 			const trigger = screen.getByRole('button')
 
 			// Click should work on mobile
-			fireEvent.click(trigger)
+			await user.click(screen.getByRole('button', { name: 'More information' }))
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
 			})
 
 			// Close popover
-			fireEvent.click(trigger)
+			await user.click(trigger)
 			await waitFor(() => {
 				expect(screen.queryByText(tooltipContent)).not.toBeInTheDocument()
 			})
@@ -265,10 +266,7 @@ describe('InfoTooltip', () => {
 			window.innerWidth = 1024
 			window.dispatchEvent(new Event('resize'))
 
-			// Wait for reactive update and try hover
-			await waitFor(() => {
-				fireEvent.mouseEnter(trigger)
-			})
+			await user.hover(screen.getByRole('button', { name: 'More information' }))
 
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
@@ -280,8 +278,6 @@ describe('InfoTooltip', () => {
 			window.dispatchEvent(new Event('resize'))
 
 			render(() => <InfoTooltip>{tooltipContent}</InfoTooltip>)
-
-			const trigger = screen.getByRole('button')
 
 			// Desktop -> Mobile
 			window.innerWidth = 375
@@ -303,8 +299,8 @@ describe('InfoTooltip', () => {
 			window.dispatchEvent(new Event('resize'))
 			await new Promise((resolve) => setTimeout(resolve, 50))
 
-			// Should still work after multiple resizes
-			fireEvent.mouseEnter(trigger)
+			// The responsive branch mounts a new trigger.
+			await user.hover(screen.getByRole('button', { name: 'More information' }))
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
 			})
@@ -319,12 +315,12 @@ describe('InfoTooltip', () => {
 
 			const trigger = screen.getByRole('button')
 
-			fireEvent.mouseEnter(trigger)
+			await user.hover(trigger)
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
 			})
 
-			fireEvent.mouseLeave(trigger)
+			await user.pointer({ target: document.body, coords: { clientX: 200, clientY: 200 } })
 			await waitFor(() => {
 				expect(screen.queryByText(tooltipContent)).not.toBeInTheDocument()
 			})
@@ -336,7 +332,7 @@ describe('InfoTooltip', () => {
 			await new Promise((resolve) => setTimeout(resolve, 50))
 
 			// Click should work on mobile
-			fireEvent.click(trigger)
+			await user.click(screen.getByRole('button', { name: 'More information' }))
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
 			})
@@ -344,13 +340,13 @@ describe('InfoTooltip', () => {
 	})
 
 	describe('Content Rendering', () => {
-		it('should render simple text content', () => {
+		it('should render simple text content', async () => {
 			render(() => <InfoTooltip>Simple text</InfoTooltip>)
 
 			const trigger = screen.getByRole('button')
-			fireEvent.mouseEnter(trigger)
+			await user.hover(trigger)
 
-			waitFor(() => {
+			await waitFor(() => {
 				expect(screen.getByText('Simple text')).toBeInTheDocument()
 			})
 		})
@@ -370,7 +366,7 @@ describe('InfoTooltip', () => {
 			render(() => <InfoTooltip>{complexContent}</InfoTooltip>)
 
 			const trigger = screen.getByRole('button')
-			fireEvent.mouseEnter(trigger)
+			await user.hover(trigger)
 
 			await waitFor(() => {
 				expect(screen.getByText('Title')).toBeInTheDocument()
@@ -393,17 +389,17 @@ describe('InfoTooltip', () => {
 			expect(triggers).toHaveLength(3)
 
 			// Hover over first tooltip
-			fireEvent.mouseEnter(triggers[0])
+			await user.hover(triggers[0])
 			await waitFor(() => {
 				expect(screen.getByText('Tooltip 1')).toBeInTheDocument()
 				expect(screen.queryByText('Tooltip 2')).not.toBeInTheDocument()
 				expect(screen.queryByText('Tooltip 3')).not.toBeInTheDocument()
 			})
 
-			fireEvent.mouseLeave(triggers[0])
+			await user.pointer({ target: document.body, coords: { clientX: 200, clientY: 200 } })
 
 			// Hover over second tooltip
-			fireEvent.mouseEnter(triggers[1])
+			await user.hover(triggers[1])
 			await waitFor(() => {
 				expect(screen.queryByText('Tooltip 1')).not.toBeInTheDocument()
 				expect(screen.getByText('Tooltip 2')).toBeInTheDocument()
@@ -513,7 +509,7 @@ describe('InfoTooltip', () => {
 			render(() => <InfoTooltip>{tooltipContent}</InfoTooltip>)
 
 			const trigger = screen.getByRole('button')
-			fireEvent.mouseEnter(trigger)
+			await user.hover(trigger)
 
 			await waitFor(() => {
 				expect(screen.getByText(tooltipContent)).toBeInTheDocument()
@@ -523,8 +519,10 @@ describe('InfoTooltip', () => {
 			window.innerWidth = 375
 			window.dispatchEvent(new Event('resize'))
 
-			// Component should still be functional
-			expect(trigger).toBeInTheDocument()
+			// The mobile trigger now accepts taps.
+			const mobileTrigger = screen.getByRole('button', { name: 'More information' })
+			await user.click(mobileTrigger)
+			expect(await screen.findByText(tooltipContent)).toBeInTheDocument()
 		})
 	})
 })

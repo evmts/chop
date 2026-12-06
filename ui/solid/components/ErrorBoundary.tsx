@@ -1,5 +1,4 @@
-import { type JSX, type ParentProps, createSignal } from 'solid-js'
-import { ErrorBoundary as SolidErrorBoundary } from 'solid-js'
+import { ErrorBoundary as SolidErrorBoundary, type JSX, type ParentProps } from 'solid-js'
 
 interface ErrorBoundaryProps extends ParentProps {
 	fallback?: (error: Error, reset: () => void) => JSX.Element
@@ -67,25 +66,12 @@ function DefaultFallback(props: { error: Error; reset: () => void }) {
 }
 
 export default function ErrorBoundary(props: ErrorBoundaryProps) {
-	const [error, setError] = createSignal<Error | null>(null)
-
-	const handleError = (err: Error) => {
-		setError(err)
-		// Log to console for debugging
-		console.error('ErrorBoundary caught an error:', err)
-		// Call custom error handler if provided
-		props.onError?.(err)
-	}
-
-	const reset = () => {
-		setError(null)
-	}
-
 	return (
 		<SolidErrorBoundary
-			fallback={(err) => {
+			fallback={(err, reset) => {
 				const errorObj = err instanceof Error ? err : new Error(String(err))
-				handleError(errorObj)
+				console.error('ErrorBoundary caught an error:', errorObj)
+				props.onError?.(errorObj)
 				return props.fallback ? (
 					props.fallback(errorObj, reset)
 				) : (

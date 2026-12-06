@@ -52,7 +52,7 @@ export type ButtonProps<T extends ValidComponent = 'button'> = ButtonRootProps<T
 	}
 
 export const Button = <T extends ValidComponent = 'button'>(props: PolymorphicProps<T, ButtonProps<T>>) => {
-	const [local, rest] = splitProps(props as ButtonProps, ['class', 'variant', 'size', 'loading', 'children'])
+	const [local, rest] = splitProps(props as ButtonProps, ['class', 'variant', 'size', 'loading', 'disabled', 'children'])
 
 	return (
 		<ButtonPrimitive
@@ -63,7 +63,7 @@ export const Button = <T extends ValidComponent = 'button'>(props: PolymorphicPr
 				}),
 				local.class,
 			)}
-			disabled={local.loading || rest.disabled}
+			disabled={local.loading || local.disabled}
 			{...rest}
 		>
 			<Show when={local.loading}>

@@ -155,47 +155,15 @@ describe('BytecodeLoader Component', () => {
 	})
 
 	describe('Sample Contract Selection', () => {
-		// TODO: Fix flaky test - combobox selection doesn't always update signal in time
-		it.skip('should update bytecode when sample contract is selected', async () => {
+		it('should load the selected sample bytecode into the editor', async () => {
 			const user = userEvent.setup()
 			const [bytecode, setBytecode] = createSignal('')
-			const otherProps = createTestProps()
+			const props = createTestProps()
+			render(() => <BytecodeLoader {...props} bytecode={bytecode()} setBytecode={setBytecode} />)
 
-			const TestComponent = () => {
-				return (
-					<BytecodeLoader
-						bytecode={bytecode()}
-						setBytecode={setBytecode}
-						setError={otherProps.setError}
-						setIsRunning={otherProps.setIsRunning}
-						setState={otherProps.setState}
-					/>
-				)
-			}
-
-			render(() => <TestComponent />)
-
-			// Verify the combobox exists and opens
-			const trigger = screen.getByRole('button', { name: /select sample contract/i })
-			expect(trigger).toBeInTheDocument()
-
-			await user.click(trigger)
-
-			await waitFor(() => {
-				const options = screen.getAllByRole('option')
-				expect(options.length).toBeGreaterThan(0)
-			}, { timeout: 5000 })
-
-			// Get the first option and click it
-			const options = screen.getAllByRole('option')
-			await user.click(options[0])
-
-			// Wait for bytecode to be updated with a longer timeout
-			await waitFor(() => {
-				const currentBytecode = bytecode()
-				expect(currentBytecode).toBeTruthy()
-				expect(currentBytecode).toMatch(/^0x[0-9a-fA-F]+$/)
-			}, { timeout: 5000 })
+			await user.click(screen.getByRole('button', { name: /select sample contract/i }))
+			await user.click(await screen.findByRole('option', { name: /Basic Arithmetic/i }))
+			expect(screen.getByRole('textbox', { name: /EVM bytecode input/i })).toHaveValue('0x6005600a01600302')
 		})
 
 		it('should display contract descriptions in combobox items', async () => {

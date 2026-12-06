@@ -40,31 +40,31 @@ describe('TextArea Component', () => {
 
 	describe('Resize Variants', () => {
 		it('should support no resize', () => {
-			render(() => <TextAreaTextArea resize="none" />)
+			render(() => <TextAreaTextArea resize="none" />, { wrapper: TextAreaRoot })
 			const textarea = document.querySelector('textarea')
 			expect(textarea).toHaveClass('resize-none')
 		})
 
 		it('should support vertical resize (default)', () => {
-			render(() => <TextAreaTextArea resize="vertical" />)
+			render(() => <TextAreaTextArea resize="vertical" />, { wrapper: TextAreaRoot })
 			const textarea = document.querySelector('textarea')
 			expect(textarea).toHaveClass('resize-y')
 		})
 
 		it('should support horizontal resize', () => {
-			render(() => <TextAreaTextArea resize="horizontal" />)
+			render(() => <TextAreaTextArea resize="horizontal" />, { wrapper: TextAreaRoot })
 			const textarea = document.querySelector('textarea')
 			expect(textarea).toHaveClass('resize-x')
 		})
 
 		it('should support both directions resize', () => {
-			render(() => <TextAreaTextArea resize="both" />)
+			render(() => <TextAreaTextArea resize="both" />, { wrapper: TextAreaRoot })
 			const textarea = document.querySelector('textarea')
 			expect(textarea).toHaveClass('resize')
 		})
 
 		it('should default to vertical resize', () => {
-			render(() => <TextAreaTextArea />)
+			render(() => <TextAreaTextArea />, { wrapper: TextAreaRoot })
 			const textarea = document.querySelector('textarea')
 			expect(textarea).toHaveClass('resize-y')
 		})
@@ -72,17 +72,17 @@ describe('TextArea Component', () => {
 
 	describe('Basic Functionality', () => {
 		it('should render textarea element', () => {
-			render(() => <TextAreaTextArea />)
+			render(() => <TextAreaTextArea />, { wrapper: TextAreaRoot })
 			expect(document.querySelector('textarea')).toBeInTheDocument()
 		})
 
 		it('should accept placeholder', () => {
-			render(() => <TextAreaTextArea placeholder="Type here..." />)
+			render(() => <TextAreaTextArea placeholder="Type here..." />, { wrapper: TextAreaRoot })
 			expect(screen.getByPlaceholderText('Type here...')).toBeInTheDocument()
 		})
 
 		it('should support rows attribute', () => {
-			render(() => <TextAreaTextArea rows={5} />)
+			render(() => <TextAreaTextArea rows={5} />, { wrapper: TextAreaRoot })
 			const textarea = document.querySelector('textarea')
 			expect(textarea).toHaveAttribute('rows', '5')
 		})
@@ -106,13 +106,13 @@ describe('TextArea Component', () => {
 		})
 
 		it('should accept custom class on textarea', () => {
-			render(() => <TextAreaTextArea class="custom-textarea" />)
+			render(() => <TextAreaTextArea class="custom-textarea" />, { wrapper: TextAreaRoot })
 			const textarea = document.querySelector('textarea')
 			expect(textarea).toHaveClass('custom-textarea')
 		})
 
 		it('should accept custom class on label', () => {
-			render(() => <TextAreaLabel class="custom-label">Label</TextAreaLabel>)
+			render(() => <TextAreaLabel class="custom-label">Label</TextAreaLabel>, { wrapper: TextAreaRoot })
 			const label = screen.getByText('Label')
 			expect(label).toHaveClass('custom-label')
 		})
@@ -133,7 +133,7 @@ describe('TextArea Component', () => {
 		})
 
 		it('should support aria-label', () => {
-			render(() => <TextAreaTextArea aria-label="Comment field" />)
+			render(() => <TextAreaTextArea aria-label="Comment field" />, { wrapper: TextAreaRoot })
 			const textarea = screen.getByLabelText('Comment field')
 			expect(textarea).toBeInTheDocument()
 		})
@@ -151,7 +151,7 @@ describe('TextArea Component', () => {
 
 	describe('Backward Compatibility', () => {
 		it('should support deprecated TextArea export', () => {
-			render(() => <TextArea placeholder="Legacy" />)
+			render(() => <TextArea placeholder="Legacy" />, { wrapper: TextAreaRoot })
 			expect(screen.getByPlaceholderText('Legacy')).toBeInTheDocument()
 		})
 

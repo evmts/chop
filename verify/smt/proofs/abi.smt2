@@ -1,0 +1,12 @@
+(set-logic QF_LIA)
+; After a balanced prefix, closing a nested tuple must not end the outer group.
+(declare-const opens Int)
+(declare-const closes Int)
+(declare-const i Int)
+(declare-const start Int)
+(assert (and (>= start 0) (> i start) (>= closes 0) (> opens closes)))
+(define-fun depthAfterClose () Int (- opens closes 1))
+(check-sat)
+(assert (not (and (= (= depthAfterClose 0) (= opens (+ closes 1)))
+                  (=> (> opens (+ closes 1)) (> depthAfterClose 0)))))
+(check-sat)

@@ -1,3 +1,4 @@
+import { createSignal } from 'solid-js'
 import { render, screen, fireEvent, waitFor } from '@solidjs/testing-library'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import Stack from './Stack'
@@ -55,15 +56,18 @@ describe('Stack', () => {
 		})
 
 		it('should display empty state when stack is empty', () => {
-			const emptyState = { ...mockState, stack: [] }
-			render(() => <Stack state={emptyState} />)
+			const [state, setState] = createSignal(mockState)
+			render(() => <Stack state={state()} />)
+			expect(screen.getByText(/Stack \(3\)/i)).toBeInTheDocument()
+			setState({ ...mockState, stack: [] })
 
 			expect(screen.getByText(/Stack is empty/i)).toBeInTheDocument()
 		})
 
-		it('should show info tooltip', () => {
+		it('should show info tooltip', async () => {
 			render(() => <Stack state={mockState} />)
-			expect(screen.getByText('Top of stack at bottom')).toBeInTheDocument()
+			screen.getByRole('button', { name: 'More information' }).focus()
+			expect(await screen.findByText('Top of stack at bottom')).toBeInTheDocument()
 		})
 	})
 

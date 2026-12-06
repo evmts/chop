@@ -1,0 +1,11 @@
+name = "Chop"
+defaultTargets = ["Chop", "oracle"]
+leanOptions = { warningAsError = true }
+
+[[lean_lib]]
+name = "Chop"
+globs = ["Chop.+"]
+
+[[lean_exe]]
+name = "oracle"
+root = "Main"

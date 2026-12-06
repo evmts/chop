@@ -17,9 +17,9 @@ describe('Select Component', () => {
 	describe('Basic Rendering', () => {
 		it('should render select trigger', () => {
 			render(() => (
-				<Select>
+				<Select options={[]} placeholder="Select option">
 					<SelectTrigger>
-						<SelectValue placeholder="Select option" />
+						<SelectValue />
 					</SelectTrigger>
 				</Select>
 			))
@@ -28,25 +28,28 @@ describe('Select Component', () => {
 
 		it('should render select with items', () => {
 			render(() => (
-				<Select open>
+				<Select
+					open
+					value="Option 2"
+					placeholder="Choose"
+					options={['Option 1', 'Option 2']}
+					itemComponent={({ item }) => <SelectItem item={item}>{item.rawValue}</SelectItem>}
+				>
 					<SelectTrigger>
-						<SelectValue placeholder="Choose" />
+						<SelectValue />
 					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="1">Option 1</SelectItem>
-						<SelectItem value="2">Option 2</SelectItem>
-					</SelectContent>
+					<SelectContent />
 				</Select>
 			))
 			expect(screen.getByText('Option 1')).toBeInTheDocument()
-			expect(screen.getByText('Option 2')).toBeInTheDocument()
+			expect(screen.getByRole('option', { name: 'Option 2', selected: true })).toBeInTheDocument()
 		})
 	})
 
 	describe('Exported Components', () => {
 		it('should export SelectLabel component', () => {
 			render(() => (
-				<Select>
+				<Select options={[]}>
 					<SelectLabel>Choose an option</SelectLabel>
 					<SelectTrigger>
 						<SelectValue />
@@ -66,7 +69,7 @@ describe('Select Component', () => {
 
 		it('should export SelectDescription component', () => {
 			render(() => (
-				<Select>
+				<Select options={[]}>
 					<SelectTrigger>
 						<SelectValue />
 					</SelectTrigger>
@@ -78,7 +81,7 @@ describe('Select Component', () => {
 
 		it('should export SelectErrorMessage component', () => {
 			render(() => (
-				<Select validationState="invalid">
+				<Select options={[]} validationState="invalid">
 					<SelectTrigger>
 						<SelectValue />
 					</SelectTrigger>
@@ -92,7 +95,7 @@ describe('Select Component', () => {
 	describe('Custom Styling', () => {
 		it('should accept custom class on trigger', () => {
 			render(() => (
-				<Select>
+				<Select options={[]}>
 					<SelectTrigger class="custom-trigger">
 						<SelectValue />
 					</SelectTrigger>
@@ -103,31 +106,33 @@ describe('Select Component', () => {
 		})
 
 		it('should accept custom class on content', () => {
-			const { container } = render(() => (
-				<Select open>
+			render(() => (
+				<Select
+					open
+					options={['Item']}
+					itemComponent={({ item }) => <SelectItem item={item}>{item.rawValue}</SelectItem>}
+				>
 					<SelectTrigger>
 						<SelectValue />
 					</SelectTrigger>
-					<SelectContent class="custom-content">
-						<SelectItem value="1">Item</SelectItem>
-					</SelectContent>
+					<SelectContent class="custom-content" />
 				</Select>
 			))
-			const content = container.querySelector('.custom-content')
+			const content = document.querySelector('.custom-content')
 			expect(content).toBeInTheDocument()
 		})
 
 		it('should accept custom class on item', () => {
 			render(() => (
-				<Select open>
+				<Select
+					open
+					options={['Custom Item']}
+					itemComponent={({ item }) => <SelectItem item={item} class="custom-item">{item.rawValue}</SelectItem>}
+				>
 					<SelectTrigger>
 						<SelectValue />
 					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="1" class="custom-item">
-							Custom Item
-						</SelectItem>
-					</SelectContent>
+					<SelectContent />
 				</Select>
 			))
 			const item = screen.getByText('Custom Item')
@@ -138,22 +143,22 @@ describe('Select Component', () => {
 	describe('Accessibility', () => {
 		it('should have proper role on trigger', () => {
 			render(() => (
-				<Select>
+				<Select options={[]}>
 					<SelectTrigger>
 						<SelectValue />
 					</SelectTrigger>
 				</Select>
 			))
-			expect(document.querySelector('[role="combobox"]')).toBeInTheDocument()
+			expect(screen.getByRole('button', { expanded: false })).toHaveAttribute('aria-haspopup', 'listbox')
 		})
 
 		it('should support keyboard navigation documentation', () => {
 			// The component has keyboard navigation docs in JSDoc
 			// Space/Enter, ArrowDown, ArrowUp, Home, End, Escape, Type ahead
 			render(() => (
-				<Select>
+				<Select options={[]} placeholder="Navigate me">
 					<SelectTrigger>
-						<SelectValue placeholder="Navigate me" />
+						<SelectValue />
 					</SelectTrigger>
 				</Select>
 			))
@@ -162,13 +167,13 @@ describe('Select Component', () => {
 
 		it('should support disabled state', () => {
 			render(() => (
-				<Select disabled>
+				<Select options={[]} disabled>
 					<SelectTrigger>
 						<SelectValue />
 					</SelectTrigger>
 				</Select>
 			))
-			const trigger = document.querySelector('[role="combobox"]')
+			const trigger = screen.getByRole('button', { expanded: false })
 			expect(trigger).toHaveAttribute('disabled')
 		})
 	})
