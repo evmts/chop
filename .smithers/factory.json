@@ -1,0 +1,35 @@
+{
+  "apiVersion": 1,
+  "contributes": {
+    "triggers": [
+      {
+        "on": "cron",
+        "flow": "gardening",
+        "cron": "50 6 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none",
+        "title": "Daily repository gardening"
+      },
+      {
+        "on": "manual",
+        "flow": "gardening",
+        "title": "Run daily repository gardening"
+      },
+      {
+        "on": "cron",
+        "flow": "deps-rebuild",
+        "cron": "5 5 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none",
+        "title": "Daily @tevm/voltaire rebuild, audit & E2E check"
+      },
+      {
+        "on": "manual",
+        "flow": "deps-rebuild",
+        "title": "Run @tevm/voltaire rebuild, audit & E2E check"
+      }
+    ]
+  }
+}
