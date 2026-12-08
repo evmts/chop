@@ -1,5 +1,6 @@
 ---
 name: chop
+description: Use Chop for Ethereum and EVM development through its chop-mcp server. It hashes with keccak256, computes function selectors and event topics, encodes and decodes ABI data and calldata, converts wei, gwei and ether, checksums addresses, computes CREATE and CREATE2 addresses, disassembles bytecode, and runs a local in-process devnet with snapshots.
 triggers:
   - ethereum
   - evm
