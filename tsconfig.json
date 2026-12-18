@@ -19,7 +19,7 @@
 		"isolatedModules": true,
 		"verbatimModuleSyntax": true,
 		"skipLibCheck": true,
-		"esModuleInterop": false,
+		"esModuleInterop": true,
 		"resolveJsonModule": true,
 		"paths": {
 			"#cli/*": ["./src/cli/*"],

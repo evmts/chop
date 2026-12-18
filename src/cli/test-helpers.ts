@@ -25,11 +25,12 @@ export function runCli(args: string): Promise<{
 			`bun run bin/chop.ts ${args}`,
 			{ encoding: "utf-8", timeout: 20_000, env: { ...process.env, NO_COLOR: "1" } },
 			(error, stdout, stderr) => {
-				if (error && typeof error.code !== "number") {
+				const exitCode = error ? error.code : 0
+				if (typeof exitCode !== "number") {
 					reject(error)
 					return
 				}
-				resolve({ stdout, stderr, exitCode: error?.code ?? 0 })
+				resolve({ stdout, stderr, exitCode })
 			},
 		)
 	})
