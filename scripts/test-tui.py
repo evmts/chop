@@ -6,6 +6,7 @@ import os
 import pty
 import re
 import select
+import signal
 import struct
 import subprocess
 import tempfile
@@ -17,11 +18,19 @@ from pathlib import Path
 CSI = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
-def expect(master, expected):
+def expect(master, expected, child):
     output = b""
     deadline = time.monotonic() + 15
+    refreshed = False
     while expected not in CSI.sub(b"", output) and time.monotonic() < deadline:
         if not select.select([master], [], [], 0.1)[0]:
+            # OpenTUI may send only changed cells, leaving gaps in the byte stream.
+            # Ask for one full repaint before testing the same text again.
+            if output and not refreshed and child.poll() is None:
+                rows, cols, _, _ = struct.unpack("HHHH", fcntl.ioctl(master, termios.TIOCGWINSZ, bytes(8)))
+                fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols + 1, 0, 0))
+                child.send_signal(signal.SIGWINCH)
+                refreshed = True
             continue
         try:
             output += os.read(master, 65536)
@@ -49,7 +58,7 @@ def check_tui(directory):
     )
     os.close(slave)
     try:
-        expect(master, b"Chain ID")
+        expect(master, b"Chain ID", child)
         for key, text in [
             (b"7", b"Regenerate accounts"),
             (b"g", b"invalidate snapshots"),
@@ -59,7 +68,7 @@ def check_tui(directory):
             (b"\r", b"0x60806040"),
         ]:
             os.write(master, key)
-            expect(master, text)
+            expect(master, text, child)
         os.write(master, b"q")
         # Drain final redraws and terminal restoration while the process exits.
         deadline = time.monotonic() + 10

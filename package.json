@@ -59,7 +59,7 @@
 		"@opentui/core": "0.3.4",
 		"@tevm/voltaire": "0.7.0",
 		"effect": "3.22.6",
-		"solc": "0.9.0",
+		"solc": "0.8.39",
 		"voltaire-effect": "0.3.0",
 		"zod": "4.6.7"
 	},
@@ -78,7 +78,11 @@
 		"bun": ">=1.2.0"
 	},
 	"packageManager": "bun@1.4.5",
-	"overrides": {
+	"patchedDependencies": {
+		"@effect/cli@0.77.2": "patches/effect-cli-toml.patch",
+		"solc@0.8.39": "patches/solc-tmp.patch"
+	},
+	"resolutions": {
 		"tinypool": "2.2.0",
 		"toml": "5.0.1",
 		"zod": "4.6.7",

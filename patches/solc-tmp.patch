@@ -1,0 +1,11 @@
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -56,6 +56,6 @@
+         "js-sha3": "0.8.0",
+         "memorystream": "^0.3.1",
+         "semver": "^5.5.0",
+-        "tmp": "0.2.6"
++        "tmp": "0.2.7"
+     },
+     "devDependencies": {

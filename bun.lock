@@ -14,7 +14,7 @@
         "@opentui/core": "0.3.4",
         "@tevm/voltaire": "0.7.0",
         "effect": "3.22.6",
-        "solc": "0.9.0",
+        "solc": "0.8.39",
         "voltaire-effect": "0.3.0",
         "zod": "4.6.7",
       },
@@ -29,6 +29,10 @@
         "vitest": "3.2.7",
       },
     },
+  },
+  "patchedDependencies": {
+    "solc@0.8.39": "patches/solc-tmp.patch",
+    "@effect/cli@0.77.2": "patches/effect-cli-toml.patch",
   },
   "overrides": {
     "tinypool": "2.2.0",
@@ -675,7 +679,7 @@
 
     "signal-exit": ["signal-exit@4.1.0", "", {}, "sha512-bzyZ1e88w9O1iNJbKnOlvYTrWPDl46O1bG0D3XInv+9tkPrxrN8jUUTiFlDkkmKWgn1M6CfIA13SuGqOa9Korw=="],
 
-    "solc": ["solc@0.9.0", "", { "dependencies": { "command-exists": "^1.2.8", "commander": "^8.1.0", "follow-redirects": "^1.12.1", "js-sha3": "0.8.0", "memorystream": "^0.3.1", "semver": "^5.5.0", "tmp": "0.2.6" }, "bin": { "solcjs": "solc.js" } }, "sha512-4rpj1xL4sORxnQcnuf5A73niG/BNGXRbsDlDi/2EV2hgVVJUMFoHBFHwLppn1NHdPSZSFWgR4tPd4SmuKODjTA=="],
+    "solc": ["solc@0.8.39", "", { "dependencies": { "command-exists": "^1.2.8", "commander": "^8.1.0", "follow-redirects": "^1.12.1", "js-sha3": "0.8.0", "memorystream": "^0.3.1", "semver": "^5.5.0", "tmp": "0.2.6" }, "bin": { "solcjs": "solc.js" } }, "sha512-DZgQzDMLd0U+DhaIi9o+W1Kb1GxySJgQRVRHMhbSzfQ5sp6a8sA8ePiAc9ZbgzUxGclUJtjFGcuiGF5X0pt4YA=="],
 
     "source-map-js": ["source-map-js@1.2.4", "", {}, "sha512-J7ZjMvHd9O1fcT/5V09QWaaSl2BbWx3F6O08spde82Namf9UB0GxRVIPiNbVsdKkoizHiSpTodo3vp2bAy91MA=="],
 
