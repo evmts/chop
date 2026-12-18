@@ -50,34 +50,34 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@effect/cli": "^0.73.0",
-		"@effect/platform": "^0.94.0",
-		"@effect/platform-node": "^0.104.0",
-		"@effect/printer": "0.47.0",
-		"@effect/printer-ansi": "0.47.0",
-		"@modelcontextprotocol/sdk": "^1.27.1",
-		"@opentui/core": "0.3.0",
-		"@tevm/voltaire": "0.4.0",
-		"effect": "^3.19.0",
-		"solc": "0.8.39",
-		"voltaire-effect": "^0.3.0",
+		"@effect/cli": "^0.77.2",
+		"@effect/platform": "^0.97.2",
+		"@effect/platform-node": "^4.2.1",
+		"@effect/printer": "0.51.0",
+		"@effect/printer-ansi": "0.51.0",
+		"@modelcontextprotocol/sdk": "^1.32.3",
+		"@opentui/core": "0.9.19",
+		"@tevm/voltaire": "0.7.0",
+		"effect": "^4.2.1",
+		"solc": "0.9.0",
+		"voltaire-effect": "^1.0.1",
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^1.9.0",
-		"@effect/vitest": "^0.27.0",
-		"@types/node": "^22.0.0",
-		"@vitest/coverage-v8": "^3.2.0",
-		"fast-check": "^4.0.0",
+		"@biomejs/biome": "^2.6.11",
+		"@effect/vitest": "^4.2.1",
+		"@types/node": "^26.6.12",
+		"@vitest/coverage-v8": "^5.1.2",
+		"fast-check": "^5.0.1",
 		"tsup": "^9.0.0",
-		"typescript": "^5.7.0",
-		"vitest": "^3.2.0"
+		"typescript": "^7.1.2",
+		"vitest": "^5.1.2"
 	},
 	"engines": {
 		"node": ">=22.0.0",
 		"bun": ">=1.2.0"
 	},
-	"packageManager": "bun@1.4.1",
+	"packageManager": "bun@1.4.5",
 	"overrides": {
 		"tinypool": "2.2.0",
 		"toml": "5.0.1",
