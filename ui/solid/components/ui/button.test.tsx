@@ -107,6 +107,9 @@ describe('Button Component', () => {
 			// Look for the Loader2 icon (animated spinner)
 			const spinner = button.querySelector('.animate-spin')
 			expect(spinner).toBeInTheDocument()
+			expect(spinner).toHaveAttribute('aria-hidden', 'true')
+			expect(spinner).toHaveClass('motion-reduce:animate-none')
+			expect(button).toHaveAttribute('aria-busy', 'true')
 		})
 
 		it('should disable button when loading', () => {
@@ -128,6 +131,9 @@ describe('Button Component', () => {
 			const button = screen.getByRole('button')
 			const spinner = button.querySelector('.animate-spin')
 			expect(spinner).toBeInTheDocument()
+			expect(spinner).toHaveAttribute('aria-hidden', 'true')
+			expect(spinner).toHaveClass('motion-reduce:animate-none')
+			expect(button).toHaveAttribute('aria-busy', 'true')
 		})
 	})
 

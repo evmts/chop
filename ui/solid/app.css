@@ -184,3 +184,14 @@ body {
 		@apply bg-background text-foreground font-sans;
 	}
 }
+
+/* The debugger stays legible when the user has requested less motion. */
+@media (prefers-reduced-motion: reduce) {
+	:where(html, body, [data-scrollable]) {
+		scroll-behavior: auto;
+	}
+
+	.animate-pulse, .animate-spin, .animate-ping {
+		animation: none;
+	}
+}

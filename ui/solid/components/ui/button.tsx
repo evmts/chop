@@ -9,7 +9,7 @@ import { splitProps } from 'solid-js'
 import { cn } from '~/lib/cn'
 
 export const buttonVariants = cva(
-	'inline-flex items-center justify-center rounded-sm text-sm font-medium transition-[color,background-color,box-shadow] focus-visible:outline-none focus-visible:ring-[1.5px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+	'inline-flex items-center justify-center rounded-sm text-sm font-medium transition-[color,background-color,box-shadow] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-[1.5px] focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background forced-colors:focus-visible:outline-solid disabled:pointer-events-none disabled:opacity-50',
 	{
 		variants: {
 			variant: {
@@ -63,11 +63,12 @@ export const Button = <T extends ValidComponent = 'button'>(props: PolymorphicPr
 				}),
 				local.class,
 			)}
+			aria-busy={local.loading || undefined}
 			disabled={local.loading || local.disabled}
 			{...rest}
 		>
 			<Show when={local.loading}>
-				<Loader2 class="mr-2 h-4 w-4 animate-spin" />
+				<Loader2 class="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
 			</Show>
 			{local.children}
 		</ButtonPrimitive>
