@@ -9,6 +9,8 @@ permissions:
 
 jobs:
   release:
+    outputs:
+      digest: ${{ steps.tarball.outputs.digest }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -16,18 +18,50 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: "26.15.1"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.1
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Verify package version
         run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
       - run: bun run build
       - run: node scripts/check-package.mjs
       - name: Create GitHub release
+        id: tarball
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           package="$(npm pack --ignore-scripts --silent)"
+          sha256sum "$package" > SHA256SUMS
+          echo "digest=$(cut -d ' ' -f1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
           gh release create "$GITHUB_REF_NAME" "$package" --verify-tag --generate-notes
+
+  publish:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+      - name: Verify the release archive and publish with npm trusted publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.release.outputs.digest }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = evmts/chop
+          version="${GITHUB_REF_NAME#v}"
+          archive="tevm-chop-$version.tgz"
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p "$archive"
+          echo "$DIGEST  $archive" | sha256sum --check -
+          tar -xOf "$archive" package/package.json > manifest.json
+          test "$(node -p 'require("./manifest.json").name')" = "@tevm/chop"
+          test "$(node -p 'require("./manifest.json").version')" = "$version"
+          tag=latest
+          if [[ "$version" == *-* ]]; then tag=next; fi
+          npm publish "./$archive" --tag "$tag" --access public --ignore-scripts --provenance

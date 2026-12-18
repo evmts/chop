@@ -61,11 +61,15 @@ const rpc = async (url: string, method: string, params: readonly unknown[] = [])
 }
 
 it("packs the CLI and MCP binaries and serves MCP over stdio", async () => {
-	const [pack] = JSON.parse(
+	const result = JSON.parse(
 		execFileSync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json"], {
 			encoding: "utf8",
 		}),
-	) as { files: { path: string; mode: number }[] }[]
+	) as Record<string, { files: { path: string; mode: number }[] }>
+	// npm 12 keys entries by package name. Older npm versions return an array.
+	const packages = Object.values(result)
+	expect(packages).toHaveLength(1)
+	const [pack] = packages
 	for (const file of ["dist/bin/chop.js", "dist/bin/chop-mcp.js"]) {
 		const packed = pack?.files.find(({ path }) => path === file)
 		expect(packed?.mode && packed.mode & 0o111).toBeTruthy()
