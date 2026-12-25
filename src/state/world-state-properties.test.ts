@@ -97,8 +97,6 @@ const run = (state: WorldStateApi, commands: readonly Command[]) =>
 					break
 				}
 				case "deleteAccount": {
-					// Deleting populated storage under a live snapshot is the known defect pinned below.
-					if (live.length > 0 && (model.get(step.address)?.storage.size ?? 0) > 0) break
 					yield* state.deleteAccount(step.address)
 					model.delete(step.address)
 					break
@@ -176,17 +174,19 @@ describe("WorldState properties", () => {
 		)
 	})
 
-	// Known defect: deleteAccount drops the storage map without journaling it, so restore brings the
-	// account back with empty storage. Once fixed this test turns red: change it to a plain `it` and
-	// remove the deleteAccount guard in `run`.
-	it.fails("restore recovers the storage of an account deleted after the snapshot", async () => {
+	it("restore recovers the storage of an account deleted after the snapshot", async () => {
 		const value = await withState((state) =>
 			Effect.gen(function* () {
 				yield* state.setAccount(A, { nonce: 0n, balance: 0n, code: new Uint8Array(0), codeHash: EMPTY_CODE_HASH })
 				yield* state.setStorage(A, S, 1n)
+				yield* state.setStorage(A, "0x02", 2n)
 				const id = yield* state.snapshot()
 				yield* state.deleteAccount(A)
+				expect(yield* state.getStorage(A, S)).toBe(0n)
+				yield* state.setAccount(A, { nonce: 1n, balance: 9n, code: new Uint8Array(0), codeHash: EMPTY_CODE_HASH })
+				yield* state.setStorage(A, S, 7n)
 				yield* state.restore(id)
+				expect(yield* state.getStorage(A, "0x02")).toBe(2n)
 				return yield* state.getStorage(A, S)
 			}),
 		)
