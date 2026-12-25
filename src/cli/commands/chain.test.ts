@@ -5,7 +5,15 @@ import { afterAll, beforeAll, expect } from "vitest"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
 import { type TestServer, runCli, startTestServer } from "../test-helpers.js"
-import { baseFeeHandler, blockHandler, findBlockHandler, gasPriceHandler, logsHandler, parseBlockId } from "./chain.js"
+import {
+	baseFeeHandler,
+	blockHandler,
+	findBlockHandler,
+	gasPriceHandler,
+	logsHandler,
+	parseBlockBound,
+	parseBlockId,
+} from "./chain.js"
 
 // ============================================================================
 // Handler tests — parseBlockId
@@ -131,6 +139,30 @@ describe("baseFeeHandler", () => {
 				yield* server.close()
 			}
 		}).pipe(Effect.provide(TevmNode.LocalTest()), Effect.provide(FetchHttpClient.layer)),
+	)
+})
+
+// ============================================================================
+// Handler tests — parseBlockBound
+// ============================================================================
+
+describe("parseBlockBound", () => {
+	it.effect("converts decimal numbers to hex and keeps tags", () =>
+		Effect.gen(function* () {
+			expect(yield* parseBlockBound("0")).toBe("0x0")
+			expect(yield* parseBlockBound("42")).toBe("0x2a")
+			expect(yield* parseBlockBound("0x2a")).toBe("0x2a")
+			expect(yield* parseBlockBound("earliest")).toBe("earliest")
+		}),
+	)
+
+	it.effect("rejects block hashes and unknown tags", () =>
+		Effect.gen(function* () {
+			for (const id of [`0x${"ab".repeat(32)}`, "newest", "-1"]) {
+				const error = yield* parseBlockBound(id).pipe(Effect.flip)
+				expect(error._tag).toBe("InvalidBlockIdError")
+			}
+		}),
 	)
 })
 
