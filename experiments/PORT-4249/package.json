@@ -1,0 +1,15 @@
+{
+	"name": "chop-port-4249",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "node test/certify.mjs && node test/kernel.mjs && node test/mutate.mjs"
+	},
+	"dependencies": {
+		"@ethereumjs/common": "10.2.0",
+		"@ethereumjs/evm": "10.2.0",
+		"@ethereumjs/statemanager": "10.2.0",
+		"@ethereumjs/util": "10.2.0",
+		"solc": "0.8.30"
+	}
+}

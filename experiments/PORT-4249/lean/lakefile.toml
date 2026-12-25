@@ -1,0 +1,16 @@
+name = "ChopCert"
+defaultTargets = ["ChopCert", "chopcert"]
+leanOptions = { warningAsError = true }
+
+# The maintained package, imported unchanged so its theorems can be compared and reused.
+[[require]]
+name = "Chop"
+path = "../../../verify/lean"
+
+[[lean_lib]]
+name = "ChopCert"
+globs = ["ChopCert.+"]
+
+[[lean_exe]]
+name = "chopcert"
+root = "Main"
