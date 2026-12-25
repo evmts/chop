@@ -1,12 +1,12 @@
 import { Effect } from "effect"
-import { hexToBytes } from "../evm/conversions.js"
+import { hexToBytes, slotToBytes32 } from "../evm/conversions.js"
 import type { TevmNodeShape } from "../node/index.js"
 
 /** Parameters for getStorageAtHandler. */
 export interface GetStorageAtParams {
 	/** 0x-prefixed hex address. */
 	readonly address: string
-	/** 0x-prefixed hex storage slot (32 bytes). */
+	/** Storage slot: 0x-prefixed hex of up to 32 bytes, or a decimal number. */
 	readonly slot: string
 }
 
@@ -23,6 +23,6 @@ export const getStorageAtHandler =
 	(params: GetStorageAtParams): Effect.Effect<bigint> =>
 		Effect.gen(function* () {
 			const addrBytes = hexToBytes(params.address)
-			const slotBytes = hexToBytes(params.slot)
+			const slotBytes = slotToBytes32(params.slot)
 			return yield* node.hostAdapter.getStorage(addrBytes, slotBytes)
 		})

@@ -243,4 +243,17 @@ describe("reading resources", () => {
 		// Should be a 32-byte hex value (0x + 64 hex chars)
 		expect(text).toMatch(/^0x[0-9a-f]{64}$/)
 	})
+
+	it("reads the same storage slot in short, decimal and 32-byte form", async () => {
+		const { client } = await setupClient()
+		const address = `0x${"11".repeat(20)}`
+		const fullSlot = `0x${"00".repeat(32)}`
+		await client.callTool({ name: "anvil_setStorageAt", arguments: { address, slot: fullSlot, value: "0x2a" } })
+
+		for (const slot of [fullSlot, "0x00", "0x0", "0"]) {
+			const result = await client.readResource({ uri: `chop://account/${address}/storage/${slot}` })
+			const content = result.contents[0]
+			expect(content ? getResourceText(content) : "", slot).toBe(`0x${"00".repeat(31)}2a`)
+		}
+	})
 })

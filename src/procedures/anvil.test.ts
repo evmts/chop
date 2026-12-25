@@ -173,6 +173,19 @@ describe("anvilSetStorageAt procedure", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
+	it.effect("accepts the short slot form used by JSON-RPC clients", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+
+			yield* anvilSetStorageAt(node)([TEST_ADDR, "0x0", "0x42"])
+
+			for (const slot of ["0x0", "0x00", `0x${"00".repeat(32)}`]) {
+				const stored = yield* ethGetStorageAt(node)([TEST_ADDR, slot])
+				expect(stored, slot).toBe(`0x${"00".repeat(31)}42`)
+			}
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
 	it.effect("returns true on success", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
