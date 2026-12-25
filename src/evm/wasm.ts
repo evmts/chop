@@ -1,7 +1,8 @@
 import { Context, Effect, Layer, type Scope } from "effect"
 import { bigintToBytes32, bytesToBigint } from "./conversions.js"
 import { WasmExecutionError, WasmLoadError } from "./errors.js"
-import { OPCODE_GAS_COSTS, OPCODE_NAMES, type StructLog } from "./trace-types.js"
+import { STACK_LIMIT, executeFrameOp, expandMemory, opcodeGas } from "./frame-ops.js"
+import { OPCODE_NAMES, type StructLog } from "./trace-types.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -445,37 +446,8 @@ const bigintToAddress = (n: bigint): Uint8Array => {
 const formatStackEntry = (n: bigint): string => n.toString(16).padStart(64, "0")
 
 /**
- * CODECOPY: pop destOffset, offset, size; copy bytecode[offset..offset+size)
- * into memory, zero-padding past the end of code. Returns the gas charged,
- * or an error message for underflow or out-of-range memory.
- */
-const codeCopy = (stack: bigint[], memory: Uint8Array, bytecode: Uint8Array): bigint | string => {
-	const destOffset = stack.pop()
-	const offset = stack.pop()
-	const size = stack.pop()
-	if (destOffset === undefined || offset === undefined || size === undefined) {
-		return "CODECOPY: stack underflow"
-	}
-	if (destOffset + size > BigInt(memory.length)) {
-		return "CODECOPY: memory out of range"
-	}
-	const dest = Number(destOffset)
-	const length = Number(size)
-	memory.fill(0, dest, dest + length)
-	if (offset < BigInt(bytecode.length)) {
-		const start = Number(offset)
-		memory.set(bytecode.subarray(start, Math.min(start + length, bytecode.length)), dest)
-	}
-	return 3n + 3n * ((size + 31n) / 32n)
-}
-
-// Both the interpreter and trace charge the topic-dependent base plus emitted data.
-const logGasCost = (opcode: number, size: bigint): bigint => (OPCODE_GAS_COSTS[opcode] ?? 0n) + 8n * size
-
-/**
  * LOG0..LOG4: pop offset, size and `topicCount` topics; append a log with a copy of
- * memory[offset..offset+size). Returns the gas charged, or an error message for
- * underflow or out-of-range memory.
+ * memory[offset..offset+size). Returns the gas charged, or an error message for underflow.
  */
 const emitLog = (
 	opcode: number,
@@ -485,13 +457,11 @@ const emitLog = (
 	address: Uint8Array | undefined,
 ): bigint | string => {
 	const topicCount = opcode - 0xa0
+	const gas = opcodeGas(opcode, stack)
 	const offset = stack.pop()
 	const size = stack.pop()
 	if (offset === undefined || size === undefined || stack.length < topicCount) {
 		return `LOG${topicCount}: stack underflow`
-	}
-	if (size > 0n && offset + size > BigInt(memory.length)) {
-		return `LOG${topicCount}: memory out of range`
 	}
 	const topics = stack
 		.splice(stack.length - topicCount, topicCount)
@@ -499,7 +469,7 @@ const emitLog = (
 		.map(bigintToBytes32)
 	const data = size === 0n ? new Uint8Array(0) : memory.slice(Number(offset), Number(offset + size))
 	logs.push({ address: address ?? new Uint8Array(20), topics, data })
-	return logGasCost(opcode, size)
+	return gas
 }
 
 /** Spread into a success result to omit the logs field when no event was emitted. */
@@ -546,22 +516,10 @@ export const collectValidJumpDests = (bytecode: Uint8Array): Set<number> => {
  * Used as a test double for EvmWasmService when the real WASM binary
  * is not available.
  *
- * Supported opcodes:
- * - 0x00 STOP
- * - 0x01 ADD
- * - 0x31 BALANCE (async only)
- * - 0x36 CALLDATASIZE
- * - 0x39 CODECOPY
- * - 0x51 MLOAD
- * - 0x52 MSTORE
- * - 0x54 SLOAD (async only)
- * - 0x55 SSTORE
- * - 0x57 JUMPI
- * - 0x5b JUMPDEST
- * - 0x60 PUSH1
- * - 0xa0..0xa4 LOG0..LOG4
- * - 0xf3 RETURN
- * - 0xfd REVERT
+ * Handles ADD, BALANCE, CALLDATASIZE, MLOAD, MSTORE, SLOAD, SSTORE, JUMPI, JUMPDEST, PUSH1,
+ * LOG0..LOG4, STOP, RETURN and REVERT here, and delegates every other opcode that needs only
+ * its own call frame to executeFrameOp. Calls, creates, external code, transient storage and
+ * block or transaction context are unsupported.
  */
 const runMiniEvm = (
 	params: ExecuteParams,
@@ -570,7 +528,7 @@ const runMiniEvm = (
 	Effect.gen(function* () {
 		const { bytecode } = params
 		const stack: bigint[] = []
-		const memory = new Uint8Array(4096)
+		let memory: Uint8Array = new Uint8Array(0)
 		// Slot → value written by SSTORE during this execution
 		const storage = new Map<bigint, bigint>()
 		const logs: ExecutionLog[] = []
@@ -583,6 +541,13 @@ const runMiniEvm = (
 			const opcode = bytecode[pc]
 
 			if (opcode === undefined) break
+
+			const expanded = expandMemory(opcode, stack, memory, gasLimit - gasUsed)
+			if (expanded === undefined) {
+				return yield* Effect.fail(new WasmExecutionError({ message: "Out of gas" }))
+			}
+			memory = expanded.memory
+			gasUsed += expanded.gas
 
 			switch (opcode) {
 				case 0x00: {
@@ -611,17 +576,6 @@ const runMiniEvm = (
 					}
 					pc++
 					gasUsed += 100n
-					break
-				}
-
-				case 0x39: {
-					// CODECOPY
-					const cost = codeCopy(stack, memory, bytecode)
-					if (typeof cost === "string") {
-						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
-					}
-					pc++
-					gasUsed += cost
 					break
 				}
 
@@ -788,14 +742,23 @@ const runMiniEvm = (
 					return { success: false, output: revOutput, gasUsed }
 				}
 
-				default:
-					return yield* Effect.fail(
-						new WasmExecutionError({ message: `Unsupported opcode: 0x${opcode.toString(16).padStart(2, "0")}` }),
-					)
+				default: {
+					const cost = opcodeGas(opcode, stack)
+					const gasLeft = gasLimit - gasUsed - cost
+					const next = executeFrameOp(opcode, { params, stack, memory, jumpDests: validJumpDests, pc, gasLeft })
+					if (typeof next === "string") {
+						return yield* Effect.fail(new WasmExecutionError({ message: next }))
+					}
+					pc = next
+					gasUsed += cost
+				}
 			}
 
 			if (gasUsed > gasLimit) {
 				return yield* Effect.fail(new WasmExecutionError({ message: "Out of gas" }))
+			}
+			if (stack.length > STACK_LIMIT) {
+				return yield* Effect.fail(new WasmExecutionError({ message: "Stack overflow" }))
 			}
 		}
 
@@ -824,7 +787,7 @@ const runMiniEvmWithTrace = (
 	Effect.gen(function* () {
 		const { bytecode } = params
 		const stack: bigint[] = []
-		const memory = new Uint8Array(4096)
+		let memory: Uint8Array = new Uint8Array(0)
 		// Slot → value written by SSTORE during this execution
 		const storage = new Map<bigint, bigint>()
 		const logs: ExecutionLog[] = []
@@ -838,15 +801,12 @@ const runMiniEvmWithTrace = (
 		const snapshotStack = (): readonly string[] => stack.map(formatStackEntry)
 
 		/** Record a StructLog entry for the current opcode before executing it. */
-		const recordLog = (opcode: number): void => {
-			// LOG pops the offset first, then the size.
-			const gasCost =
-				opcode >= 0xa0 && opcode <= 0xa4 ? logGasCost(opcode, stack.at(-2) ?? 0n) : (OPCODE_GAS_COSTS[opcode] ?? 0n)
+		const recordLog = (opcode: number, memoryGas: bigint): void => {
 			structLogs.push({
 				pc,
 				op: OPCODE_NAMES[opcode] ?? `UNKNOWN(0x${opcode.toString(16)})`,
 				gas: gasLimit - gasUsed,
-				gasCost,
+				gasCost: opcodeGas(opcode, stack) + memoryGas,
 				depth: 1,
 				stack: snapshotStack(),
 				memory: [],
@@ -859,8 +819,14 @@ const runMiniEvmWithTrace = (
 
 			if (opcode === undefined) break
 
+			const expanded = expandMemory(opcode, stack, memory, gasLimit - gasUsed)
+			if (expanded === undefined) {
+				return yield* Effect.fail(new WasmExecutionError({ message: "Out of gas" }))
+			}
 			// Record trace entry BEFORE executing the opcode
-			recordLog(opcode)
+			recordLog(opcode, expanded.gas)
+			memory = expanded.memory
+			gasUsed += expanded.gas
 
 			switch (opcode) {
 				case 0x00: {
@@ -890,17 +856,6 @@ const runMiniEvmWithTrace = (
 					}
 					pc++
 					gasUsed += 100n
-					break
-				}
-
-				case 0x39: {
-					// CODECOPY
-					const cost = codeCopy(stack, memory, bytecode)
-					if (typeof cost === "string") {
-						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
-					}
-					pc++
-					gasUsed += cost
 					break
 				}
 
@@ -1074,14 +1029,23 @@ const runMiniEvmWithTrace = (
 					return { success: false, output: revOutput, gasUsed, structLogs }
 				}
 
-				default:
-					return yield* Effect.fail(
-						new WasmExecutionError({ message: `Unsupported opcode: 0x${opcode.toString(16).padStart(2, "0")}` }),
-					)
+				default: {
+					const cost = opcodeGas(opcode, stack)
+					const gasLeft = gasLimit - gasUsed - cost
+					const next = executeFrameOp(opcode, { params, stack, memory, jumpDests: validJumpDests, pc, gasLeft })
+					if (typeof next === "string") {
+						return yield* Effect.fail(new WasmExecutionError({ message: next }))
+					}
+					pc = next
+					gasUsed += cost
+				}
 			}
 
 			if (gasUsed > gasLimit) {
 				return yield* Effect.fail(new WasmExecutionError({ message: "Out of gas" }))
+			}
+			if (stack.length > STACK_LIMIT) {
+				return yield* Effect.fail(new WasmExecutionError({ message: "Stack overflow" }))
 			}
 		}
 
@@ -1102,9 +1066,7 @@ const runMiniEvmWithTrace = (
 
 /**
  * Test layer using a pure TypeScript mini EVM interpreter.
- * No WASM binary required. Supports STOP, ADD, BALANCE (async), CALLDATASIZE,
- * CODECOPY, MLOAD, MSTORE, SLOAD (async), SSTORE, JUMPI, JUMPDEST, PUSH1,
- * LOG0..LOG4, RETURN, and REVERT.
+ * No WASM binary required. See runMiniEvm for the supported opcodes.
  */
 export const EvmWasmTest: Layer.Layer<EvmWasmService, never, never> = Layer.scoped(
 	EvmWasmService,

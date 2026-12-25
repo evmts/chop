@@ -82,6 +82,17 @@ describe("contract events in the in-process devnet", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
+	it.effect("reports an event from block 1 once and leaves the genesis block in place", () =>
+		Effect.gen(function* () {
+			const { rpc, send, receiptOf, getLogs } = yield* setup
+			const genesis = yield* rpc("eth_getBlockByNumber", ["0x0", false])
+			const { logs } = yield* receiptOf(yield* send({ data: "0x600960006000a100" }))
+			expect(logs).toHaveLength(1)
+			expect(yield* getLogs({ fromBlock: "earliest" })).toEqual(logs)
+			expect(yield* rpc("eth_getBlockByNumber", ["0x0", false])).toEqual(genesis)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
 	it.effect("discards events from reverted, out-of-gas and eth_call executions", () =>
 		Effect.gen(function* () {
 			const { rpc, send, receiptOf, getLogs } = yield* setup
@@ -155,9 +166,9 @@ describe("LOG opcodes in the mini EVM", () => {
 				const [log] = result.logs ?? []
 				expect(log?.topics.map(bytesToHex)).toEqual(Array.from({ length: n }, (_, i) => word(i + 1)))
 				expect(log?.data).toEqual(new Uint8Array(3))
-				// PUSH1 gas + LOG base + LOG topics + 3 data bytes
-				expect(result.gasUsed).toBe(BigInt(3 * (n + 2) + 375 + 375 * n + 24))
-				expect(result.structLogs.at(-1)).toMatchObject({ op: `LOG${n}`, gasCost: BigInt(375 * (n + 1) + 24) })
+				// PUSH1 gas + LOG base + LOG topics + 3 data bytes + one word of memory
+				expect(result.gasUsed).toBe(BigInt(3 * (n + 2) + 375 + 375 * n + 24 + 3))
+				expect(result.structLogs.at(-1)).toMatchObject({ op: `LOG${n}`, gasCost: BigInt(375 * (n + 1) + 24 + 3) })
 			}).pipe(Effect.provide(EvmWasmTest)),
 		)
 	}
@@ -171,14 +182,14 @@ describe("LOG opcodes in the mini EVM", () => {
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
 
-	it.effect("fails on stack underflow and out-of-range memory", () =>
+	it.effect("fails on stack underflow and unaffordable memory", () =>
 		Effect.gen(function* () {
 			const evm = yield* EvmWasmService
 			for (const [code, message] of [
 				["0x6000a0", "LOG0: stack underflow"],
 				["0x60006000a1", "LOG1: stack underflow"],
-				// CODECOPY(0x1e, 0, 2) makes memory word 0 equal 0x6002, used as the size (memory is 4096 bytes)
-				["0x60026000601e396000516000a0", "LOG0: memory out of range"],
+				// LOG0(0, NOT(0))
+				["0x6000196000a0", "Out of gas"],
 			] as const) {
 				const params = { bytecode: hexToBytes(code) }
 				expect((yield* evm.executeAsync(params, {}).pipe(Effect.flip)).message).toBe(message)
