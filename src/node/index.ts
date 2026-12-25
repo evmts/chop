@@ -57,6 +57,11 @@ export interface TevmNodeShape {
 	readonly chainId: bigint
 	/** Pre-funded test accounts (deterministic Hardhat/Anvil defaults). */
 	readonly accounts: readonly TestAccount[]
+	/**
+	 * Held by whoever changes the node, so that one change finishes before the next starts.
+	 * Not re-entrant: regenerateAccounts takes it itself.
+	 */
+	readonly stateLock: Effect.Semaphore
 	/** Replace the funded local accounts and invalidate existing snapshots. */
 	readonly regenerateAccounts: () => Effect.Effect<void, AccountRegenerationError>
 	/** Mutable node configuration (gas, coinbase, timestamps, etc.). */
@@ -151,10 +156,10 @@ const TevmNodeLive = (
 			// Create and fund deterministic test accounts
 			let accounts = getTestAccounts(options.accounts ?? 10)
 			yield* fundAccounts(hostAdapter, accounts)
-			const accountLock = yield* Effect.makeSemaphore(1)
+			const stateLock = yield* Effect.makeSemaphore(1)
 
 			const regenerateAccounts = () =>
-				accountLock.withPermits(1)(
+				stateLock.withPermits(1)(
 					Effect.uninterruptible(
 						Effect.gen(function* () {
 							if (isFork) {
@@ -193,6 +198,7 @@ const TevmNodeLive = (
 				get accounts() {
 					return accounts
 				},
+				stateLock,
 				regenerateAccounts,
 				nodeConfig,
 			} satisfies TevmNodeShape

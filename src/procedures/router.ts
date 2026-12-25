@@ -183,11 +183,18 @@ const resolveMethodAlias = (method: string): string => {
 // Router
 // ---------------------------------------------------------------------------
 
+/** Whether a method can change the node: transaction submission and everything under anvil_* or evm_*. */
+export const changesNode = (method: unknown): boolean =>
+	typeof method === "string" && /^(eth_send|anvil_|evm_)/.test(resolveMethodAlias(method))
+
 /**
  * Route a JSON-RPC method name + params to the appropriate procedure.
  * Returns the procedure result (hex string) or fails with MethodNotFoundError.
  *
  * Supports hardhat_* and ganache_* compatibility aliases for all anvil_* methods.
+ *
+ * Changes run one at a time. Each reads state, may pause (for an upstream fork read or a long
+ * execution) and then writes, so overlapping changes would overwrite each other. Reads stay concurrent.
  */
 export const methodRouter =
 	(node: TevmNodeShape) =>
@@ -197,5 +204,6 @@ export const methodRouter =
 		if (!factory) {
 			return Effect.fail(new MethodNotFoundError({ method }))
 		}
-		return factory(node)(params)
+		const result = factory(node)(params)
+		return changesNode(method) ? node.stateLock.withPermits(1)(result) : result
 	}
