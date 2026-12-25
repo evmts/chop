@@ -116,6 +116,20 @@ const fetchRemoteStorage = (
 	})
 
 // ---------------------------------------------------------------------------
+// Bulk changes (loadState / clearState)
+// ---------------------------------------------------------------------------
+
+/** What the local overlay held for one address before a bulk change. */
+interface PreviousOverlay {
+	readonly account: Account | undefined
+	readonly slots: Map<string, bigint> | undefined
+	readonly deleted: boolean
+}
+
+/** Journal key for bulk changes. Single-address keys start with "account:", "storage:" or "deleted:". */
+const BULK_KEY = "bulk"
+
+// ---------------------------------------------------------------------------
 // Layer — ForkWorldStateLive
 // ---------------------------------------------------------------------------
 
@@ -200,11 +214,39 @@ export const ForkWorldStateLive = (
 					return remote
 				})
 
+			/**
+			 * Journal everything held at `addresses` as one entry, so restore can undo a bulk change.
+			 * The entry keeps the live slot maps: callers must replace them afterwards, not mutate them.
+			 */
+			const recordBulk = (addresses: Iterable<string>): Effect.Effect<void> => {
+				const previous = new Map<string, PreviousOverlay>()
+				for (const address of addresses) {
+					previous.set(address, {
+						account: localAccounts.get(address),
+						slots: localStorage.get(address),
+						deleted: localDeleted.has(address),
+					})
+				}
+				return journal.append({ key: BULK_KEY, previousValue: previous, tag: "Update" })
+			}
+
+			const revertBulk = (previous: ReadonlyMap<string, PreviousOverlay>): void => {
+				for (const [address, { account, slots, deleted }] of previous) {
+					if (account === undefined) localAccounts.delete(address)
+					else localAccounts.set(address, account)
+					if (slots === undefined) localStorage.delete(address)
+					else localStorage.set(address, slots)
+					if (deleted) localDeleted.add(address)
+					else localDeleted.delete(address)
+				}
+			}
+
 			// --- Journal revert helpers (extracted to reduce cognitive complexity) ---
 			const revertAccountEntry = (addr: string, entry: JournalEntry<string, unknown>): void => {
 				if (entry.previousValue === null) {
+					// Leave localStorage alone: a remote account can have local slots written before
+					// this entry, and slots written after it have their own journal entries.
 					localAccounts.delete(addr)
-					localStorage.delete(addr)
 					localDeleted.delete(addr)
 				} else if (entry.tag === "Delete") {
 					localDeleted.delete(addr)
@@ -239,7 +281,9 @@ export const ForkWorldStateLive = (
 
 			const revertEntry = (entry: JournalEntry<string, unknown>): Effect.Effect<void> =>
 				Effect.sync(() => {
-					if (entry.key.startsWith("account:")) {
+					if (entry.key === BULK_KEY) {
+						revertBulk(entry.previousValue as ReadonlyMap<string, PreviousOverlay>)
+					} else if (entry.key.startsWith("account:")) {
 						revertAccountEntry(entry.key.slice(8), entry)
 					} else if (entry.key.startsWith("storage:")) {
 						revertStorageEntry(entry.key.slice(8), entry)
@@ -350,7 +394,8 @@ export const ForkWorldStateLive = (
 					}),
 
 				loadState: (dump) =>
-					Effect.sync(() => {
+					Effect.gen(function* () {
+						yield* recordBulk(Object.keys(dump))
 						for (const [address, serialized] of Object.entries(dump)) {
 							const code = hexToBytes(serialized.code)
 							const account: Account = {
@@ -362,7 +407,7 @@ export const ForkWorldStateLive = (
 							localAccounts.set(address, account)
 							localDeleted.delete(address)
 							if (serialized.storage && Object.keys(serialized.storage).length > 0) {
-								const addrStorage = localStorage.get(address) ?? new Map<string, bigint>()
+								const addrStorage = new Map(localStorage.get(address))
 								for (const [slot, value] of Object.entries(serialized.storage)) {
 									addrStorage.set(slot, BigInt(value))
 								}
@@ -372,7 +417,8 @@ export const ForkWorldStateLive = (
 					}),
 
 				clearState: () =>
-					Effect.sync(() => {
+					Effect.gen(function* () {
+						yield* recordBulk(new Set([...localAccounts.keys(), ...localStorage.keys(), ...localDeleted]))
 						localAccounts.clear()
 						localStorage.clear()
 						localDeleted.clear()

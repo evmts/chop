@@ -430,3 +430,34 @@ describe("WorldState — clearState", () => {
 		}).pipe(Effect.provide(WorldStateTest)),
 	)
 })
+
+describe("WorldState: restore undoes loadState and clearState", () => {
+	it.effect("nested snapshots around bulk changes each restore their own state", () =>
+		Effect.gen(function* () {
+			const ws = yield* WorldStateService
+			yield* ws.setAccount(ADDR1, { ...EMPTY_ACCOUNT, balance: 100n })
+			yield* ws.setStorage(ADDR1, SLOT_A, 42n)
+			yield* ws.setAccount(ADDR2, { ...EMPTY_ACCOUNT, balance: 200n })
+			const outerState = yield* ws.dumpState()
+			const outer = yield* ws.snapshot()
+			yield* ws.setStorage(ADDR1, SLOT_A, 43n)
+			yield* ws.clearState()
+			yield* ws.loadState({
+				[ADDR1]: { nonce: "0x9", balance: "0x1", code: "0x60", storage: { [SLOT_A]: "0x63" } },
+				[ADDR3]: { nonce: "0x1", balance: "0x3", code: "0x", storage: { [SLOT_C]: "0x61" } },
+			})
+			const innerState = yield* ws.dumpState()
+			const inner = yield* ws.snapshot()
+
+			// Writes around a second load must not leak into the recorded values.
+			yield* ws.setStorage(ADDR1, SLOT_A, 44n)
+			yield* ws.loadState({ [ADDR1]: { nonce: "0x0", balance: "0x0", code: "0x", storage: { [SLOT_B]: "0x5" } } })
+			yield* ws.setStorage(ADDR1, SLOT_B, 6n)
+
+			yield* ws.restore(inner)
+			expect(yield* ws.dumpState()).toEqual(innerState)
+			yield* ws.restore(outer)
+			expect(yield* ws.dumpState()).toEqual(outerState)
+		}).pipe(Effect.provide(WorldStateTest)),
+	)
+})
