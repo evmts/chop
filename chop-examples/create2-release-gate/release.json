@@ -1,0 +1,25 @@
+{
+  "compiler": {
+    "evmVersion": "paris",
+    "optimizerRuns": 200
+  },
+  "factory": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+  "targets": [
+    { "name": "harbor-l1", "evm": "prague" },
+    { "name": "quay-rollup", "evm": "paris" }
+  ],
+  "contracts": [
+    {
+      "name": "FeeSchedule",
+      "source": "contracts/FeeSchedule.sol",
+      "saltLabel": "harborline/fee-schedule/v1",
+      "args": ["0xCd14Dd533686F56bF7111bdeFCD2a57f0BE4EF1e", "25"]
+    },
+    {
+      "name": "PayoutLimiter",
+      "source": "contracts/PayoutLimiter.sol",
+      "saltLabel": "harborline/payout-limiter/v1",
+      "args": ["@FeeSchedule", "0xD624ad0993561B580d664Ff92988eA393a3A9B7c", "250000000000"]
+    }
+  ]
+}

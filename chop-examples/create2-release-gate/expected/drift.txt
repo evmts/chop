@@ -1,0 +1,13 @@
+CHANGED compiler.evmVersion: paris -> prague
+MOVED   FeeSchedule
+        locked   0x7e701388B5615A317D37997208749D126F979996
+        computed 0xF8Fe9cb2f268a0998c1eAF9698035340b367Ce91
+        because  creation code changed
+MOVED   PayoutLimiter
+        locked   0x660bc4620773c5a22DA7c78971BeA7B43e317842
+        computed 0x9c4D1209756ABD82501ecD8B72b0E92D79aa2736
+        because  creation code changed
+        because  feeSchedule: 0x7e701388B5615A317D37997208749D126F979996 -> 0xF8Fe9cb2f268a0998c1eAF9698035340b367Ce91
+BLOCKED quay-rollup runs paris, but FeeSchedule uses PUSH0 and PayoutLimiter uses PUSH0
+FAILED  do not deploy this release
+fix     Set compiler.evmVersion to paris in release.json. --update refuses while a target is blocked.
