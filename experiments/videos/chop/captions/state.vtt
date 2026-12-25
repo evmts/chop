@@ -1,0 +1,68 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:06.250
+Chop is an Ethereum development toolkit. This is
+where the project stands in late December 2026.
+
+2
+00:00:06.250 --> 00:00:12.833
+It combines a command line, a terminal interface, a
+local development node and a server for AI agents.
+
+3
+00:00:12.833 --> 00:00:19.208
+The product document names its intended users.
+That is a target, not a measurement of who uses it.
+
+4
+00:00:19.208 --> 00:00:25.500
+The history holds 357 commits since October 2025,
+and two thirds of them date from February 2026.
+
+5
+00:00:25.500 --> 00:00:31.792
+Eight quiet months followed. Work resumed in
+November, and the latest commit is from 24 December.
+
+6
+00:00:31.792 --> 00:00:38.083
+The first version was written in Go. By December
+2025 that code was gone and Zig had replaced it.
+
+7
+00:00:38.083 --> 00:00:44.375
+February brought the current TypeScript version,
+which now has more test files than source files.
+
+8
+00:00:44.375 --> 00:00:50.625
+Shipping is the gap. The npm package does not
+exist yet, and the repository has no version tags.
+
+9
+00:00:50.625 --> 00:00:56.875
+So there are no downloads to count, and we could
+not read stars or issues. We leave those blank.
+
+10
+00:00:56.875 --> 00:01:03.083
+Foundry and Hardhat both have versions from this
+month. Ganache last published three years ago.
+
+11
+00:01:03.083 --> 00:01:07.917
+Chop is still at 0.1.0, unreleased, so for now you build it from source.
+
+12
+00:01:07.917 --> 00:01:14.167
+It also complements them: its README recommends
+Anvil when you need complete contract execution.
+
+13
+00:01:14.167 --> 00:01:19.292
+Watch for a first tag, for full EVM execution, and for a real download count.
+
+14
+00:01:19.292 --> 00:01:25.292
+Until those arrive, treat Chop as an active, well-tested project with no confirmed adoption.

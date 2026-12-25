@@ -1,0 +1,118 @@
+{
+ "steps": {
+  "version": {
+   "cmd": "chop --version",
+   "out": [
+    "0.1.0"
+   ],
+   "exit": 0
+  },
+  "chain": {
+   "cmd": "chop chain-id -r $RPC",
+   "out": [
+    "31337"
+   ],
+   "exit": 0
+  },
+  "topic": {
+   "cmd": "chop sig-event \"Transfer(address,address,uint256)\"",
+   "out": [
+    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+   ],
+   "exit": 0
+  },
+  "deploy": {
+   "cmd": "chop rpc eth_sendTransaction \"$DEPLOY\" -r $RPC",
+   "out": [
+    "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266000000000000000000000000"
+   ],
+   "exit": 0
+  },
+  "code": {
+   "cmd": "chop code $EMITTER -r $RPC",
+   "out": [
+    "0x60206021600039600760005160206000a236601b5760006000a0005b60006000fdddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+   ],
+   "exit": 0
+  },
+  "fire": {
+   "cmd": "TX=$(chop rpc eth_sendTransaction \"$FIRE\" -r $RPC)",
+   "out": [],
+   "exit": 0
+  },
+  "receipt": {
+   "cmd": "chop receipt $TX -r $RPC",
+   "out": [
+    "Tx Hash:       0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266000000000000000000000001",
+    "Status:        Success",
+    "Block:         2",
+    "From:          0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+    "To:            0x5fbdb2315678afecb367f032d93f642f64180aa3",
+    "Gas Used:      22807",
+    "Logs:          2"
+   ],
+   "exit": 0
+  },
+  "logs": {
+   "cmd": "chop logs --address $EMITTER --topic $TOPIC --from-block earliest -r $RPC",
+   "out": [
+    "Address: 0x5fbdb2315678afecb367f032d93f642f64180aa3",
+    "Topic 0: 0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+    "Topic 1: 0x0000000000000000000000000000000000000000000000000000000000000007",
+    "Data:    0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+    "---"
+   ],
+   "exit": 0
+  },
+  "break": {
+   "cmd": "BAD=$(chop rpc eth_sendTransaction \"$BREAK\" -r $RPC)",
+   "out": [],
+   "exit": 0
+  },
+  "bad_receipt": {
+   "cmd": "chop receipt $BAD -r $RPC",
+   "out": [
+    "Tx Hash:       0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266000000000000000000000002",
+    "Status:        Reverted",
+    "Block:         3",
+    "From:          0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+    "To:            0x5fbdb2315678afecb367f032d93f642f64180aa3",
+    "Gas Used:      22449",
+    "Logs:          0"
+   ],
+   "exit": 0
+  },
+  "logs_after": {
+   "cmd": "chop logs --address $EMITTER --from-block earliest -r $RPC --json | grep -o logIndex | wc -l",
+   "out": [
+    "2"
+   ],
+   "exit": 0
+  }
+ },
+ "gas": {
+  "fire": {
+   "total": 22807,
+   "intrinsic": 21000,
+   "log2": 1381,
+   "log0": 375,
+   "other": 51,
+   "status": "0x1",
+   "logs": 2,
+   "logIndex": [
+    "0x0",
+    "0x1"
+   ]
+  },
+  "break": {
+   "total": 22449,
+   "intrinsic": 21016,
+   "log2": 1381,
+   "log0": 0,
+   "other": 52,
+   "status": "0x0",
+   "logs": 0,
+   "logIndex": []
+  }
+ }
+}

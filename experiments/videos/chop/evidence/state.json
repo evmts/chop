@@ -1,0 +1,79 @@
+{
+ "pinned": {
+  "sha": "ea9360ce1f285c2147d48a23c9946cb9db4c3025",
+  "commit_date": "2026-12-24T16:17:36-08:00",
+  "commits": 357,
+  "months": {
+   "2025-10": 71,
+   "2025-11": 1,
+   "2025-12": 17,
+   "2026-02": 239,
+   "2026-11": 8,
+   "2026-12": 21
+  },
+  "snapshots": [
+   {
+    "commit": "fd3344d7",
+    "date": "2025-10-26",
+    "go": 58,
+    "zig": 3,
+    "ts": 0,
+    "test": 0
+   },
+   {
+    "commit": "b9bccad7",
+    "date": "2025-12-21",
+    "go": 0,
+    "zig": 31,
+    "ts": 0,
+    "test": 0
+   },
+   {
+    "commit": "9c9c902f",
+    "date": "2026-02-24",
+    "go": 0,
+    "zig": 31,
+    "ts": 156,
+    "test": 188
+   },
+   {
+    "commit": "ea9360ce",
+    "date": "2026-12-24",
+    "go": 0,
+    "zig": 31,
+    "ts": 165,
+    "test": 194
+   }
+  ],
+  "rpc_methods": {
+   "anvil": 23,
+   "debug": 4,
+   "eth": 30,
+   "evm": 7,
+   "net": 3,
+   "web3": 2
+  },
+  "mcp_tools": 33
+ },
+ "dated": {
+  "checked": "2026-12-25",
+  "chop_tags": 0,
+  "chop_npm": {
+   "status": 404
+  },
+  "foundry_tag": "v1.11.0",
+  "hardhat": {
+   "status": 200,
+   "latest": "3.25.0",
+   "published": "2026-12-09",
+   "versions": 296
+  },
+  "ganache": {
+   "status": 200,
+   "latest": "7.9.2",
+   "published": "2023-12-21",
+   "versions": 124
+  },
+  "foundry_commit_date": "2026-12-17"
+ }
+}
