@@ -1,0 +1,70 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:05.500
+A contract call emits two events. We follow that one request through Chop's source.
+
+2
+00:00:05.500 --> 00:00:11.458
+It arrives over HTTP, is unwrapped as JSON-RPC,
+matched to a method and given typed values.
+
+3
+00:00:11.458 --> 00:00:17.292
+A handler applies the rules, runs the bytecode, queues the transaction and mines a block.
+
+4
+00:00:17.292 --> 00:00:22.583
+The router finds the method in a plain table. Unknown names become typed errors.
+
+5
+00:00:22.583 --> 00:00:27.250
+Of its 69 methods, ours leads to the handler that does the real work.
+
+6
+00:00:27.250 --> 00:00:32.792
+The interpreter reaches LOG2. It takes a memory range and two topics from the stack.
+
+7
+00:00:32.792 --> 00:00:38.208
+It appends a log entry to an array and returns the gas cost. Nothing is saved yet.
+
+8
+00:00:38.208 --> 00:00:44.000
+Back in the handler, line 178 is the gate. A failed run returns an outcome with no logs.
+
+9
+00:00:44.000 --> 00:00:49.083
+So a reverted call can emit an event as it runs, yet its receipt shows none.
+
+10
+00:00:49.083 --> 00:00:54.667
+We measured both paths. The reverted call still pays 1,381 gas for the event it lost.
+
+11
+00:00:54.667 --> 00:00:59.958
+The formula explains that price: a base fee, a fee per topic and a fee per byte.
+
+12
+00:00:59.958 --> 00:01:04.792
+Mining copies each surviving log into the receipt and gives it an index.
+
+13
+00:01:04.792 --> 00:01:08.292
+Our two events become log 0 and log 1 of block 2.
+
+14
+00:01:08.292 --> 00:01:13.958
+A log query reads receipts block by block. Line 128 skips any that another block owns.
+
+15
+00:01:13.958 --> 00:01:19.458
+That matters after a rewind: the same sender and nonce produce the same hash again.
+
+16
+00:01:19.458 --> 00:01:24.042
+Emit, keep, place: three files decide what your event query returns.
+
+17
+00:01:24.042 --> 00:01:29.542
+The project's own event tests cover this path, including reverts and reused hashes.

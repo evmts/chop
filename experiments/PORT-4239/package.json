@@ -1,0 +1,19 @@
+{
+	"name": "chop-experiment-port-4239",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "bun test",
+		"gate": "bun gate.ts",
+		"certify": "bun certify.ts",
+		"replay": "bun replay/run.ts",
+		"bench": "bun bench.ts"
+	},
+	"dependencies": {
+		"@ethereumjs/common": "10.2.0",
+		"@ethereumjs/evm": "10.2.0",
+		"@ethereumjs/statemanager": "10.2.0",
+		"@ethereumjs/util": "10.2.0",
+		"viem": "2.58.15"
+	}
+}
