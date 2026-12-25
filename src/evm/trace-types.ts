@@ -19,6 +19,11 @@ export const OPCODE_NAMES: Record<number, string> = {
 	87: "JUMPI",
 	91: "JUMPDEST",
 	96: "PUSH1",
+	160: "LOG0",
+	161: "LOG1",
+	162: "LOG2",
+	163: "LOG3",
+	164: "LOG4",
 	243: "RETURN",
 	253: "REVERT",
 	254: "INVALID",
@@ -38,6 +43,11 @@ export const OPCODE_GAS_COSTS: Record<number, bigint> = {
 	87: 10n, // JUMPI
 	91: 1n, // JUMPDEST
 	96: 3n, // PUSH1
+	160: 375n, // LOG0 (plus 8 per data byte)
+	161: 750n, // LOG1 (plus 8 per data byte)
+	162: 1125n, // LOG2 (plus 8 per data byte)
+	163: 1500n, // LOG3 (plus 8 per data byte)
+	164: 1875n, // LOG4 (plus 8 per data byte)
 	243: 0n, // RETURN
 	253: 0n, // REVERT
 	254: 0n, // INVALID

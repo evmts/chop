@@ -42,6 +42,8 @@ export interface PoolTransaction {
 	readonly type?: number
 	/** Address created by a successful contract-creation tx (for receipt creation during mining). */
 	readonly contractAddress?: string
+	/** Logs emitted by a successful execution (block position is assigned during mining). */
+	readonly logs?: readonly Pick<ReceiptLog, "address" | "topics" | "data">[]
 }
 
 /** Transaction receipt — generated after mining. */

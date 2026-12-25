@@ -103,8 +103,9 @@ it("runs the packaged local RPC server on a dynamic port", { timeout: 20_000 }, 
 
 		// Contract deployment, state mutation, eth_call read, and revert over packaged chop node HTTP RPC
 		const [from] = (await rpc(url, "eth_accounts")) as string[]
-		const runtime = "60005460010160005536600e57005b60006000fd"
-		const init = `0x602a6000556014601160003960146000f3${runtime}`
+		// Increment slot 0, emit LOG1 with topic 9, then revert if calldata is non-empty.
+		const runtime = "600054600101600055600960006000a136601557005b60006000fd"
+		const init = `0x602a600055601b6011600039601b6000f3${runtime}`
 		const slot0 = `0x${"00".repeat(32)}`
 
 		const deployHash = await rpc(url, "eth_sendTransaction", [{ from, data: init }])
@@ -121,14 +122,24 @@ it("runs the packaged local RPC server on a dynamic port", { timeout: 20_000 }, 
 
 		// State-mutating call increments slot 0 to 43
 		const incHash = await rpc(url, "eth_sendTransaction", [{ from, to: deployReceipt.contractAddress, data: "0x" }])
-		expect(await rpc(url, "eth_getTransactionReceipt", [incHash])).toMatchObject({ status: "0x1" })
+		const event = {
+			address: deployReceipt.contractAddress,
+			transactionHash: incHash,
+			topics: [`0x${"0".repeat(63)}9`],
+			logIndex: "0x0",
+			data: "0x",
+		}
+		expect(await rpc(url, "eth_getTransactionReceipt", [incHash])).toMatchObject({ status: "0x1", logs: [event] })
 		expect(await rpc(url, "eth_getStorageAt", [deployReceipt.contractAddress, slot0, "latest"])).toBe(
 			`0x${(43).toString(16).padStart(64, "0")}`,
 		)
 
 		// Reverting call (non-empty calldata) fails with status 0x0 and leaves slot 0 at 43
 		const revHash = await rpc(url, "eth_sendTransaction", [{ from, to: deployReceipt.contractAddress, data: "0x01" }])
-		expect(await rpc(url, "eth_getTransactionReceipt", [revHash])).toMatchObject({ status: "0x0" })
+		expect(await rpc(url, "eth_getTransactionReceipt", [revHash])).toMatchObject({ status: "0x0", logs: [] })
+		expect(
+			await rpc(url, "eth_getLogs", [{ fromBlock: "earliest", address: deployReceipt.contractAddress }]),
+		).toMatchObject([event])
 		expect(await rpc(url, "eth_getStorageAt", [deployReceipt.contractAddress, slot0, "latest"])).toBe(
 			`0x${(43).toString(16).padStart(64, "0")}`,
 		)

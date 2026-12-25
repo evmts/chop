@@ -3,7 +3,7 @@ import { Address } from "voltaire-effect"
 import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { ConversionError } from "../evm/errors.js"
 import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
-import type { StorageWrite } from "../evm/wasm.js"
+import type { ExecutionLog, StorageWrite } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import {
 	InsufficientBalanceError,
@@ -116,6 +116,8 @@ interface ExecutionOutcome {
 	readonly code: Uint8Array
 	/** Storage writes to commit. Empty unless status is 1. */
 	readonly storageWrites: readonly StorageWrite[]
+	/** Emitted logs. Empty unless status is 1. */
+	readonly logs: readonly ExecutionLog[]
 }
 
 /**
@@ -154,6 +156,7 @@ const executeTransaction = (
 			address,
 			code: new Uint8Array(0),
 			storageWrites: [],
+			logs: [],
 		}
 
 		const result = yield* node.evm
@@ -171,13 +174,13 @@ const executeTransaction = (
 			.pipe(Effect.option)
 
 		if (result._tag === "None") return halted
-		const { success, output, gasUsed, storageWrites = [] } = result.value
+		const { success, output, gasUsed, storageWrites = [], logs = [] } = result.value
 		if (!success) return { ...halted, gasUsed }
 
 		const code = isCreate ? output : new Uint8Array(0)
 		const total = gasUsed + BigInt(code.length) * CODE_DEPOSIT_GAS_PER_BYTE
 		if (code.length > MAX_CODE_SIZE || code[0] === 0xef || total > tx.gas) return halted
-		return { status: 1, gasUsed: total, address, code, storageWrites }
+		return { status: 1, gasUsed: total, address, code, storageWrites, logs }
 	})
 
 // ---------------------------------------------------------------------------
@@ -377,6 +380,11 @@ export const sendTransactionHandler =
 				status: execution?.status ?? 1,
 				type: params.maxFeePerGas !== undefined ? 2 : 0,
 				...(deployed ? { contractAddress: deployed.address } : {}),
+				logs: (execution?.logs ?? []).map((log) => ({
+					address: bytesToHex(log.address),
+					topics: log.topics.map(bytesToHex),
+					data: bytesToHex(log.data),
+				})),
 			})
 
 			// 13. Auto-mine if in auto mode — mine(1) creates block, marks tx mined, creates receipt.
