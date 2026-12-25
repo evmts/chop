@@ -7,6 +7,7 @@
 
 import { Effect } from "effect"
 import type { Block } from "../../blockchain/block-store.js"
+import { mineHandler } from "../../handlers/mine.js"
 import type { TevmNodeShape } from "../../node/index.js"
 
 // ---------------------------------------------------------------------------
@@ -78,8 +79,9 @@ export const getBlocksData = (node: TevmNodeShape): Effect.Effect<BlocksViewData
 // ---------------------------------------------------------------------------
 
 /**
- * Mine a single block. Returns the mined blocks array.
+ * Mine a single block, applying nodeConfig overrides such as the gas limit from Settings.
+ * Returns the mined blocks array.
  *
  * @param node - The TevmNode facade.
  */
-export const mineBlock = (node: TevmNodeShape): Effect.Effect<readonly Block[]> => node.mining.mine(1)
+export const mineBlock = (node: TevmNodeShape): Effect.Effect<readonly Block[]> => mineHandler(node)()

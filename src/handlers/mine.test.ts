@@ -1,5 +1,5 @@
 import { describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Ref } from "effect"
 import { expect } from "vitest"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { mineHandler, setAutomineHandler, setIntervalMiningHandler } from "./mine.js"
@@ -33,6 +33,28 @@ describe("mineHandler", () => {
 			expect(blocks).toHaveLength(5)
 			const headAfter = yield* node.blockchain.getHeadBlockNumber()
 			expect(headAfter).toBe(headBefore + 5n)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("applies nodeConfig overrides and consumes the one-shot ones", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			yield* Ref.set(node.nodeConfig.blockGasLimit, 12_000_000n)
+			yield* Ref.set(node.nodeConfig.nextBlockBaseFeePerGas, 7_000_000_000n)
+			yield* Ref.set(node.nodeConfig.nextBlockTimestamp, 9_999_999_999n)
+			yield* Ref.set(node.nodeConfig.blockTimestampInterval, 10n)
+
+			const [first, second] = yield* mineHandler(node)({ blockCount: 2 })
+
+			expect(first).toMatchObject({
+				gasLimit: 12_000_000n,
+				baseFeePerGas: 7_000_000_000n,
+				timestamp: 9_999_999_999n,
+			})
+			expect(second).toMatchObject({ gasLimit: 12_000_000n, timestamp: 10_000_000_009n })
+			expect(yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)).toBeUndefined()
+			expect(yield* Ref.get(node.nodeConfig.nextBlockTimestamp)).toBeUndefined()
+			expect(yield* Ref.get(node.nodeConfig.blockGasLimit)).toBe(12_000_000n)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })

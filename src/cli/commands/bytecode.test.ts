@@ -22,6 +22,9 @@ type FetchFn = (
 /** Typed access to _global.fetch for mocking purposes */
 const _global = globalThis as unknown as { fetch: FetchFn }
 
+/** Answers signature lookups in CLI subprocesses from fixtures instead of the live API */
+const openchainFixture = { preload: "./tests/fixtures/openchain-fetch.ts" }
+
 // ============================================================================
 // Error Types
 // ============================================================================
@@ -690,18 +693,18 @@ describe("chop disassemble (E2E)", () => {
 })
 
 // ---------------------------------------------------------------------------
-// chop 4byte (E2E) — uses real API
+// chop 4byte (E2E) — uses fixture API responses
 // ---------------------------------------------------------------------------
 
 describe("chop 4byte (E2E)", () => {
 	it("looks up transfer selector 0xa9059cbb", async () => {
-		const result = await runCli("4byte 0xa9059cbb")
+		const result = await runCli("4byte 0xa9059cbb", openchainFixture)
 		expect(result.exitCode).toBe(0)
 		expect(result.stdout).toContain("transfer(address,uint256)")
 	}, 15_000)
 
 	it("produces JSON output with --json flag", async () => {
-		const result = await runCli("4byte --json 0xa9059cbb")
+		const result = await runCli("4byte --json 0xa9059cbb", openchainFixture)
 		expect(result.exitCode).toBe(0)
 		const parsed = JSON.parse(result.stdout.trim())
 		expect(parsed.result).toContain("transfer(address,uint256)")
@@ -719,20 +722,20 @@ describe("chop 4byte (E2E)", () => {
 })
 
 // ---------------------------------------------------------------------------
-// chop 4byte-event (E2E) — uses real API
+// chop 4byte-event (E2E) — uses fixture API responses
 // ---------------------------------------------------------------------------
 
 describe("chop 4byte-event (E2E)", () => {
 	it("looks up Transfer event topic", async () => {
 		const topic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-		const result = await runCli(`4byte-event ${topic}`)
+		const result = await runCli(`4byte-event ${topic}`, openchainFixture)
 		expect(result.exitCode).toBe(0)
 		expect(result.stdout).toContain("Transfer(address,address,uint256)")
 	}, 15_000)
 
 	it("produces JSON output with --json flag", async () => {
 		const topic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-		const result = await runCli(`4byte-event --json ${topic}`)
+		const result = await runCli(`4byte-event --json ${topic}`, openchainFixture)
 		expect(result.exitCode).toBe(0)
 		const parsed = JSON.parse(result.stdout.trim())
 		expect(parsed.result).toContain("Transfer(address,address,uint256)")
