@@ -36,7 +36,7 @@ The audit unit is a complete source module. The inventory includes runtime code 
 | src/cli/commands/address.zig | [ARG] | — | 022857e36ea4fcb17c8218b5ca8120deadd6231f9be7ffc274d6ceaaaf8157cf | CREATE parses the sender with Address.fromHex and the nonce as unsigned u64 before passing them to the primitive. |
 | src/cli/commands/bytecode.ts | [TEST] | src/cli/commands/bytecode.test.ts#handles truncated PUSH at end of bytecode | 7f97d09b0e18d5613a61c3bb19e57ddb356e9a1d4d973b26dc9f63fa82feafb8 | Handles truncated PUSH at end of bytecode. |
 | src/cli/commands/bytecode.zig | [ARG] | — | 4025b9f40d573e2cb6f07c64517e1c05a02c355e519cedf27e75a46ce2fc121c | Decoded bytecode and the selector list are released by their owning command after output. |
-| src/cli/commands/chain.ts | [TEST] | src/cli/commands/chain.test.ts#fails on invalid block ID | 8975ab9daad120fa17968399a25b8121fa1f4414bb81e8d7921c959ba1fd6870 | Fails on invalid block ID. |
+| src/cli/commands/chain.ts | [TEST] | src/cli/commands/chain.test.ts#fails on invalid block ID | 3ac30262416c7809540186b1eef7b3ed96731f034466801dee9a035c5732e886 | Fails on invalid block ID. |
 | src/cli/commands/compile.ts | [ARG] | — | 9715456436970010505a29007cfe0ba4d853ec2944b23f89cbdcde2d76e23b84 | User-supplied source paths flow into the Solidity compiler handler. |
 | src/cli/commands/convert.ts | [TEST] | src/cli/commands/convert.test.ts#fails on invalid hex characters | 874bf3ba4b1491f59574c5bfa09277248df7aeee1dfc5f928fc1bf2265c0896a | Fails on invalid hex characters. |
 | src/cli/commands/convert.zig | [ARG] | — | 5c9b68a7e184de64fa6aa1cf192625ba73cffe2612d422e326c22842094f87ec | Numbers are parsed as u256. Unit conversion must preserve integer precision across decimal input and output. |
@@ -44,6 +44,7 @@ The audit unit is a complete source module. The inventory includes runtime code 
 | src/cli/commands/crypto.zig | [ARG] | — | 28c34f27c1ced945826f116ff275d25733354e8ed25972f77dfdb0c0b0b15680 | Hex input owns a decoded byte buffer, while text input borrows the argument bytes. |
 | src/cli/commands/ens.ts | [TEST] | src/cli/commands/ens.test.ts#fails with EnsError on invalid RPC URL | 85da65bc259a511e7ac11efada6210d74633a0d307bd1a704de6dbf8bb573ec8 | Fails with EnsError on invalid RPC URL. |
 | src/cli/commands/ens.zig | [ARG] | — | 47bef8406f52414eadfee6a269701e83a4e8b93b01b07c158a0570aaa02bdb9a | ENS label storage uses the command allocator and must be released on normal and error exits. |
+| src/cli/commands/events.ts | [TEST] | src/cli/commands/events.test.ts#rejects values that would silently match nothing | 3544749786b9c07238a23163f6a7d9dc64a83a8f389cd8d9bf821cef77f294b2 | Rejects values that would silently match nothing. |
 | src/cli/commands/hex.zig | [ARG] | — | c7c6a48b10b4bd46956cadd4c2f90fa5d0616d430063721d00100b99c6ffa128 | Concatenation and hex decoding create owned output buffers that the CLI frees after formatting. |
 | src/cli/commands/mod.zig | [ARG] | — | 018327ff475db9893a75a818f44561c30b153f3274d6bf2b273a6ddf739a1595 | Review exports and imports here for changes to the public src/cli/commands entry point. |
 | src/cli/commands/node.ts | [TEST] | src/cli/commands/node.test.ts#shows only the upstream origin in the startup banner | 3e652d60e99479c0149edc3e4a93ef7e95971190e583785c33d666b8c48ebd31 | Shows only the upstream origin in the startup banner. |

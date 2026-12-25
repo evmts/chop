@@ -5,7 +5,7 @@
  * - block: Get block by number/tag/hash
  * - tx: Get transaction by hash
  * - receipt: Get transaction receipt by hash
- * - logs: Get logs matching a filter
+ * - logs: Get logs matching a filter, or an event signature and its indexed values
  * - gas-price: Get current gas price
  * - base-fee: Get current base fee per gas
  * - find-block: Find block closest to a Unix timestamp
@@ -18,6 +18,7 @@ import { FetchHttpClient, type HttpClient } from "@effect/platform"
 import { Console, Data, Effect } from "effect"
 import { type RpcClientError, rpcCall } from "../../rpc/client.js"
 import { handleCommandErrors, hexToDecimal, jsonOption, rpcUrlOption } from "../shared.js"
+import { EventFilterError, type EventSignature, buildTopicFilter, decodeEventLog, firstLine } from "./events.js"
 
 // ============================================================================
 // Error Types
@@ -88,6 +89,18 @@ export const parseBlockId = (id: string): Effect.Effect<{ method: string; params
 }
 
 /**
+ * Parse a block range bound into the tag or hex quantity eth_getLogs expects.
+ */
+export const parseBlockBound = (id: string): Effect.Effect<string, InvalidBlockIdError> =>
+	parseBlockId(id).pipe(
+		Effect.filterOrFail(
+			({ method }) => method === "eth_getBlockByNumber",
+			() => new InvalidBlockIdError({ message: `Invalid block range bound: ${id}. Expected a number or tag.` }),
+		),
+		Effect.map(({ params }) => String(params[0])),
+	)
+
+/**
  * Format a block object for human-readable output.
  */
 export const formatBlock = (block: Record<string, unknown>): string => {
@@ -142,8 +155,9 @@ export const formatReceipt = (receipt: Record<string, unknown>): string => {
 
 /**
  * Format a single log entry for human-readable output.
+ * `decoded` lines follow the raw fields.
  */
-export const formatLog = (log: Record<string, unknown>): string => {
+export const formatLog = (log: Record<string, unknown>, decoded: readonly string[] = []): string => {
 	const lines: string[] = []
 	lines.push(`Address: ${log.address ?? ""}`)
 	const topics = (log.topics as string[]) ?? []
@@ -151,6 +165,7 @@ export const formatLog = (log: Record<string, unknown>): string => {
 		lines.push(`Topic ${i}: ${topics[i]}`)
 	}
 	lines.push(`Data:    ${log.data ?? "0x"}`)
+	lines.push(...decoded)
 	lines.push("---")
 	return lines.join("\n")
 }
@@ -160,8 +175,26 @@ export const formatLog = (log: Record<string, unknown>): string => {
  */
 export const formatLogs = (logs: readonly Record<string, unknown>[]): string => {
 	if (logs.length === 0) return "No logs found"
-	return logs.map(formatLog).join("\n")
+	return logs.map((log) => formatLog(log)).join("\n")
 }
+
+/**
+ * Format logs found by event signature, adding the decoded parameters to each one.
+ * A log that does not fit the signature keeps its raw fields and states why it was not decoded.
+ */
+export const formatEventLogs = (
+	logs: readonly Record<string, unknown>[],
+	event: EventSignature,
+): Effect.Effect<string> =>
+	Effect.forEach(logs, (log) =>
+		decodeEventLog(event, log).pipe(
+			Effect.match({
+				onSuccess: (params) => [`Event:   ${event.signature}`, ...params.map((p) => `  ${p.name}: ${p.value}`)],
+				onFailure: (e) => [`Event:   ${event.signature} (not decoded: ${firstLine(e)})`],
+			}),
+			Effect.map((decoded) => formatLog(log, decoded)),
+		),
+	).pipe(Effect.map((formatted) => (formatted.length === 0 ? formatLogs([]) : formatted.join("\n"))))
 
 // ============================================================================
 // Handler functions (testable, separated from CLI wiring)
@@ -220,7 +253,7 @@ export const logsHandler = (
 	rpcUrl: string,
 	opts: {
 		readonly address?: string
-		readonly topics?: readonly string[]
+		readonly topics?: readonly (string | null)[]
 		readonly fromBlock?: string
 		readonly toBlock?: string
 	},
@@ -371,11 +404,24 @@ export const receiptCommand = Command.make(
 ).pipe(Command.withDescription("Get a transaction receipt by hash"))
 
 /**
- * `chop logs --address <addr> --topic <topic> -r <url>`
+ * `chop logs [sig-or-topic] [topics-or-args...] --address <addr> --topic <topic> -r <url>`
+ *
+ * An event signature filters by its indexed parameters in order and decodes the matching logs.
+ * JSON output keeps the raw logs. An empty argument matches any value.
  */
 export const logsCommand = Command.make(
 	"logs",
 	{
+		sigOrTopic: Args.text({ name: "sig-or-topic" }).pipe(
+			Args.withDescription(
+				"Event signature, e.g. 'Transfer(address indexed from,address indexed to,uint256)', or topic 0",
+			),
+			Args.optional,
+		),
+		values: Args.text({ name: "topics-or-args" }).pipe(
+			Args.withDescription("Values of the indexed parameters, or the remaining raw topics ('' matches any)"),
+			Args.repeated,
+		),
 		address: Options.text("address").pipe(
 			Options.withAlias("a"),
 			Options.withDescription("Contract address to filter logs"),
@@ -383,7 +429,7 @@ export const logsCommand = Command.make(
 		),
 		topic: Options.text("topic").pipe(
 			Options.withAlias("t"),
-			Options.withDescription("Event topic to filter (can be repeated)"),
+			Options.withDescription("Raw topic 0 to filter"),
 			Options.optional,
 		),
 		fromBlock: Options.text("from-block").pipe(
@@ -397,26 +443,37 @@ export const logsCommand = Command.make(
 		rpcUrl: rpcUrlOption,
 		json: jsonOption,
 	},
-	({ address, topic, fromBlock, toBlock, rpcUrl, json }) =>
+	({ sigOrTopic, values, address, topic, fromBlock, toBlock, rpcUrl, json }) =>
 		Effect.gen(function* () {
 			const opts: {
 				address?: string
-				topics?: readonly string[]
+				topics?: readonly (string | null)[]
 				fromBlock?: string
 				toBlock?: string
 			} = {}
 			if (address._tag === "Some") opts.address = address.value
 			if (topic._tag === "Some") opts.topics = [topic.value]
-			if (fromBlock._tag === "Some") opts.fromBlock = fromBlock.value
-			if (toBlock._tag === "Some") opts.toBlock = toBlock.value
+			let event: EventSignature | undefined
+			if (sigOrTopic._tag === "Some") {
+				if (topic._tag === "Some") {
+					return yield* Effect.fail(
+						new EventFilterError({ message: "Use either --topic or a positional signature or topic, not both" }),
+					)
+				}
+				const filter = yield* buildTopicFilter(sigOrTopic.value, values)
+				opts.topics = filter.topics
+				event = filter.event
+			}
+			if (fromBlock._tag === "Some") opts.fromBlock = yield* parseBlockBound(fromBlock.value)
+			if (toBlock._tag === "Some") opts.toBlock = yield* parseBlockBound(toBlock.value)
 			const result = yield* logsHandler(rpcUrl, opts)
 			if (json) {
 				yield* Console.log(JSON.stringify(result))
 			} else {
-				yield* Console.log(formatLogs(result))
+				yield* Console.log(event ? yield* formatEventLogs(result, event) : formatLogs(result))
 			}
 		}).pipe(Effect.provide(FetchHttpClient.layer), handleCommandErrors),
-).pipe(Command.withDescription("Get logs matching a filter"))
+).pipe(Command.withDescription("Get logs matching a filter or an event signature"))
 
 /**
  * `chop gas-price -r <url>`
