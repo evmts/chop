@@ -9,6 +9,7 @@ import type { TevmNodeShape } from "../node/index.js"
 import { wrapErrors } from "./errors.js"
 import type { Procedure } from "./eth.js"
 import { bigintToHex } from "./eth.js"
+import { resolveCalldata } from "./helpers.js"
 
 // ---------------------------------------------------------------------------
 // Serialization helpers
@@ -54,7 +55,7 @@ export const debugTraceCall =
 				const result = yield* traceCallHandler(node)({
 					...(typeof callObj.to === "string" ? { to: callObj.to } : {}),
 					...(typeof callObj.from === "string" ? { from: callObj.from } : {}),
-					...(typeof callObj.data === "string" ? { data: callObj.data } : {}),
+					...(yield* resolveCalldata(callObj)),
 					...(callObj.value !== undefined ? { value: BigInt(callObj.value as string) } : {}),
 					...(callObj.gas !== undefined ? { gas: BigInt(callObj.gas as string) } : {}),
 				})
