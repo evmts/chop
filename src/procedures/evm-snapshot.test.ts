@@ -155,3 +155,26 @@ describe("router: evm_snapshot / evm_revert", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })
+
+describe("router: evm_revert undoes bulk state changes", () => {
+	const address = `0x${"00".repeat(19)}aa`
+	const slot = `0x${"00".repeat(31)}01`
+	const dump = { [address]: { nonce: "0x5", balance: "0x1", code: "0x", storage: { [slot]: "0x9" } } }
+
+	for (const method of ["anvil_loadState", "anvil_reset"]) {
+		it.effect(`${method} -> evm_revert restores balances and storage`, () =>
+			Effect.gen(function* () {
+				const rpc = methodRouter(yield* TevmNodeService)
+				yield* rpc("anvil_setBalance", [address, "0x64"])
+				yield* rpc("anvil_setStorageAt", [address, slot, "0x7"])
+				const before = yield* rpc("anvil_dumpState", [])
+				const snapshotId = yield* rpc("evm_snapshot", [])
+				yield* rpc(method, method === "anvil_loadState" ? [dump] : [])
+				expect(yield* rpc("anvil_dumpState", [])).not.toEqual(before)
+
+				expect(yield* rpc("evm_revert", [snapshotId])).toBe(true)
+				expect(yield* rpc("anvil_dumpState", [])).toEqual(before)
+			}).pipe(Effect.provide(TevmNode.LocalTest())),
+		)
+	}
+})

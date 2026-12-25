@@ -2,7 +2,7 @@ import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
 import type { Account } from "../../state/account.js"
-import { WorldStateService } from "../../state/world-state.js"
+import { type WorldStateApi, WorldStateService } from "../../state/world-state.js"
 import { ForkWorldStateTest } from "./fork-state.js"
 
 // ---------------------------------------------------------------------------
@@ -155,5 +155,51 @@ describe("ForkWorldStateTest — request fallback to 0x0", () => {
 			const value = yield* ws.getStorage(addr1, slot1)
 			expect(value).toBe(0n) // falls back to "0x0"
 		}).pipe(Effect.provide(ForkWorldStateTest({ blockNumber: 100n }))),
+	)
+})
+
+describe("ForkWorldState: restore returns to the snapshot overlay", () => {
+	const addr2 = "0x0000000000000000000000000000000000000002"
+	const addr3 = "0x0000000000000000000000000000000000000003"
+	const RemoteLayer = ForkWorldStateTest({ blockNumber: 100n }, { eth_getStorageAt: "0x3" })
+	const entry = { nonce: "0x9", balance: "0x1", code: "0x", storage: { [slot1]: "0x63" } }
+	const slots = (ws: WorldStateApi) => Effect.forEach([addr1, addr2, addr3], (addr) => ws.getStorage(addr, slot1))
+
+	for (const method of ["loadState", "clearState"] as const) {
+		it.effect(`restore undoes ${method}`, () =>
+			Effect.gen(function* () {
+				const ws = yield* WorldStateService
+				// addr1 has a local overlay, addr2 is locally deleted, addr3 is only known remotely.
+				yield* ws.setAccount(addr1, makeAccount({ balance: 500n }))
+				yield* ws.setStorage(addr1, slot1, 42n)
+				yield* ws.deleteAccount(addr2)
+				const before = yield* ws.dumpState()
+				const snap = yield* ws.snapshot()
+
+				yield* method === "loadState"
+					? ws.loadState({ [addr1]: entry, [addr2]: entry, [addr3]: entry })
+					: ws.clearState()
+				expect(yield* slots(ws)).toEqual(Array(3).fill(method === "loadState" ? 99n : 3n))
+
+				yield* ws.restore(snap)
+				expect(yield* ws.dumpState()).toEqual(before)
+				expect(yield* slots(ws)).toEqual([42n, 0n, 3n])
+			}).pipe(Effect.provide(RemoteLayer)),
+		)
+	}
+
+	it.effect("restore keeps slots written before the snapshot to an account known only remotely", () =>
+		Effect.gen(function* () {
+			const ws = yield* WorldStateService
+			// A transaction that calls a forked contract writes its slots without a local account.
+			yield* ws.setStorage(addr3, slot1, 42n)
+			const snap = yield* ws.snapshot()
+			yield* ws.setAccount(addr3, makeAccount())
+			yield* ws.setStorage(addr3, slot1, 43n)
+
+			yield* ws.restore(snap)
+			expect(yield* ws.getStorage(addr3, slot1)).toBe(42n)
+			expect((yield* ws.getAccount(addr3)).balance).toBe(0n)
+		}).pipe(Effect.provide(RemoteLayer)),
 	)
 })

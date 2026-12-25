@@ -48,6 +48,15 @@ export interface WorldStateApi {
 	readonly clearState: () => Effect.Effect<void>
 }
 
+/** What one address held before a bulk change (loadState / clearState). */
+interface PreviousAddress {
+	readonly account: Account | undefined
+	readonly slots: Map<string, bigint> | undefined
+}
+
+/** Journal key for bulk changes. Single-address keys start with "account:" or "storage:". */
+const BULK_KEY = "bulk"
+
 // ---------------------------------------------------------------------------
 // Service tag
 // ---------------------------------------------------------------------------
@@ -68,9 +77,32 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 		const accounts = new Map<string, Account>()
 		const storage = new Map<string, Map<string, bigint>>()
 
+		/**
+		 * Journal everything held at `addresses` as one entry, so restore can undo a bulk change.
+		 * The entry keeps the live slot maps: callers must replace them afterwards, not mutate them.
+		 */
+		const recordBulk = (addresses: Iterable<string>): Effect.Effect<void> => {
+			const previous = new Map<string, PreviousAddress>()
+			for (const address of addresses) {
+				previous.set(address, { account: accounts.get(address), slots: storage.get(address) })
+			}
+			return journal.append({ key: BULK_KEY, previousValue: previous, tag: "Update" })
+		}
+
+		const revertBulk = (previous: ReadonlyMap<string, PreviousAddress>): void => {
+			for (const [address, { account, slots }] of previous) {
+				if (account === undefined) accounts.delete(address)
+				else accounts.set(address, account)
+				if (slots === undefined) storage.delete(address)
+				else storage.set(address, slots)
+			}
+		}
+
 		const revertEntry = (entry: JournalEntry<string, unknown>): Effect.Effect<void> =>
 			Effect.sync(() => {
-				if (entry.key.startsWith("account:")) {
+				if (entry.key === BULK_KEY) {
+					revertBulk(entry.previousValue as ReadonlyMap<string, PreviousAddress>)
+				} else if (entry.key.startsWith("account:")) {
 					const addr = entry.key.slice(8)
 					if (entry.previousValue === null) {
 						accounts.delete(addr)
@@ -169,7 +201,8 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 				}),
 
 			loadState: (dump) =>
-				Effect.sync(() => {
+				Effect.gen(function* () {
+					yield* recordBulk(Object.keys(dump))
 					for (const [address, serialized] of Object.entries(dump)) {
 						const code = hexToBytes(serialized.code)
 						const account: Account = {
@@ -180,7 +213,7 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 						}
 						accounts.set(address, account)
 						if (serialized.storage && Object.keys(serialized.storage).length > 0) {
-							const addrStorage = storage.get(address) ?? new Map<string, bigint>()
+							const addrStorage = new Map(storage.get(address))
 							for (const [slot, value] of Object.entries(serialized.storage)) {
 								addrStorage.set(slot, BigInt(value))
 							}
@@ -190,7 +223,8 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 				}),
 
 			clearState: () =>
-				Effect.sync(() => {
+				Effect.gen(function* () {
+					yield* recordBulk(new Set([...accounts.keys(), ...storage.keys()]))
 					accounts.clear()
 					storage.clear()
 				}),
