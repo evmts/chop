@@ -1,8 +1,32 @@
-// Shared helpers for JSON-RPC procedures — block serialization.
+// Shared helpers for JSON-RPC procedures — calldata resolution and block serialization.
 
+import { Effect } from "effect"
 import type { Block } from "../blockchain/block-store.js"
 import type { PoolTransaction, ReceiptLog } from "../node/tx-pool.js"
+import { InvalidParamsError } from "./errors.js"
 import { bigintToHex } from "./eth.js"
+
+// ---------------------------------------------------------------------------
+// Calldata resolution
+// ---------------------------------------------------------------------------
+
+/**
+ * Read the calldata of a JSON-RPC transaction or call object as a handler `data` param.
+ *
+ * Clients send it as `input` or under the older name `data`. Both may be set to the same bytes.
+ * Different bytes are rejected, because using either one would silently drop the other.
+ */
+export const resolveCalldata = (
+	tx: Record<string, unknown>,
+): Effect.Effect<{ readonly data?: string }, InvalidParamsError> => {
+	const input = typeof tx.input === "string" ? tx.input : undefined
+	const data = typeof tx.data === "string" ? tx.data : undefined
+	if (input !== undefined && data !== undefined && input.toLowerCase() !== data.toLowerCase()) {
+		return Effect.fail(new InvalidParamsError({ message: "`input` and `data` are both set but differ" }))
+	}
+	const calldata = input ?? data
+	return Effect.succeed(calldata !== undefined ? { data: calldata } : {})
+}
 
 // ---------------------------------------------------------------------------
 // Block serialization

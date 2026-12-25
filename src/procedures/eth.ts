@@ -20,7 +20,7 @@ import {
 } from "../handlers/index.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
-import { serializeBlock, serializeLog, serializeTransaction } from "./helpers.js"
+import { resolveCalldata, serializeBlock, serializeLog, serializeTransaction } from "./helpers.js"
 
 // ---------------------------------------------------------------------------
 // Serialization helpers
@@ -72,7 +72,7 @@ export const ethCall =
 				const result = yield* callHandler(node)({
 					...(typeof callObj.to === "string" ? { to: callObj.to } : {}),
 					...(typeof callObj.from === "string" ? { from: callObj.from } : {}),
-					...(typeof callObj.data === "string" ? { data: callObj.data } : {}),
+					...(yield* resolveCalldata(callObj)),
 					...(callObj.value !== undefined ? { value: BigInt(callObj.value as string) } : {}),
 					...(callObj.gas !== undefined ? { gas: BigInt(callObj.gas as string) } : {}),
 				})
@@ -153,7 +153,7 @@ export const ethSendTransaction =
 						? { maxPriorityFeePerGas: BigInt(txObj.maxPriorityFeePerGas as string) }
 						: {}),
 					...(txObj.nonce !== undefined ? { nonce: BigInt(txObj.nonce as string) } : {}),
-					...(typeof txObj.data === "string" ? { data: txObj.data } : {}),
+					...(yield* resolveCalldata(txObj)),
 				})
 				return result.hash
 			}),
@@ -299,7 +299,7 @@ export const ethEstimateGas =
 				const gas = yield* estimateGasHandler(node)({
 					...(typeof callObj.to === "string" ? { to: callObj.to } : {}),
 					...(typeof callObj.from === "string" ? { from: callObj.from } : {}),
-					...(typeof callObj.data === "string" ? { data: callObj.data } : {}),
+					...(yield* resolveCalldata(callObj)),
 					...(callObj.value !== undefined ? { value: BigInt(callObj.value as string) } : {}),
 					...(callObj.gas !== undefined ? { gas: BigInt(callObj.gas as string) } : {}),
 				})
