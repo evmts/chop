@@ -51,6 +51,14 @@ describe("MCP Server", () => {
 		expect(names).toContain("anvil_mine")
 	})
 
+	it("mines every block requested by overlapping anvil_mine calls", async () => {
+		const { client } = await setupClient()
+		const mine = () => client.callTool({ name: "anvil_mine", arguments: { blocks: 1000 } })
+		await Promise.all([mine(), mine()])
+		const { content } = await client.callTool({ name: "eth_blockNumber", arguments: {} })
+		expect(content).toEqual([{ type: "text", text: "0x7d0" }])
+	})
+
 	it("lists all registered prompts", async () => {
 		const { client } = await setupClient()
 		const { prompts } = await client.listPrompts()

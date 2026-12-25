@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import type { TevmNodeShape } from "../node/index.js"
 import { InvalidRequestError, ParseError, type RpcError, rpcErrorCode, rpcErrorMessage } from "../procedures/errors.js"
-import { methodRouter } from "../procedures/router.js"
+import { changesNode, methodRouter } from "../procedures/router.js"
 import { type JsonRpcResponse, makeErrorResponse, makeSuccessResponse } from "../procedures/types.js"
 
 // ---------------------------------------------------------------------------
@@ -84,9 +84,11 @@ export const handleRequest =
 				if (parsed.length === 0) {
 					return JSON.stringify(makeErrorResponse(null, -32600, "Invalid request: empty batch"))
 				}
+				// A batch that changes the node runs in order, so that its later reads see its earlier changes
+				const inOrder = parsed.some((item) => changesNode(item?.method))
 				const responses = yield* Effect.all(
 					parsed.map((item: unknown) => handleSingleRequest(node)(item)),
-					{ concurrency: "unbounded" },
+					{ concurrency: inOrder ? 1 : "unbounded" },
 				)
 				return JSON.stringify(responses)
 			}
