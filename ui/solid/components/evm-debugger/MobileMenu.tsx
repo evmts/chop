@@ -1,27 +1,25 @@
 import MenuIcon from 'lucide-solid/icons/menu'
 import XIcon from 'lucide-solid/icons/x'
-import { type Component, createSignal, For, onCleanup, onMount, Show, type Setter } from 'solid-js'
+import { type Component, createEffect, createSignal, For, onCleanup, onMount, Show, type Setter } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import { Button } from '~/components/ui/button'
+import { createDismiss } from '~/lib/createDismiss'
+import { panels } from '~/lib/panels'
+
+const MENU_ID = 'mobile-panel-menu'
 
 interface MobileMenuProps {
 	activePanel: string
 	setActivePanel: Setter<string>
 }
 
-const panels = [
-	{ id: 'all', label: 'All panels' },
-	{ id: 'stack', label: 'Stack' },
-	{ id: 'memory', label: 'Memory' },
-	{ id: 'storage', label: 'Storage' },
-	{ id: 'logs', label: 'Logs' },
-	{ id: 'bytecode', label: 'Bytecode' },
-	{ id: 'gas', label: 'Gas' },
-]
-
 const MobileMenu: Component<MobileMenuProps> = (props) => {
 	const [isOpen, setIsOpen] = createSignal(false)
 	const [isMobile, setIsMobile] = createSignal(false)
+	let trigger: HTMLButtonElement | undefined
+	let menu: HTMLElement | undefined
+	let backdrop: HTMLDivElement | undefined
+
 	onMount(() => {
 		const updateViewport = () => {
 			const mobile = window.innerWidth < 768
@@ -33,21 +31,41 @@ const MobileMenu: Component<MobileMenuProps> = (props) => {
 		onCleanup(() => window.removeEventListener('resize', updateViewport))
 	})
 
+	const closeAndRestoreFocus = () => {
+		setIsOpen(false)
+		trigger?.focus()
+	}
+
 	const handlePanelSelect = (panelId: string) => {
 		props.setActivePanel(panelId)
-		setIsOpen(false)
+		closeAndRestoreFocus()
 	}
+
+	createDismiss({
+		isOpen,
+		// The backdrop closes the menu on click, so a press on it never reaches the page underneath.
+		elements: () => [trigger, menu, backdrop],
+		onOutside: () => setIsOpen(false),
+		onEscape: closeAndRestoreFocus,
+	})
+
+	// The menu is portalled to the end of the document, so move focus into it on open.
+	createEffect(() => {
+		if (isOpen()) menu?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus()
+	})
 
 	return (
 		<>
 			<Button
+				ref={trigger}
 				variant="ghost"
 				size="icon"
 				onClick={() => setIsOpen(!isOpen())}
 				hidden={!isMobile()}
-				class="md:hidden"
+				class="pointer-coarse:size-10 md:hidden"
 				aria-label="Open menu"
 				aria-expanded={isOpen()}
+				aria-controls={isOpen() ? MENU_ID : undefined}
 			>
 				<Show when={isOpen()} fallback={<MenuIcon class="h-5 w-5" />}>
 					<XIcon class="h-5 w-5" />
@@ -57,11 +75,17 @@ const MobileMenu: Component<MobileMenuProps> = (props) => {
 			<Show when={isOpen()}>
 				<Portal>
 					<div
+						ref={backdrop}
 						class="fixed inset-0 z-50 bg-black/50 md:hidden"
-						onClick={() => setIsOpen(false)}
+						onClick={closeAndRestoreFocus}
 						aria-hidden="true"
 					/>
-					<nav aria-label="Mobile panel selection" class="fixed inset-x-0 top-[4.5rem] z-50 mx-2 rounded-lg border border-border bg-background shadow-lg md:hidden">
+					<nav
+						ref={menu}
+						id={MENU_ID}
+						aria-label="Mobile panel selection"
+						class="fixed inset-x-0 top-18 z-50 mx-3 max-h-[calc(100dvh-5.25rem)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-background shadow-lg sm:mx-6 md:hidden"
+					>
 						<div class="flex flex-col p-4">
 							<h2 class="mb-4 text-sm font-medium text-muted-foreground">Select Panel</h2>
 							<div class="flex flex-col gap-2">
