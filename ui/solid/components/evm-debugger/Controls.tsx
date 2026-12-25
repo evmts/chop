@@ -7,6 +7,7 @@ import StepForwardIcon from 'lucide-solid/icons/step-forward'
 import { type Component, createSignal, type Setter, Show } from 'solid-js'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
+import { createDismiss } from '~/lib/createDismiss'
 
 /**
  * Props for the Controls component.
@@ -31,6 +32,20 @@ interface ControlsProps {
 
 const Controls: Component<ControlsProps> = (props) => {
 	const [showSpeedMenu, setShowSpeedMenu] = createSignal(false)
+	let speedControl: HTMLDivElement | undefined
+	let speedTrigger: HTMLButtonElement | undefined
+
+	const closeSpeedMenu = () => {
+		setShowSpeedMenu(false)
+		speedTrigger?.focus()
+	}
+
+	createDismiss({
+		isOpen: showSpeedMenu,
+		elements: () => [speedControl],
+		onOutside: () => setShowSpeedMenu(false),
+		onEscape: closeSpeedMenu,
+	})
 
 	const onReset = () => props.handleReset()
 	const onStep = () => props.handleStep()
@@ -52,19 +67,19 @@ const Controls: Component<ControlsProps> = (props) => {
 		const clampedSpeed = Math.max(10, Math.min(5000, value))
 		props.setExecutionSpeed(clampedSpeed)
 		localStorage.setItem('executionSpeed', clampedSpeed.toString())
-		setShowSpeedMenu(false)
+		closeSpeedMenu()
 	}
 
 	return (
-		<div class="sticky top-18 z-50 flex w-full justify-center px-4">
-			<div class="grid grid-cols-2 xs:grid-cols-4 gap-x-4 gap-y-2 rounded-sm border border-border/30 bg-amber-50/50 p-2 backdrop-blur-md dark:bg-amber-950/30">
+		<div class="pointer-events-none sticky top-18 z-10 flex w-full justify-center px-3 sm:px-6">
+			<div class="pointer-events-auto grid grid-cols-2 xs:grid-cols-4 gap-2 rounded-sm border border-border/30 bg-shell p-2 backdrop-blur-md">
 				<Button
 					variant="outline"
 					size="sm"
 					onClick={onReset}
 					disabled={!props.bytecode}
 					aria-label="Reset EVM (R)"
-					class="flex items-center gap-2"
+					class="flex w-full items-center gap-2 pointer-coarse:h-10"
 				>
 					<RotateCcwIcon class="h-4 w-4" />
 					Reset
@@ -80,7 +95,7 @@ const Controls: Component<ControlsProps> = (props) => {
 					onClick={onStep}
 					disabled={props.isRunning || !props.bytecode}
 					aria-label="Step EVM (S)"
-					class="flex items-center gap-2"
+					class="flex w-full items-center gap-2 pointer-coarse:h-10"
 				>
 					<StepForwardIcon class="h-4 w-4" />
 					Step
@@ -96,7 +111,7 @@ const Controls: Component<ControlsProps> = (props) => {
 					onClick={onRunPause}
 					disabled={!props.bytecode}
 					aria-label={props.isRunning ? 'Pause EVM (Space)' : 'Run EVM (Space)'}
-					class="flex items-center gap-2"
+					class="flex w-full items-center gap-2 pointer-coarse:h-10"
 				>
 					<Show when={props.isRunning} fallback={<PlayIcon class="h-4 w-4" />}>
 						<PauseIcon class="h-4 w-4" />
@@ -108,26 +123,29 @@ const Controls: Component<ControlsProps> = (props) => {
 						</Badge>
 					)}
 				</Button>
-				<div class="relative">
+				<div class="relative" ref={speedControl}>
 					<Button
+						ref={speedTrigger}
 						variant="outline"
 						size="sm"
 						disabled={!props.bytecode}
 						onClick={() => setShowSpeedMenu(!showSpeedMenu())}
 						aria-label="Speed Control"
-						class="flex items-center gap-2"
+						aria-expanded={showSpeedMenu()}
+						class="flex w-full items-center gap-2 pointer-coarse:h-10"
 					>
 						<GaugeIcon class="h-4 w-4" />
 						<span class="hidden sm:inline">{currentSpeedLabel()}</span>
 						<span class="sm:hidden">Speed</span>
 					</Button>
 					<Show when={showSpeedMenu()}>
-						<div class="absolute right-0 top-full z-50 mt-2 w-40 rounded-md border border-border bg-background shadow-lg">
+						<div class="absolute right-0 top-full z-50 mt-2 w-40 overflow-hidden rounded-md border border-border bg-background shadow-lg">
 							{speedOptions.map((option) => (
 								<button
 									type="button"
-									class="w-full px-4 py-2 text-left text-sm hover:bg-accent"
+									class="w-full px-4 py-2 text-left text-sm transition-colors hover:bg-accent focus-visible:-outline-offset-2"
 									classList={{ 'bg-accent': props.executionSpeed === option.value }}
+									aria-pressed={props.executionSpeed === option.value}
 									onClick={() => handleSpeedChange(option.value)}
 								>
 									{option.label} ({option.value}ms)
