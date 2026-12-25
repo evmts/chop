@@ -254,6 +254,29 @@ describe("devnet tools", () => {
 		expect(text).toContain("1000000000000000000")
 	})
 
+	it("anvil_setStorageAt changes the slot that contract code reads", async () => {
+		const { client } = await setupClient()
+		const address = `0x${"11".repeat(20)}`
+		// SLOAD slot 0, store it in memory, return 32 bytes
+		await callTool(client, "anvil_setCode", { address, code: "0x60005460005260206000f3" })
+
+		// "0x0" is the tool's own example and "0" is the inspect-storage prompt's
+		for (const [slot, value] of [
+			["0x0", "0x2a"],
+			["0x00", "0x2b"],
+			["0", "0x2c"],
+		] as const) {
+			const set = await callTool(client, "anvil_setStorageAt", { address, slot, value })
+			expect(set.isError ?? false, getText(set)).toBe(false)
+
+			const read = JSON.parse(getText(await callTool(client, "eth_call", { to: address })))
+			expect(read.output, slot).toBe(`0x${value.slice(2).padStart(64, "0")}`)
+
+			const stored = await callTool(client, "eth_getStorageAt", { address, slot })
+			expect(getText(stored), slot).toBe(value)
+		}
+	})
+
 	it("evm_snapshot and evm_revert round-trips", async () => {
 		const { client } = await setupClient()
 		const snapResult = await callTool(client, "evm_snapshot")

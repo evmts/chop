@@ -182,7 +182,9 @@ export const registerDevnetTools = (server: McpServer, runtime: McpRuntime): voi
 				"Example: anvil_setStorageAt({ address: '0x...', slot: '0x0', value: '0x01' }).",
 			inputSchema: {
 				address: z.string().describe("The contract address (0x-prefixed, 20 bytes)."),
-				slot: z.string().describe("The storage slot to write (0x-prefixed hex, 32 bytes)."),
+				slot: z
+					.string()
+					.describe("The storage slot to write (0x-prefixed hex of up to 32 bytes, or a decimal number)."),
 				value: z.string().describe("The value to store (0x-prefixed hex, 32 bytes)."),
 			},
 		},

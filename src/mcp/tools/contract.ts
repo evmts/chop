@@ -125,7 +125,7 @@ export const registerContractTools = (server: McpServer, runtime: McpRuntime): v
 				"Example: eth_getStorageAt({ address: '0xContract', slot: '0x0' }) to read slot 0.",
 			inputSchema: {
 				address: z.string().describe("The contract address to query (0x-prefixed, 20 bytes)."),
-				slot: z.string().describe("The storage slot to read (0x-prefixed hex, 32 bytes)."),
+				slot: z.string().describe("The storage slot to read (0x-prefixed hex of up to 32 bytes, or a decimal number)."),
 			},
 		},
 		async ({ address, slot }) => {

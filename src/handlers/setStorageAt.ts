@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { hexToBytes } from "../evm/conversions.js"
+import { hexToBytes, slotToBytes32 } from "../evm/conversions.js"
 import type { TevmNodeShape } from "../node/index.js"
 import type { MissingAccountError } from "../state/errors.js"
 
@@ -11,7 +11,7 @@ import type { MissingAccountError } from "../state/errors.js"
 export interface SetStorageAtParams {
 	/** 0x-prefixed hex address. */
 	readonly address: string
-	/** 0x-prefixed hex storage slot (32 bytes). */
+	/** Storage slot: 0x-prefixed hex of up to 32 bytes, or a decimal number. */
 	readonly slot: string
 	/** 0x-prefixed hex value (32 bytes). */
 	readonly value: string
@@ -35,7 +35,7 @@ export const setStorageAtHandler =
 	(params: SetStorageAtParams): Effect.Effect<true, MissingAccountError> =>
 		Effect.gen(function* () {
 			const addrBytes = hexToBytes(params.address)
-			const slotBytes = hexToBytes(params.slot)
+			const slotBytes = slotToBytes32(params.slot)
 
 			// Ensure account exists — setStorage requires the account to exist
 			const account = yield* node.hostAdapter.getAccount(addrBytes)

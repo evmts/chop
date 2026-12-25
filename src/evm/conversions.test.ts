@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { bigintToBytes32, bytesToBigint, bytesToHex, hexToBytes } from "./conversions.js"
+import { bigintToBytes32, bytesToBigint, bytesToHex, hexToBytes, slotToBytes32 } from "./conversions.js"
+import { ConversionError } from "./errors.js"
 
 // ---------------------------------------------------------------------------
 // bytesToHex
@@ -169,5 +170,32 @@ describe("bytesToBigint", () => {
 	it("roundtrips with bigintToBytes32 for large value", () => {
 		const val = 2n ** 128n + 42n
 		expect(bytesToBigint(bigintToBytes32(val))).toBe(val)
+	})
+})
+
+// ---------------------------------------------------------------------------
+// slotToBytes32
+// ---------------------------------------------------------------------------
+
+describe("slotToBytes32", () => {
+	it("gives every spelling of a slot the same 32-byte key", () => {
+		const slotTen = bigintToBytes32(10n)
+		for (const slot of ["0xa", "0x0a", "0x0A", "10", `0x${"00".repeat(31)}0a`, `${"00".repeat(31)}0a`]) {
+			expect(slotToBytes32(slot), slot).toEqual(slotTen)
+		}
+	})
+
+	it("accepts the smallest and largest slots", () => {
+		const max = 2n ** 256n - 1n
+		expect(slotToBytes32("0x0")).toEqual(new Uint8Array(32))
+		expect(slotToBytes32("0")).toEqual(new Uint8Array(32))
+		expect(slotToBytes32(`0x${max.toString(16)}`)).toEqual(bigintToBytes32(max))
+		expect(slotToBytes32(max.toString())).toEqual(bigintToBytes32(max))
+	})
+
+	it("rejects input that does not name a 32-byte slot", () => {
+		for (const slot of ["", "0x", "-1", " 1", "0a", "0xzz", `0x${"00".repeat(33)}`, (2n ** 256n).toString()]) {
+			expect(() => slotToBytes32(slot), slot).toThrow(ConversionError)
+		}
 	})
 })
