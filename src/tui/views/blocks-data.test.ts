@@ -3,6 +3,7 @@ import { Effect } from "effect"
 import { expect } from "vitest"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { getBlocksData, mineBlock } from "./blocks-data.js"
+import { setBlockGasLimit } from "./settings-data.js"
 
 describe("blocks-data", () => {
 	describe("getBlocksData", () => {
@@ -102,6 +103,16 @@ describe("blocks-data", () => {
 				yield* mineBlock(node)
 				const data = yield* getBlocksData(node)
 				expect(data.blocks[0]?.number).toBe(1n)
+			}).pipe(Effect.provide(TevmNode.LocalTest())),
+		)
+
+		it.effect("uses the gas limit set in Settings", () =>
+			Effect.gen(function* () {
+				const node = yield* TevmNodeService
+				yield* setBlockGasLimit(node, 12_000_000n)
+				yield* mineBlock(node)
+				const data = yield* getBlocksData(node)
+				expect(data.blocks[0]?.gasLimit).toBe(12_000_000n)
 			}).pipe(Effect.provide(TevmNode.LocalTest())),
 		)
 	})

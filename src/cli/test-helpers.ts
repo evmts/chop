@@ -13,16 +13,21 @@ import { type ChildProcess, exec, spawn } from "node:child_process"
  * Run the chop CLI with the given arguments and capture output.
  *
  * @param args - CLI arguments string (e.g. "keccak 'hello'")
+ * @param options.preload - Module that Bun loads before the CLI (e.g. to stub fetch)
  * @returns Object with stdout, stderr, and exitCode
  */
-export function runCli(args: string): Promise<{
+export function runCli(
+	args: string,
+	options: { readonly preload?: string } = {},
+): Promise<{
 	stdout: string
 	stderr: string
 	exitCode: number
 }> {
+	const preload = options.preload === undefined ? "" : `--preload ${options.preload} `
 	return new Promise((resolve, reject) => {
 		exec(
-			`bun run bin/chop.ts ${args}`,
+			`bun run ${preload}bin/chop.ts ${args}`,
 			{ encoding: "utf-8", timeout: 20_000, env: { ...process.env, NO_COLOR: "1" } },
 			(error, stdout, stderr) => {
 				const exitCode = error ? error.code : 0
