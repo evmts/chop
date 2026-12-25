@@ -108,8 +108,8 @@ const buildBlock = (
 	// 4. Compute timestamp
 	const blockTimestamp = computeTimestamp(parent, options, isFirstBlock)
 
-	// 5. Create block
-	const blockHash = `0x${blockNumber.toString(16).padStart(64, "0")}`
+	// 5. Create block. Genesis (block 0) has hash 1, so block n takes n + 1 to keep every hash distinct.
+	const blockHash = `0x${(blockNumber + 1n).toString(16).padStart(64, "0")}`
 	const block: Block = {
 		hash: blockHash,
 		parentHash: parent.hash,
