@@ -8,7 +8,7 @@
  */
 
 import { Command, Options } from "@effect/cli"
-import { Console, Effect } from "effect"
+import { Console, Context, Effect, Exit, Layer, Scope } from "effect"
 import { DEFAULT_BALANCE, type TestAccount } from "../../node/accounts.js"
 import type { ForkDataError } from "../../node/fork/errors.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
@@ -141,41 +141,35 @@ export const startNodeServer = (
 	ForkDataError
 > =>
 	Effect.gen(function* () {
-		if (options.forkUrl !== undefined) {
-			// Fork mode
-			const forkNodeLayer = yield* TevmNode.ForkTest({
-				forkUrl: options.forkUrl,
-				...(options.forkBlockNumber !== undefined ? { forkBlockNumber: options.forkBlockNumber } : {}),
-				...(options.chainId !== undefined ? { chainId: options.chainId } : {}),
-				...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
-			})
-
-			const node = yield* Effect.provide(TevmNodeService, forkNodeLayer)
-			const server = yield* startRpcServer({ port: options.port }, node)
-
-			return {
-				server,
-				accounts: node.accounts,
-				close: server.close,
-				...(options.forkBlockNumber !== undefined ? { forkBlockNumber: options.forkBlockNumber } : {}),
-			}
-		}
-
-		// Local mode
 		const nodeOpts = {
 			...(options.chainId !== undefined ? { chainId: options.chainId } : {}),
 			...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
 		}
-		const nodeLayer = TevmNode.LocalTest(nodeOpts)
+		const layer =
+			options.forkUrl === undefined
+				? TevmNode.LocalTest(nodeOpts)
+				: yield* TevmNode.ForkTest({
+						...nodeOpts,
+						forkUrl: options.forkUrl,
+						...(options.forkBlockNumber !== undefined ? { forkBlockNumber: options.forkBlockNumber } : {}),
+					})
 
-		const node = yield* Effect.provide(TevmNodeService, nodeLayer)
-		const server = yield* startRpcServer({ port: options.port }, node)
-
-		return {
-			server,
-			accounts: node.accounts,
-			close: server.close,
-		}
+		// Keep node resources alive across requests, until either public close method is called.
+		const scope = yield* Scope.make()
+		const dispose = Scope.close(scope, Exit.void)
+		return yield* Effect.gen(function* () {
+			const node = Context.get(yield* Layer.buildWithScope(layer, scope), TevmNodeService)
+			const server = yield* startRpcServer({ port: options.port }, node)
+			const close = () => server.close().pipe(Effect.ensuring(dispose))
+			return {
+				server: { ...server, close },
+				accounts: node.accounts,
+				close,
+				...(options.forkUrl !== undefined && options.forkBlockNumber !== undefined
+					? { forkBlockNumber: options.forkBlockNumber }
+					: {}),
+			}
+		}).pipe(Effect.onError(() => dispose))
 	})
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 import { describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Context, Effect, Layer, Ref, TestClock } from "effect"
 import { expect } from "vitest"
 import { bigintToBytes32, bytesToBigint, hexToBytes } from "../evm/conversions.js"
 import { DEFAULT_BALANCE } from "./accounts.js"
@@ -307,5 +307,103 @@ describe("TevmNodeService: canonical genesis after mining", () => {
 
 			expect(yield* node.blockchain.getHead()).toEqual(parent)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+})
+
+describe("TevmNodeService — interval mining", () => {
+	it.effect("mines successive empty blocks, one per interval", () =>
+		Effect.gen(function* () {
+			const { mining, blockchain } = yield* TevmNodeService
+			yield* mining.setIntervalMining(1_000)
+			expect(yield* mining.getMode()).toBe("interval")
+			expect(yield* mining.getInterval()).toBe(1_000)
+
+			yield* TestClock.adjust("999 millis")
+			expect(yield* blockchain.getHeadBlockNumber()).toBe(0n)
+
+			yield* TestClock.adjust("1 millis")
+			expect(yield* blockchain.getHeadBlockNumber()).toBe(1n)
+
+			yield* TestClock.adjust("3 seconds")
+			expect(yield* blockchain.getHeadBlockNumber()).toBe(4n)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("replacing the interval cancels the previous timer", () =>
+		Effect.gen(function* () {
+			const { mining, blockchain } = yield* TevmNodeService
+			yield* mining.setIntervalMining(1_000)
+			yield* TestClock.adjust("600 millis")
+			yield* mining.setIntervalMining(2_000)
+			expect(yield* mining.getInterval()).toBe(2_000)
+
+			// The old timer would have fired twice by now.
+			yield* TestClock.adjust("1999 millis")
+			expect(yield* blockchain.getHeadBlockNumber()).toBe(0n)
+
+			yield* TestClock.adjust("1 millis")
+			expect(yield* blockchain.getHeadBlockNumber()).toBe(1n)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("setting the interval to 0 stops mining", () =>
+		Effect.gen(function* () {
+			const { mining, blockchain } = yield* TevmNodeService
+			yield* mining.setIntervalMining(1_000)
+			yield* TestClock.adjust("1 second")
+
+			yield* mining.setIntervalMining(0)
+			expect(yield* mining.getMode()).toBe("manual")
+			expect(yield* mining.getInterval()).toBe(0)
+
+			yield* TestClock.adjust("5 seconds")
+			expect(yield* blockchain.getHeadBlockNumber()).toBe(1n)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("enabling automine clears the interval and stops its timer", () =>
+		Effect.gen(function* () {
+			const { mining, blockchain } = yield* TevmNodeService
+			yield* mining.setIntervalMining(1_000)
+			yield* TestClock.adjust("1 second")
+
+			yield* mining.setAutomine(true)
+			expect(yield* mining.getMode()).toBe("auto")
+			expect(yield* mining.getInterval()).toBe(0)
+
+			yield* TestClock.adjust("5 seconds")
+			expect(yield* blockchain.getHeadBlockNumber()).toBe(1n)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("consumes the next timestamp once and honors configured spacing", () =>
+		Effect.gen(function* () {
+			const { mining, nodeConfig, blockchain } = yield* TevmNodeService
+			yield* Ref.set(nodeConfig.nextBlockTimestamp, 4_102_444_800n)
+			yield* Ref.set(nodeConfig.blockTimestampInterval, 12n)
+			yield* mining.setIntervalMining(100)
+			yield* TestClock.adjust(100)
+			expect((yield* blockchain.getHead()).timestamp).toBe(4_102_444_800n)
+			expect(yield* Ref.get(nodeConfig.nextBlockTimestamp)).toBeUndefined()
+			yield* TestClock.adjust(100)
+			expect((yield* blockchain.getHead()).timestamp).toBe(4_102_444_812n)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("closing the node scope stops the interval timer", () =>
+		Effect.gen(function* () {
+			const blockchain = yield* Effect.scoped(
+				Effect.gen(function* () {
+					const context = yield* Layer.build(TevmNode.LocalTest())
+					const node = Context.get(context, TevmNodeService)
+					yield* node.mining.setIntervalMining(1_000)
+					yield* TestClock.adjust("1 second")
+					return node.blockchain
+				}),
+			)
+
+			yield* TestClock.adjust("5 seconds")
+			expect(yield* blockchain.getHeadBlockNumber()).toBe(1n)
+		}),
 	)
 })

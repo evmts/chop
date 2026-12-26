@@ -161,3 +161,15 @@ describe("evmSetNextBlockTimestamp procedure", () => {
 		}).pipe(Effect.provide(T37Layer)),
 	)
 })
+
+it.effect("rejects invalid timer delays without changing the current interval", () =>
+	Effect.gen(function* () {
+		const node = yield* TevmNodeService
+		yield* evmSetIntervalMining(node)(["0x64"])
+		for (const delay of [-1, 0.5, 2_147_483_648, undefined, "oops", null, true]) {
+			const error = yield* Effect.flip(evmSetIntervalMining(node)([delay]))
+			expect(error._tag).toBe("InvalidParamsError")
+			expect(yield* node.mining.getInterval()).toBe(100)
+		}
+	}).pipe(Effect.provide(TevmNode.LocalTest())),
+)

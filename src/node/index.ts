@@ -192,7 +192,7 @@ const TevmNodeLive = (
 				blockchain,
 				releaseSpec,
 				txPool,
-				mining,
+				mining: { ...mining, setIntervalMining: (ms) => mining.setIntervalMining(ms, nodeConfig) },
 				snapshotManager,
 				impersonationManager,
 				filterManager,

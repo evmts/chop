@@ -597,3 +597,43 @@ it("keeps genesis distinct from mined blocks by number and hash", { timeout: 20_
 		await node.stop()
 	}
 })
+
+it("mines transactions and empty blocks on an interval until stopped", { timeout: 20_000 }, async () => {
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+	try {
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		const url = `http://127.0.0.1:${port}`
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+		expect(from).toMatch(/^0x[0-9a-fA-F]{40}$/)
+
+		await rpc(url, "evm_setIntervalMining", [100])
+		const hash = await rpc(url, "eth_sendTransaction", [{ from, to: from, value: "0x1" }])
+
+		// A later empty block proves the timer mines without a transaction to trigger it.
+		await vi.waitFor(
+			async () => {
+				const receipt = (await rpc(url, "eth_getTransactionReceipt", [hash])) as {
+					status: string
+					blockNumber: string
+				} | null
+				if (!receipt) throw new Error(`Transaction ${hash} was not mined`)
+				expect(receipt.status).toBe("0x1")
+				const latest = (await rpc(url, "eth_getBlockByNumber", ["latest", false])) as {
+					number: string
+					transactions: unknown[]
+				}
+				expect(BigInt(latest.number)).toBeGreaterThan(BigInt(receipt.blockNumber))
+				expect(latest.transactions).toHaveLength(0)
+			},
+			{ timeout: 4_000, interval: 50 },
+		)
+
+		await rpc(url, "evm_setIntervalMining", [0])
+		const stoppedAt = await rpc(url, "eth_blockNumber")
+		// Wait several former intervals so a leaked timer would advance the height.
+		await new Promise<void>((done) => setTimeout(done, 500))
+		expect(await rpc(url, "eth_blockNumber")).toBe(stoppedAt)
+	} finally {
+		await node.stop()
+	}
+})
