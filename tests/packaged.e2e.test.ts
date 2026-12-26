@@ -370,3 +370,43 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 		expect(await slot0(sizeReader)).toBe(word(42))
 	})
 })
+
+it("applies next-block timestamp, base fee and gas limit to auto-mined transactions", { timeout: 20_000 }, async () => {
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+	try {
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		const url = `http://127.0.0.1:${port}`
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+		const hex = (n: bigint) => `0x${n.toString(16)}`
+		const blockAt = async (number: string) =>
+			(await rpc(url, "eth_getBlockByNumber", [number, false])) as { hash: string; timestamp: string }
+		const expectAutoMined = async (number: string, fields: Record<string, string>) => {
+			const tx = { from, to: `0x${"23".repeat(20)}`, gas: "0x5208" }
+			const hash = await rpc(url, "eth_sendTransaction", [tx])
+			const block = await blockAt(number)
+			expect(block).toMatchObject({ number, transactions: [hash], gasUsed: "0x5208", ...fields })
+			expect(await rpc(url, "eth_getTransactionReceipt", [hash])).toMatchObject({
+				status: "0x1",
+				transactionHash: hash,
+				blockNumber: number,
+				blockHash: block.hash,
+				effectiveGasPrice: "0x12345",
+				gasUsed: "0x5208",
+			})
+		}
+
+		// Derive every expected time from genesis, so the wall clock never affects an assertion.
+		const target = BigInt((await blockAt("0x0")).timestamp) + 100_000n
+		const gasLimit = "0xa00000"
+		await rpc(url, "evm_setNextBlockTimestamp", [hex(target)])
+		await rpc(url, "anvil_setNextBlockBaseFeePerGas", ["0x12345"])
+		await rpc(url, "anvil_setBlockGasLimit", [gasLimit])
+		await expectAutoMined("0x1", { timestamp: hex(target), baseFeePerGas: "0x12345", gasLimit })
+
+		// The one-shot timestamp is spent, so the interval sets the next time. The gas limit persists.
+		await rpc(url, "anvil_setBlockTimestampInterval", ["0xc"])
+		await expectAutoMined("0x2", { timestamp: hex(target + 12n), gasLimit })
+	} finally {
+		await node.stop()
+	}
+})
