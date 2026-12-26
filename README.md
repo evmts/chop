@@ -267,7 +267,7 @@ bun run build
 
 | Gate | Scope | Reproduce from the repository root |
 |---|---|---|
-| Lean 4.35 | Ten theorems on Prague gas bounds, initcode rounding, PUSH instruction boundaries and sequential log filter ranges | `(cd verify/lean && lake build) && python3 verify/lean/check_axioms.py` |
+| Lean 4.35 | Thirteen theorems on gas bounds, initcode rounding, PUSH boundaries, log filter ranges and balance accounting during a transfer | `(cd verify/lean && lake build) && python3 verify/lean/check_axioms.py` |
 | Z3 | Six models with satisfiable premises and no counterexample, tied to nine production source spans | `python3 verify/smt/run_smt_suite.py && python3 verify/smt/check_mutation.py` |
 | Differential fuzzing | Seed 802841 passed 4,096 Prague gas comparisons with Lean and 4,688 JUMPDEST comparisons with an independent decoder | Build the Lean oracle, then run `bun verify/fuzz/run.mjs` |
 | Safety inventory | 232 reviewed runtime modules, source digests and evidence references in [SAFETY.md](SAFETY.md) | `python3 scripts/check-safety-audit.py` |

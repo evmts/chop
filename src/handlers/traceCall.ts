@@ -1,5 +1,6 @@
 import { Effect } from "effect"
 import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
+import { frameBalances } from "../evm/host-adapter.js"
 import type { TraceResult, TracerConfig } from "../evm/trace-types.js"
 import type { ExecuteParams } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
@@ -57,7 +58,7 @@ const buildExecuteParams = (base: { bytecode: Uint8Array }, extras: TraceCallPar
  * @returns A function that takes trace call params and returns the trace result.
  */
 export const traceCallHandler =
-	(node: TevmNodeShape) =>
+	(node: TevmNodeShape, replay?: { outstandingValue: bigint; refundedGas: bigint }) =>
 	(params: TraceCallParams): Effect.Effect<TraceResult, HandlerError> =>
 		Effect.gen(function* () {
 			// Resolve bytecode: from deployed contract or raw data
@@ -90,8 +91,11 @@ export const traceCallHandler =
 
 			// Execute with tracing
 			const executeParams = buildExecuteParams({ bytecode }, params)
+			// Keep the original CALLVALUE, adjusting only outstanding balance deltas.
+			const frame = replay ? { ...executeParams, value: bigintToBytes32(replay.outstandingValue) } : executeParams
+			const callbacks = frameBalances(node.hostAdapter.hostCallbacks, frame, replay?.refundedGas)
 			const result = yield* node.evm
-				.executeWithTrace(executeParams, node.hostAdapter.hostCallbacks)
+				.executeWithTrace(executeParams, callbacks)
 				.pipe(
 					Effect.catchTag("WasmExecutionError", (e) => Effect.fail(new HandlerError({ message: e.message, cause: e }))),
 				)
