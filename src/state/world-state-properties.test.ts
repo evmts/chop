@@ -155,6 +155,21 @@ describe("WorldState properties", () => {
 					[[account(1n), snapshot, account(2n), account(3n), { kind: "restore", pick: 0 }]],
 					// A slot first written after the snapshot must vanish, not become an explicit zero.
 					[[account(1n), snapshot, store(7n), { kind: "restore", pick: 0 }]],
+					// Reusing the same address twice must restore each snapshot's own slots.
+					[
+						[
+							account(1n),
+							store(1n),
+							snapshot,
+							{ kind: "deleteAccount", address: A },
+							account(2n),
+							store(2n),
+							snapshot,
+							{ kind: "deleteAccount", address: A },
+							account(3n),
+							store(3n),
+						],
+					],
 					// Committing the outer snapshot must leave the inner one restorable.
 					[[account(1n), snapshot, store(1n), snapshot, store(2n), { kind: "commit", pick: 0 }]],
 				],
