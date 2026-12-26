@@ -7,7 +7,7 @@ import subprocess
 
 SUITE = Path(__file__).resolve().parent
 ROOT = SUITE.parents[1]
-PIN_COUNTS = {"abi": 1, "address": 1, "execution": 2, "gas": 2, "jumpdest": 1, "stack": 1, "transaction": 2}
+PIN_COUNTS = {"abi": 1, "address": 1, "context": 2, "execution": 2, "gas": 2, "jumpdest": 1, "stack": 1, "transaction": 2}
 
 
 def check_pins():
