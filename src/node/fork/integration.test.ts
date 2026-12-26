@@ -432,6 +432,19 @@ describe("Fork mode at the pinned block", () => {
 		}).pipe(Effect.provide(ForkTestLayer)),
 	)
 
+	it.effect("keeps installed log filters inside local fork history", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			yield* methodRouter(node)("evm_mine", [])
+			for (const fromBlock of ["0x0", "earliest"]) {
+				const rpc = methodRouter(withLookupBudget(node, MAX_BLOCK_LOOKUPS))
+				const id = yield* rpc("eth_newFilter", [{ fromBlock, toBlock: "0xffffffffffff" }])
+				expect(yield* rpc("eth_getFilterChanges", [id])).toEqual([])
+				expect(yield* rpc("eth_getFilterChanges", [id])).toEqual([])
+			}
+		}).pipe(Effect.provide(ForkTestLayer)),
+	)
+
 	it.effect("bounds feeHistory lookups and starts at the anchor", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService

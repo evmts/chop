@@ -73,6 +73,170 @@ describe("contract events in the in-process devnet", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
+	it.effect("bounds eth_getFilterChanges by inclusive numeric fromBlock/toBlock in a single poll", () =>
+		Effect.gen(function* () {
+			const { rpc, send, receiptOf } = yield* setup
+			const deployed = yield* receiptOf(yield* send({ data: INIT }))
+			const head = BigInt(deployed.blockNumber as string)
+			const at = (offset: bigint) => `0x${(head + offset).toString(16)}`
+
+			const range = yield* rpc("eth_newFilter", [{ address: EMITTER, fromBlock: at(2n), toBlock: at(3n) }])
+			const single = yield* rpc("eth_newFilter", [{ address: EMITTER, fromBlock: at(2n), toBlock: at(2n) }])
+			const fromOnly = yield* rpc("eth_newFilter", [{ address: EMITTER, fromBlock: at(3n) }])
+			const toOnly = yield* rpc("eth_newFilter", [{ address: EMITTER, toBlock: at(2n) }])
+
+			const first = yield* receiptOf(yield* send({ to: EMITTER }))
+			const second = yield* receiptOf(yield* send({ to: EMITTER }))
+			const third = yield* receiptOf(yield* send({ to: EMITTER }))
+			const fourth = yield* receiptOf(yield* send({ to: EMITTER }))
+			const receipts = [first, second, third, fourth]
+			expect(receipts.map((r) => r.blockNumber)).toEqual([at(1n), at(2n), at(3n), at(4n)])
+			expect(receipts.map((r) => r.logs.length)).toEqual([2, 2, 2, 2])
+
+			expect(yield* rpc("eth_getFilterChanges", [range])).toEqual([...second.logs, ...third.logs])
+			expect(yield* rpc("eth_getFilterChanges", [single])).toEqual(second.logs)
+			expect(yield* rpc("eth_getFilterChanges", [fromOnly])).toEqual([...third.logs, ...fourth.logs])
+			expect(yield* rpc("eth_getFilterChanges", [toOnly])).toEqual([...first.logs, ...second.logs])
+
+			for (const id of [range, single, fromOnly, toOnly]) {
+				expect(yield* rpc("eth_getFilterChanges", [id])).toEqual([])
+			}
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("does not replay logs when a bounded filter is polled before, inside and after its range", () =>
+		Effect.gen(function* () {
+			const { rpc, send, receiptOf } = yield* setup
+			const deployed = yield* receiptOf(yield* send({ data: INIT }))
+			const head = BigInt(deployed.blockNumber as string)
+			const at = (offset: bigint) => `0x${(head + offset).toString(16)}`
+			const filterId = yield* rpc("eth_newFilter", [{ address: EMITTER, fromBlock: at(2n), toBlock: at(3n) }])
+			const poll = rpc("eth_getFilterChanges", [filterId])
+			expect(yield* poll).toEqual([])
+
+			for (const offset of [1n, 2n, 3n, 4n, 5n]) {
+				const receipt = yield* receiptOf(yield* send({ to: EMITTER }))
+				expect(receipt.blockNumber).toBe(at(offset))
+				expect(receipt.logs).toHaveLength(2)
+				const inRange = offset >= 2n && offset <= 3n
+				expect(yield* poll).toEqual(inRange ? receipt.logs : [])
+				expect(yield* poll).toEqual([])
+			}
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("keeps latest log filters live as the head advances", () =>
+		Effect.gen(function* () {
+			const { rpc, send, receiptOf } = yield* setup
+			const deployed = yield* receiptOf(yield* send({ data: INIT }))
+			const next = `0x${(BigInt(deployed.blockNumber as string) + 1n).toString(16)}`
+			const filterIds = [
+				yield* rpc("eth_newFilter", [{ address: EMITTER, fromBlock: "latest", toBlock: "latest" }]),
+				yield* rpc("eth_newFilter", [{ address: EMITTER, toBlock: "latest" }]),
+				yield* rpc("eth_newFilter", [{ address: EMITTER, fromBlock: next, toBlock: "latest" }]),
+			]
+
+			// One block between polls, then two, so a "latest" frozen at creation or at the first poll fails.
+			for (const blocks of [1, 2]) {
+				const expected: Json[] = []
+				for (let i = 0; i < blocks; i++) {
+					const receipt = yield* receiptOf(yield* send({ to: EMITTER }))
+					expect(receipt.logs).toHaveLength(2)
+					expected.push(...receipt.logs)
+				}
+				for (const id of filterIds) {
+					expect(yield* rpc("eth_getFilterChanges", [id])).toEqual(expected)
+					expect(yield* rpc("eth_getFilterChanges", [id])).toEqual([])
+				}
+			}
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("reads explicit historical ranges once while a default filter starts after installation", () =>
+		Effect.gen(function* () {
+			const { rpc, send, receiptOf } = yield* setup
+			yield* send({ data: INIT })
+			const past = yield* receiptOf(yield* send({ to: EMITTER }))
+			const all = yield* rpc("eth_newFilter", [{ fromBlock: "earliest", topics: [null, word(7)] }])
+			const first = yield* rpc("eth_newFilter", [{ fromBlock: past.blockNumber, toBlock: past.blockNumber }])
+			const live = yield* rpc("eth_newFilter", [{}])
+			const current = yield* rpc("eth_newFilter", [{ fromBlock: "latest", toBlock: "latest" }])
+			const next = yield* receiptOf(yield* send({ to: EMITTER }))
+			expect(yield* rpc("eth_getFilterChanges", [all])).toEqual([past.logs[0], next.logs[0]])
+			expect(yield* rpc("eth_getFilterChanges", [first])).toEqual(past.logs)
+			expect(yield* rpc("eth_getFilterChanges", [live])).toEqual(next.logs)
+			expect(yield* rpc("eth_getFilterChanges", [current])).toEqual([...past.logs, ...next.logs])
+			for (const id of [all, first, live, current]) {
+				expect(yield* rpc("eth_getFilterChanges", [id])).toEqual([])
+			}
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("matches a reference log scan across all small block ranges and poll boundaries", () =>
+		Effect.gen(function* () {
+			const { rpc, send, receiptOf } = yield* setup
+			yield* send({ data: INIT })
+			const emit = () => send({ to: EMITTER }).pipe(Effect.flatMap(receiptOf))
+			const history = [(yield* emit()).logs, (yield* emit()).logs].flat()
+			const filters = []
+			const hex = (n: number) => `0x${n.toString(16)}`
+			// Include inverted intervals, the genesis boundary, and bounds beyond the head.
+			for (let start = 0; start <= 8; start++) {
+				for (let end = 0; end <= 8; end++) {
+					const id = yield* rpc("eth_newFilter", [{ fromBlock: hex(start), toBlock: hex(end) }])
+					filters.push({ id, start, end })
+				}
+			}
+			for (const count of [0, 1, 0, 3]) {
+				for (let i = 0; i < count; i++) history.push(...(yield* emit()).logs)
+				for (const { id, start, end } of filters) {
+					const expected = history.filter((log) => {
+						const block = Number(log.blockNumber)
+						return start <= block && block <= end
+					})
+					expect(yield* rpc("eth_getFilterChanges", [id])).toEqual(expected)
+				}
+				history.length = 0
+			}
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("uses the local head for safe and finalized in direct and installed log filters", () =>
+		Effect.gen(function* () {
+			const { rpc, send, receiptOf, getLogs } = yield* setup
+			yield* send({ data: INIT })
+			const first = yield* receiptOf(yield* send({ to: EMITTER }))
+			const bounds = { fromBlock: "safe", toBlock: "finalized" }
+			expect(yield* getLogs(bounds)).toEqual(first.logs)
+			const id = yield* rpc("eth_newFilter", [bounds])
+			const second = yield* receiptOf(yield* send({ to: EMITTER }))
+			expect(yield* rpc("eth_getFilterChanges", [id])).toEqual([...first.logs, ...second.logs])
+			expect(yield* getLogs(bounds)).toEqual(second.logs)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("does not silently turn an empty block tag into genesis", () =>
+		Effect.gen(function* () {
+			const { rpc } = yield* setup
+			for (const method of ["eth_getLogs", "eth_newFilter"]) {
+				for (const criteria of [{ fromBlock: "" }, { toBlock: " " }]) {
+					const error = yield* rpc(method, [criteria]).pipe(Effect.flip)
+					expect(String(error)).toContain("Empty filter block")
+				}
+			}
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("rejects negative block bounds before installing a filter", () =>
+		Effect.gen(function* () {
+			const { rpc } = yield* setup
+			for (const criteria of [{ fromBlock: "-1" }, { toBlock: "-2" }]) {
+				const error = yield* rpc("eth_newFilter", [criteria]).pipe(Effect.flip)
+				expect(String(error)).toContain("Negative filter block number")
+			}
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
 	it.effect("records constructor events at the created address", () =>
 		Effect.gen(function* () {
 			const { send, receiptOf } = yield* setup

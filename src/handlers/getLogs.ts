@@ -24,6 +24,18 @@ export interface GetLogsParams {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
+/** Local blocks are immediately safe and final, as in getBlockByNumber.
+ * Pass an undefined head for an installed upper bound that moves with the chain. */
+export const logFilterBound = (tag: unknown, latest: bigint | undefined, earliest: bigint) => {
+	if (tag === undefined || tag === null) return undefined
+	if (tag === "latest" || tag === "pending" || tag === "safe" || tag === "finalized") return latest
+	if (tag === "earliest") return earliest
+	if (typeof tag === "string" && tag.trim() === "") throw new RangeError("Empty filter block tag")
+	const number = BigInt(tag as string)
+	if (number < 0n) throw new RangeError("Negative filter block number")
+	return number
+}
+
 /** Check if a log matches the address filter. */
 const matchesAddress = (log: ReceiptLog, address?: string | readonly string[]): boolean => {
 	if (!address) return true
@@ -94,12 +106,8 @@ export const getLogsHandler =
 				toBlockNum = block.number
 			} else {
 				const first = node.forkBlockNumber ?? 0n
-				const resolve = (tag?: string) => {
-					if (!tag || tag === "latest" || tag === "pending") return head.number
-					return tag === "earliest" ? first : BigInt(tag)
-				}
-				const from = resolve(params.fromBlock)
-				const to = resolve(params.toBlock)
+				const from = logFilterBound(params.fromBlock, head.number, first) ?? head.number
+				const to = logFilterBound(params.toBlock, head.number, first) ?? head.number
 				// Scan only the intersection with local history, even for explicit numeric ranges.
 				fromBlockNum = from < first ? first : from
 				toBlockNum = to > head.number ? head.number : to
