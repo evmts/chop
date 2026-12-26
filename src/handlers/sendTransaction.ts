@@ -2,6 +2,7 @@ import { Effect } from "effect"
 import { Address } from "voltaire-effect"
 import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { ConversionError } from "../evm/errors.js"
+import { frameBalances } from "../evm/host-adapter.js"
 import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
 import type { ExecutionLog, StorageWrite } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
@@ -135,6 +136,7 @@ const executeTransaction = (
 		readonly nonce: bigint
 		readonly data: Uint8Array
 		readonly value: bigint
+		readonly prepaidGas: bigint
 		readonly gas: bigint
 	},
 ): Effect.Effect<ExecutionOutcome | undefined, ConversionError> =>
@@ -161,18 +163,16 @@ const executeTransaction = (
 			logs: [],
 		}
 
+		const frame = {
+			bytecode,
+			caller: yield* safeHexToBytes(tx.from),
+			address: target,
+			value: bigintToBytes32(tx.value),
+			gas: tx.gas,
+			...(isCreate ? {} : { calldata: tx.data }),
+		}
 		const result = yield* node.evm
-			.executeAsync(
-				{
-					bytecode,
-					caller: yield* safeHexToBytes(tx.from),
-					address: target,
-					value: bigintToBytes32(tx.value),
-					gas: tx.gas,
-					...(isCreate ? {} : { calldata: tx.data }),
-				},
-				node.hostAdapter.hostCallbacks,
-			)
+			.executeAsync(frame, frameBalances(node.hostAdapter.hostCallbacks, frame, tx.prepaidGas))
 			.pipe(Effect.option)
 
 		if (result._tag === "None") return halted
@@ -327,6 +327,7 @@ export const sendTransactionHandler =
 				data: calldataBytes,
 				value,
 				gas: gasLimit - standard,
+				prepaidGas: gasLimit * effectiveGasPrice,
 			})
 			const standardGasUsed = standard + (execution?.gasUsed ?? 0n)
 			const gasUsed = standardGasUsed < minimum ? minimum : standardGasUsed
