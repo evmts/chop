@@ -106,7 +106,7 @@ export const createApp = (renderer: CliRenderer, node?: TevmNodeShape, compilerR
 	const switchToView = (tab: number): void => {
 		const next = views[tab]?.container
 		if (!next || next === currentView) return
-		contentArea.remove(currentView.id)
+		contentArea.remove(currentView)
 		contentArea.add(next)
 		currentView = next
 		if (tab === 8) compiler.refresh()

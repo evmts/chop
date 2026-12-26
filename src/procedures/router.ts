@@ -26,7 +26,7 @@ import {
 	anvilStopImpersonatingAccount,
 } from "./anvil.js"
 import { debugTraceBlockByHash, debugTraceBlockByNumber, debugTraceCall, debugTraceTransaction } from "./debug.js"
-import { type InternalError, MethodNotFoundError } from "./errors.js"
+import { type CallRevertedError, type InternalError, type InvalidParamsError, MethodNotFoundError } from "./errors.js"
 import {
 	type Procedure,
 	type ProcedureResult,
@@ -185,13 +185,16 @@ const resolveMethodAlias = (method: string): string => {
 
 /**
  * Route a JSON-RPC method name + params to the appropriate procedure.
- * Returns the procedure result (hex string) or fails with MethodNotFoundError.
+ * Unknown methods fail with MethodNotFoundError. Known methods preserve their procedure errors.
  *
  * Supports hardhat_* and ganache_* compatibility aliases for all anvil_* methods.
  */
 export const methodRouter =
 	(node: TevmNodeShape) =>
-	(method: string, params: readonly unknown[]): Effect.Effect<ProcedureResult, MethodNotFoundError | InternalError> => {
+	(
+		method: string,
+		params: readonly unknown[],
+	): Effect.Effect<ProcedureResult, MethodNotFoundError | InternalError | CallRevertedError | InvalidParamsError> => {
 		const resolved = resolveMethodAlias(method)
 		const factory = methods[resolved]
 		if (!factory) {

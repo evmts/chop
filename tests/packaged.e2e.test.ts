@@ -1,10 +1,10 @@
-import { execFileSync, spawn } from "node:child_process"
-import { mkdtemp, rename, rm, writeFile } from "node:fs/promises"
+import { execFileSync, spawn, spawnSync } from "node:child_process"
+import { cp, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
-import { expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
 const cli = resolve("dist/bin/chop.js")
 const preamble = "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.0;\n"
@@ -28,19 +28,17 @@ const start = (command: string, args: readonly string[]) => {
 	return {
 		stdout: () => stdout,
 		stderr: () => stderr,
-		waitFor: async (pattern: RegExp, read = () => stdout) => {
-			await expect
-				.poll(
-					() => {
-						if (launchError) throw launchError
-						if (child.exitCode !== null) throw new Error(`Process exited ${child.exitCode}: ${stderr}`)
-						return read().match(pattern)
-					},
-					{ timeout: 12_000 },
-				)
-				.not.toBeNull()
-			return read().match(pattern)
-		},
+		waitFor: (pattern: RegExp, read = () => stdout) =>
+			vi.waitFor(
+				() => {
+					if (launchError) throw launchError
+					if (child.exitCode !== null) throw new Error(`Process exited ${child.exitCode}: ${stderr}`)
+					const match = read().match(pattern)
+					if (!match) throw new Error(`Timed out waiting for ${pattern}: ${stderr}`)
+					return match
+				},
+				{ timeout: 12_000 },
+			),
 		stop: async () => {
 			child.kill("SIGTERM")
 			await ended
@@ -59,6 +57,31 @@ const rpc = async (url: string, method: string, params: readonly unknown[] = [])
 	expect(body.error).toBeUndefined()
 	return body.result
 }
+
+it("prints --version from dist without loading commands or Effect", async () => {
+	const scratch = await mkdtemp(join(tmpdir(), "chop-version-"))
+	try {
+		// A version query must work even when only the shipped files are present.
+		await cp(resolve("dist"), join(scratch, "dist"), { recursive: true })
+		await cp(resolve("package.json"), join(scratch, "package.json"))
+		const { version } = JSON.parse(await readFile(join(scratch, "package.json"), "utf8")) as { version: string }
+		const run = spawnSync(process.execPath, [join(scratch, "dist/bin/chop.js"), "--version"], {
+			cwd: scratch,
+			encoding: "utf8",
+			timeout: 10_000,
+		})
+		expect(run.stderr).toBe("")
+		expect(run.status).toBe(0)
+		expect(run.stdout).toBe(`${version}\n\n`)
+	} finally {
+		await rm(scratch, { recursive: true, force: true })
+	}
+})
+
+it("keeps help precedence when --version is combined with --help", () => {
+	const help = execFileSync(process.execPath, [cli, "--version", "--help"], { encoding: "utf8" })
+	expect(help).toContain("Ethereum Swiss Army knife")
+})
 
 it("packs the CLI and MCP binaries and serves MCP over stdio", async () => {
 	const result = JSON.parse(
@@ -103,8 +126,9 @@ it("runs the packaged local RPC server on a dynamic port", { timeout: 20_000 }, 
 
 		// Contract deployment, state mutation, eth_call read, and revert over packaged chop node HTTP RPC
 		const [from] = (await rpc(url, "eth_accounts")) as string[]
-		const runtime = "60005460010160005536600e57005b60006000fd"
-		const init = `0x602a6000556014601160003960146000f3${runtime}`
+		// Increment slot 0, emit LOG1 with topic 9, then revert if calldata is non-empty.
+		const runtime = "600054600101600055600960006000a136601557005b60006000fd"
+		const init = `0x602a600055601b6011600039601b6000f3${runtime}`
 		const slot0 = `0x${"00".repeat(32)}`
 
 		const deployHash = await rpc(url, "eth_sendTransaction", [{ from, data: init }])
@@ -121,14 +145,24 @@ it("runs the packaged local RPC server on a dynamic port", { timeout: 20_000 }, 
 
 		// State-mutating call increments slot 0 to 43
 		const incHash = await rpc(url, "eth_sendTransaction", [{ from, to: deployReceipt.contractAddress, data: "0x" }])
-		expect(await rpc(url, "eth_getTransactionReceipt", [incHash])).toMatchObject({ status: "0x1" })
+		const event = {
+			address: deployReceipt.contractAddress,
+			transactionHash: incHash,
+			topics: [`0x${"0".repeat(63)}9`],
+			logIndex: "0x0",
+			data: "0x",
+		}
+		expect(await rpc(url, "eth_getTransactionReceipt", [incHash])).toMatchObject({ status: "0x1", logs: [event] })
 		expect(await rpc(url, "eth_getStorageAt", [deployReceipt.contractAddress, slot0, "latest"])).toBe(
 			`0x${(43).toString(16).padStart(64, "0")}`,
 		)
 
 		// Reverting call (non-empty calldata) fails with status 0x0 and leaves slot 0 at 43
 		const revHash = await rpc(url, "eth_sendTransaction", [{ from, to: deployReceipt.contractAddress, data: "0x01" }])
-		expect(await rpc(url, "eth_getTransactionReceipt", [revHash])).toMatchObject({ status: "0x0" })
+		expect(await rpc(url, "eth_getTransactionReceipt", [revHash])).toMatchObject({ status: "0x0", logs: [] })
+		expect(
+			await rpc(url, "eth_getLogs", [{ fromBlock: "earliest", address: deployReceipt.contractAddress }]),
+		).toMatchObject([event])
 		expect(await rpc(url, "eth_getStorageAt", [deployReceipt.contractAddress, slot0, "latest"])).toBe(
 			`0x${(43).toString(16).padStart(64, "0")}`,
 		)
@@ -186,4 +220,153 @@ it("recompiles imported files and deploys each successful compile to Anvil", { t
 		await anvil.stop()
 		await rm(scratch, { recursive: true, force: true })
 	}
+})
+
+describe("packaged node JSON-RPC calldata and storage", () => {
+	type Receipt = { status: string; contractAddress: string; gasUsed: string; logs: unknown[] }
+
+	const word = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
+	const calldata = "0x010203"
+	const both = { data: calldata, input: calldata }
+
+	// MSTORE(0, CALLDATASIZE) RETURN(0, 32)
+	const sizeRuntime = "3660005260206000f3"
+	// SSTORE(0, CALLDATASIZE) LOG1(0, 0, topic = CALLDATASIZE) STOP
+	const recorderRuntime = "366000553660006000a100"
+	// SSTORE(0, CALLDATASIZE), then REVERT(0, 0) if calldata is non-empty, otherwise STOP
+	const guardRuntime = "3660005536600957005b60006000fd"
+
+	// SSTORE(0, 42) CODECOPY(0, 0x11, size) RETURN(0, size)
+	const initcode = (runtime: string) => {
+		const size = (runtime.length / 2).toString(16).padStart(2, "0")
+		return `0x602a60005560${size}601160003960${size}6000f3${runtime}`
+	}
+
+	let node: ReturnType<typeof start>
+	let url: string
+	let from: string | undefined
+	let sizeReader: string
+
+	const transact = async (tx: Record<string, unknown>) => {
+		const hash = await rpc(url, "eth_sendTransaction", [{ from, ...tx }])
+		return (await rpc(url, "eth_getTransactionReceipt", [hash])) as Receipt
+	}
+	// Fixtures deploy through legacy data, so an input regression fails only the tests that cover it.
+	const deploy = async (runtime: string) => {
+		const receipt = await transact({ data: initcode(runtime) })
+		expect(receipt.status).toBe("0x1")
+		return receipt.contractAddress
+	}
+	const slot0 = (address: string) => rpc(url, "eth_getStorageAt", [address, word(0), "latest"])
+	const estimate = async (tx: Record<string, unknown>) =>
+		BigInt((await rpc(url, "eth_estimateGas", [{ from, ...tx }])) as string)
+
+	beforeAll(async () => {
+		node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		url = `http://127.0.0.1:${port}`
+		from = ((await rpc(url, "eth_accounts")) as string[])[0]
+		sizeReader = await deploy(sizeRuntime)
+	}, 20_000)
+
+	afterAll(async () => {
+		await node?.stop()
+	})
+
+	it("eth_sendTransaction deploys code and constructor storage from input only", async () => {
+		const { status, contractAddress } = await transact({ input: initcode(sizeRuntime) })
+		expect(status).toBe("0x1")
+		expect(contractAddress).toMatch(/^0x[0-9a-f]{40}$/)
+		expect(await rpc(url, "eth_getCode", [contractAddress, "latest"])).toBe(`0x${sizeRuntime}`)
+		expect(await slot0(contractAddress)).toBe(word(42))
+	})
+
+	it.each([
+		["input only", { input: calldata }],
+		["legacy data only", { data: calldata }],
+		["matching data and input", both],
+	])("eth_call forwards %s", async (_name, fields) => {
+		expect(await rpc(url, "eth_call", [{ to: sizeReader, ...fields }, "latest"])).toBe(word(3))
+	})
+
+	it("eth_estimateGas prices contract calls the same for input, data and both", async () => {
+		const legacy = await estimate({ to: sizeReader, data: calldata })
+		expect(legacy).toBeGreaterThan(await estimate({ to: sizeReader }))
+		expect(await estimate({ to: sizeReader, input: calldata })).toBe(legacy)
+		expect(await estimate({ to: sizeReader, ...both })).toBe(legacy)
+	})
+
+	it("eth_estimateGas prices input-only deployment as contract creation", async () => {
+		// CODECOPY(0, 0x0c, 9) RETURN(0, 9)
+		const init = `0x6009600c60003960096000f3${sizeRuntime}`
+		const gas = await estimate({ input: init })
+		expect(gas).toBe(await estimate({ data: init }))
+		// 21,000 base + 32,000 creation, before calldata, execution and code deposit
+		expect(gas).toBeGreaterThan(53_000n)
+	})
+
+	it.each([
+		["input only", { input: calldata }],
+		["matching data and input", both],
+	])("eth_sendTransaction writes storage and emits one event from %s", async (_name, fields) => {
+		const recorder = await deploy(recorderRuntime)
+		expect(await transact({ to: recorder, ...fields })).toMatchObject({
+			status: "0x1",
+			logs: [{ address: recorder, topics: [word(3)], data: "0x" }],
+		})
+		expect(await slot0(recorder)).toBe(word(3))
+	})
+
+	it("eth_sendTransaction takes the revert branch on input and rolls back storage", async () => {
+		const guard = await deploy(guardRuntime)
+		expect(await transact({ to: guard, input: calldata })).toMatchObject({ status: "0x0", logs: [] })
+		expect(await slot0(guard)).toBe(word(42))
+	})
+
+	it("eth_sendTransaction charges the same receipt gas for input and data", async () => {
+		const empty = await transact({ to: sizeReader })
+		const legacy = await transact({ to: sizeReader, data: calldata })
+		const alias = await transact({ to: sizeReader, input: calldata })
+		expect(BigInt(legacy.gasUsed)).toBeGreaterThan(BigInt(empty.gasUsed))
+		expect(alias.gasUsed).toBe(legacy.gasUsed)
+	})
+
+	it("treats every spelling of a storage slot quantity as the same slot", async () => {
+		const contract = await deploy(sizeRuntime)
+		const maxSlot = `0x${"f".repeat(64)}`
+		// Write through one spelling, then read through every equivalent spelling.
+		const slots = [
+			{ write: word(0), reads: ["0x0", "0x00", word(0)], value: word(0xa0) },
+			{ write: "0x1", reads: [word(1), "0x01", "0x1"], value: word(0xa1) },
+			{ write: "0x000123", reads: ["0x123", "0x0123", word(0x123)], value: word(0xa2) },
+			{ write: maxSlot, reads: [maxSlot], value: word(0xa3) },
+		]
+		// Finish all writes before reading, so distinct slots that collapse into one also fail.
+		for (const { write, value } of slots) {
+			expect(await rpc(url, "anvil_setStorageAt", [contract, write, value]), `write ${write}`).toBe(true)
+		}
+		for (const { reads, value } of slots) {
+			for (const slot of reads) {
+				expect(await rpc(url, "eth_getStorageAt", [contract, slot, "latest"]), `read ${slot}`).toBe(value)
+			}
+		}
+	})
+
+	it("rejects malformed slots as invalid parameters over HTTP", async () => {
+		const response = await fetch(url, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify([
+				{ jsonrpc: "2.0", id: 1, method: "eth_getStorageAt", params: [sizeReader, "0x0g", "latest"] },
+				{ jsonrpc: "2.0", id: 2, method: "anvil_setStorageAt", params: [sizeReader, `0x1${"0".repeat(64)}`, word(3)] },
+			]),
+		})
+		expect(response.ok).toBe(true)
+		expect(await response.json()).toEqual(
+			expect.arrayContaining(
+				[1, 2].map((id) => expect.objectContaining({ id, error: expect.objectContaining({ code: -32602 }) })),
+			),
+		)
+		expect(await slot0(sizeReader)).toBe(word(42))
+	})
 })

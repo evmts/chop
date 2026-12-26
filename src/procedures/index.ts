@@ -2,6 +2,7 @@
 // Each procedure maps JSON-RPC params to domain handlers and serializes results.
 
 export {
+	CallRevertedError,
 	InternalError,
 	InvalidParamsError,
 	InvalidRequestError,

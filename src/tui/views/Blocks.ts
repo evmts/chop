@@ -349,10 +349,10 @@ export const createBlocks = (renderer: CliRenderer): BlocksHandle => {
 		// Switch containers if mode changed
 		if (viewState.viewMode !== currentMode) {
 			if (viewState.viewMode === "detail") {
-				container.remove(listBox.id)
+				container.remove(listBox)
 				container.add(detailBox)
 			} else {
-				container.remove(detailBox.id)
+				container.remove(detailBox)
 				container.add(listBox)
 			}
 			currentMode = viewState.viewMode

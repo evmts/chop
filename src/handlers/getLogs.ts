@@ -34,9 +34,11 @@ const matchesAddress = (log: ReceiptLog, address?: string | readonly string[]): 
 /** Check if a log matches the topics filter. */
 const matchesTopics = (log: ReceiptLog, topics?: readonly (string | readonly string[] | null)[]): boolean => {
 	if (!topics) return true
+	// Even a wildcard requires a topic at this position.
+	if (topics.length > log.topics.length) return false
 	for (let i = 0; i < topics.length; i++) {
 		const filter = topics[i]
-		if (filter === null || filter === undefined) continue
+		if (filter == null || (Array.isArray(filter) && filter.length === 0)) continue
 		const logTopic = log.topics[i]
 		if (!logTopic) return false
 		if (typeof filter === "string") {
@@ -56,8 +58,6 @@ const matchesTopics = (log: ReceiptLog, topics?: readonly (string | readonly str
  * Handler for eth_getLogs.
  *
  * Iterates blocks in range and collects matching logs from receipts.
- * Currently returns empty array since we don't index logs by block yet.
- * Full implementation requires iterating block transactions and their receipts.
  *
  * @param node - The TevmNode facade.
  * @returns A function that takes params and returns matching logs.
@@ -123,7 +123,9 @@ export const getLogsHandler =
 					const receipt = yield* node.txPool
 						.getReceipt(txHash)
 						.pipe(Effect.catchTag("TransactionNotFoundError", () => Effect.succeed(null)))
-					if (!receipt) continue
+					// Tx hashes derive from sender + nonce, so a nonce reused after evm_revert replaces the
+					// receipt of an earlier block. Only report a receipt for the block that owns it.
+					if (!receipt || receipt.blockHash !== block.hash) continue
 
 					// Filter logs
 					for (const log of receipt.logs) {

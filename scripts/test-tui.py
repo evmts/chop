@@ -60,6 +60,19 @@ def check_tui(directory):
     try:
         expect(master, b"Chain ID", child)
         for key, text in [
+            # Switch between reused views. Opening and leaving details also
+            # removes and reattaches children within the active view.
+            (b"2", b"Call History ("),
+            (b"3", b"Contracts ("),
+            (b"4", b"Accounts ("),
+            (b"\r", b"Account Detail"),
+            (b"\x1b", b"Accounts ("),
+            (b"5", b"Blocks ("),
+            (b"\r", b"Block Detail"),
+            (b"\x1b", b"Blocks ("),
+            (b"6", b"Transactions ("),
+            (b"8", b"State Inspector ("),
+            (b"1", b"Chain ID"),
             (b"7", b"Regenerate accounts"),
             (b"g", b"invalidate snapshots"),
             (b"y", b"10 funded"),

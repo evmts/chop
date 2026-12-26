@@ -11,6 +11,7 @@ export const RpcErrorCode = {
 	METHOD_NOT_FOUND: -32601,
 	INVALID_PARAMS: -32602,
 	INTERNAL_ERROR: -32603,
+	EXECUTION_REVERTED: 3,
 } as const
 
 // ---------------------------------------------------------------------------
@@ -43,8 +44,18 @@ export class InternalError extends Data.TaggedError("InternalError")<{
 	readonly cause?: unknown
 }> {}
 
+export class CallRevertedError extends Data.TaggedError("CallRevertedError")<{
+	readonly data: string
+}> {}
+
 /** Union of all JSON-RPC error types. */
-export type RpcError = ParseError | InvalidRequestError | MethodNotFoundError | InvalidParamsError | InternalError
+export type RpcError =
+	| ParseError
+	| InvalidRequestError
+	| MethodNotFoundError
+	| InvalidParamsError
+	| InternalError
+	| CallRevertedError
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -61,6 +72,8 @@ export const rpcErrorCode = (error: RpcError): number => {
 			return RpcErrorCode.METHOD_NOT_FOUND
 		case "InvalidParamsError":
 			return RpcErrorCode.INVALID_PARAMS
+		case "CallRevertedError":
+			return RpcErrorCode.EXECUTION_REVERTED
 		case "InternalError":
 			return RpcErrorCode.INTERNAL_ERROR
 	}
@@ -77,6 +90,8 @@ export const rpcErrorMessage = (error: RpcError): string => {
 			return `Method not found: ${error.method}`
 		case "InvalidParamsError":
 			return error.message
+		case "CallRevertedError":
+			return "execution reverted"
 		case "InternalError":
 			return error.message
 	}
