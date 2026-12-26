@@ -96,7 +96,7 @@ COMMANDS
 
   - receipt (-r, --rpc-url text) [(-j, --json)] <hash>                                                                                                                                        Get a transaction receipt by hash
 
-  - logs [(-a, --address text)] [(-t, --topic text)] [--from-block text] [--to-block text] (-r, --rpc-url text) [(-j, --json)]                                                                Get logs matching a filter
+  - logs [(-a, --address text)] (-t, --topic text)... [--from-block text] [--to-block text] (-r, --rpc-url text) [(-j, --json)]                                                               Get logs matching a filter
 
   - gas-price (-r, --rpc-url text) [(-j, --json)]                                                                                                                                             Get the current gas price (wei)
 
