@@ -2,7 +2,7 @@ import { Effect } from "effect"
 import fc from "fast-check"
 import { expect, it } from "vitest"
 import { Keccak256 } from "voltaire-effect"
-import { abiDecodeHandler, abiEncodeHandler } from "../src/cli/commands/abi.js"
+import { abiDecodeHandler, abiEncodeHandler, coerceArgValue } from "../src/cli/commands/abi.js"
 import { computeAddressHandler, toCheckSumAddressHandler } from "../src/cli/commands/address.js"
 import { bigintToBytes32, bytesToBigint, bytesToHex, hexToBytes } from "../src/evm/conversions.js"
 
@@ -85,5 +85,17 @@ it("CREATE address computation is deterministic and distinct across consecutive 
 			},
 		),
 		{ numRuns: 150 },
+	)
+})
+
+it("preserves signed 256-bit integers in ragged ABI arrays", async () => {
+	const integer = fc.bigInt({ min: -(1n << 255n), max: (1n << 255n) - 1n })
+	await fc.assert(
+		fc.asyncProperty(fc.array(fc.array(integer, { maxLength: 5 }), { maxLength: 5 }), async (rows) => {
+			const raw = `[${rows.map((row) => `[${row.join(",")}]`).join(",")}]`
+			const values = await Effect.runPromise(coerceArgValue("int256[][]", raw))
+			expect(values).toEqual(rows)
+		}),
+		{ numRuns: 250 },
 	)
 })

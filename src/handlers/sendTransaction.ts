@@ -6,12 +6,14 @@ import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
 import type { ExecutionLog, StorageWrite } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import {
+	HandlerError,
 	InsufficientBalanceError,
 	IntrinsicGasTooLowError,
 	MaxFeePerGasTooLowError,
 	NonceTooLowError,
 	NotImpersonatedError,
 } from "./errors.js"
+import { configuredBlockOptions, mineConfiguredBlocks } from "./mine.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -210,6 +212,7 @@ export const sendTransactionHandler =
 		params: SendTransactionParams,
 	): Effect.Effect<
 		SendTransactionResult,
+		| HandlerError
 		| InsufficientBalanceError
 		| NonceTooLowError
 		| IntrinsicGasTooLowError
@@ -248,11 +251,13 @@ export const sendTransactionHandler =
 				)
 			}
 
-			// 3. Get base fee from latest block for EIP-1559
+			// 3. Price an automatic transaction with the same settings as its block.
 			const latestBlock = yield* node.blockchain
 				.getHead()
 				.pipe(Effect.catchTag("GenesisError", () => Effect.die("Chain not initialized")))
-			const baseFee = latestBlock.baseFeePerGas
+			const mode = yield* node.mining.getMode()
+			const options = mode === "auto" ? yield* configuredBlockOptions(node) : undefined
+			const baseFee = options?.baseFeePerGas ?? latestBlock.baseFeePerGas
 
 			// 4. Validate maxFeePerGas >= baseFee (reject underpriced EIP-1559 txs)
 			if (params.maxFeePerGas !== undefined && params.maxFeePerGas < baseFee) {
@@ -327,6 +332,9 @@ export const sendTransactionHandler =
 			const gasUsed = standardGasUsed < minimum ? minimum : standardGasUsed
 			const succeeded = execution === undefined || execution.status === 1
 			const transferred = succeeded ? value : 0n
+			if (options && gasUsed > (options.gasLimit ?? latestBlock.gasLimit)) {
+				return yield* Effect.fail(new HandlerError({ message: "Transaction exceeds the block gas limit" }))
+			}
 
 			// 10. Update sender: nonce = txNonce + 1, balance -= (value + gasUsed * effectiveGasPrice)
 			const actualCost = transferred + gasUsed * effectiveGasPrice
@@ -388,9 +396,8 @@ export const sendTransactionHandler =
 			})
 
 			// 13. Auto-mine if in auto mode — mine(1) creates block, marks tx mined, creates receipt.
-			const mode = yield* node.mining.getMode()
-			if (mode === "auto") {
-				yield* node.mining.mine(1)
+			if (options) {
+				yield* mineConfiguredBlocks(node, 1, options)
 			}
 
 			return { hash: txHash } satisfies SendTransactionResult

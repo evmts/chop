@@ -1,7 +1,7 @@
 // EVM-specific JSON-RPC procedures (evm_* methods).
 
 import { Effect, Ref } from "effect"
-import { mineHandler, setAutomineHandler, setIntervalMiningHandler } from "../handlers/mine.js"
+import { mineConfiguredBlocks, setAutomineHandler, setIntervalMiningHandler } from "../handlers/mine.js"
 import { revertHandler, snapshotHandler } from "../handlers/snapshot.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { wrapErrors } from "./errors.js"
@@ -22,32 +22,7 @@ export const evmMine =
 	(_params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				// Read nodeConfig overrides
-				const baseFeePerGas = yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)
-				const gasLimit = yield* Ref.get(node.nodeConfig.blockGasLimit)
-				const nextBlockTimestamp = yield* Ref.get(node.nodeConfig.nextBlockTimestamp)
-				const timeOffset = yield* Ref.get(node.nodeConfig.timeOffset)
-				const blockTimestampInterval = yield* Ref.get(node.nodeConfig.blockTimestampInterval)
-
-				yield* mineHandler(node)({
-					blockCount: 1,
-					options: {
-						...(baseFeePerGas !== undefined ? { baseFeePerGas } : {}),
-						...(gasLimit !== undefined ? { gasLimit } : {}),
-						...(nextBlockTimestamp !== undefined ? { nextBlockTimestamp } : {}),
-						...(timeOffset !== 0n ? { timeOffset } : {}),
-						...(blockTimestampInterval !== undefined ? { blockTimestampInterval } : {}),
-					},
-				})
-
-				// Consume one-shot overrides
-				if (baseFeePerGas !== undefined) {
-					yield* Ref.set(node.nodeConfig.nextBlockBaseFeePerGas, undefined)
-				}
-				if (nextBlockTimestamp !== undefined) {
-					yield* Ref.set(node.nodeConfig.nextBlockTimestamp, undefined)
-				}
-
+				yield* mineConfiguredBlocks(node)
 				return "0x0"
 			}),
 		)

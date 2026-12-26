@@ -278,3 +278,34 @@ describe("TevmNodeService — single provide", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })
+
+describe("TevmNodeService: canonical genesis after mining", () => {
+	it.effect("preserves genesis and links distinct blocks by hash and number", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const genesis = yield* node.blockchain.getBlockByNumber(0n)
+			expect(genesis.number).toBe(0n)
+
+			const mined = [...(yield* node.mining.mine()), ...(yield* node.mining.mine(3))]
+			expect(mined.map((block) => block.number)).toEqual([1n, 2n, 3n, 4n])
+
+			const chain = [genesis, ...mined]
+			expect(new Set(chain.map((block) => block.hash)).size).toBe(chain.length)
+
+			// Look up every block, genesis included, only after all mining is done.
+			for (const block of chain) {
+				expect(yield* node.blockchain.getBlockByNumber(block.number)).toEqual(block)
+				expect(yield* node.blockchain.getBlock(block.hash)).toEqual(block)
+			}
+
+			let parent = genesis
+			for (const block of mined) {
+				expect(block.parentHash).toBe(parent.hash)
+				expect(yield* node.blockchain.getBlock(block.parentHash)).toEqual(parent)
+				parent = block
+			}
+
+			expect(yield* node.blockchain.getHead()).toEqual(parent)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+})

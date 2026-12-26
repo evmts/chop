@@ -95,6 +95,9 @@ export interface ReceiptLog {
 
 /** Shape of the TxPool service API. */
 export interface TxPoolApi {
+	/** Capture the current indexes and return an effect that restores them. */
+	readonly checkpoint: () => Effect.Effect<Effect.Effect<void>>
+
 	/** Add a pending (unmined) transaction to the pool. */
 	readonly addTransaction: (tx: PoolTransaction) => Effect.Effect<void>
 	/** Get a transaction by hash. Fails with TransactionNotFoundError if missing. */
@@ -135,13 +138,26 @@ export class TxPoolService extends Context.Tag("TxPool")<TxPoolService, TxPoolAp
 export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 	Layer.sync(TxPoolService, () => {
 		/** Transactions stored by hash. */
-		const transactions = new Map<string, PoolTransaction>()
+		let transactions = new Map<string, PoolTransaction>()
 		/** Receipts stored by transaction hash. */
-		const receipts = new Map<string, TransactionReceipt>()
+		let receipts = new Map<string, TransactionReceipt>()
 		/** Set of pending (unmined) transaction hashes. */
-		const pending = new Set<string>()
+		let pending = new Set<string>()
 
 		return {
+			checkpoint: () =>
+				Effect.sync(() => {
+					// Entries are immutable. Mining replaces transactions rather than mutating them.
+					const savedTransactions = new Map(transactions)
+					const savedReceipts = new Map(receipts)
+					const savedPending = new Set(pending)
+					return Effect.sync(() => {
+						transactions = new Map(savedTransactions)
+						receipts = new Map(savedReceipts)
+						pending = new Set(savedPending)
+					})
+				}),
+
 			addTransaction: (tx) =>
 				Effect.sync(() => {
 					transactions.set(tx.hash, tx)

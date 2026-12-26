@@ -370,3 +370,230 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 		expect(await slot0(sizeReader)).toBe(word(42))
 	})
 })
+
+it("applies next-block timestamp, base fee and gas limit to auto-mined transactions", { timeout: 20_000 }, async () => {
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+	try {
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		const url = `http://127.0.0.1:${port}`
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+		const hex = (n: bigint) => `0x${n.toString(16)}`
+		const blockAt = async (number: string) =>
+			(await rpc(url, "eth_getBlockByNumber", [number, false])) as { hash: string; timestamp: string }
+		const expectAutoMined = async (number: string, fields: Record<string, string>) => {
+			const tx = { from, to: `0x${"23".repeat(20)}`, gas: "0x5208" }
+			const hash = await rpc(url, "eth_sendTransaction", [tx])
+			const block = await blockAt(number)
+			expect(block).toMatchObject({ number, transactions: [hash], gasUsed: "0x5208", ...fields })
+			expect(await rpc(url, "eth_getTransactionReceipt", [hash])).toMatchObject({
+				status: "0x1",
+				transactionHash: hash,
+				blockNumber: number,
+				blockHash: block.hash,
+				effectiveGasPrice: "0x12345",
+				gasUsed: "0x5208",
+			})
+		}
+
+		// Derive every expected time from genesis, so the wall clock never affects an assertion.
+		const target = BigInt((await blockAt("0x0")).timestamp) + 100_000n
+		const gasLimit = "0xa00000"
+		await rpc(url, "evm_setNextBlockTimestamp", [hex(target)])
+		await rpc(url, "anvil_setNextBlockBaseFeePerGas", ["0x12345"])
+		await rpc(url, "anvil_setBlockGasLimit", [gasLimit])
+		await expectAutoMined("0x1", { timestamp: hex(target), baseFeePerGas: "0x12345", gasLimit })
+
+		// The one-shot timestamp is spent, so the interval sets the next time. The gas limit persists.
+		await rpc(url, "anvil_setBlockTimestampInterval", ["0xc"])
+		await expectAutoMined("0x2", { timestamp: hex(target + 12n), gasLimit })
+	} finally {
+		await node.stop()
+	}
+})
+
+describe("packaged abi-encode arrays", () => {
+	const encode = (signature: string, value: string) =>
+		execFileSync(process.execPath, [cli, "abi-encode", signature, value], {
+			encoding: "utf8",
+			timeout: 15_000,
+		}).trim()
+
+	// Each argument is one 32-byte ABI word, written as unpadded hex.
+	const abi = (...words: readonly string[]) => `0x${words.map((word) => word.padStart(64, "0")).join("")}`
+
+	// Array offset, length 1, then 10^18 + 1, which a JavaScript number cannot represent.
+	const largeValue = abi("20", "1", "de0b6b3a7640001")
+
+	it("encodes a bare integer above Number.MAX_SAFE_INTEGER exactly", () => {
+		expect(encode("f(uint256[])", "[1000000000000000001]")).toBe(largeValue)
+	}, 20_000)
+
+	it("encodes the equivalent quoted integer exactly", () => {
+		expect(encode("f(uint256[])", '["1000000000000000001"]')).toBe(largeValue)
+	}, 20_000)
+
+	it("encodes nested arrays with correct offsets and lengths", () => {
+		const expected = abi(
+			"20", // offset of the outer array
+			"2", // outer length
+			"40", // offset of [1,2], measured from the word after the outer length
+			"a0", // offset of [3]: 0x40 + three words for [1,2]
+			"2", // length of [1,2]
+			"1",
+			"2",
+			"1", // length of [3]
+			"3",
+		)
+
+		expect(encode("f(uint256[][])", "[[1,2],[3]]")).toBe(expected)
+	}, 20_000)
+
+	it.each([
+		[
+			"exact scientific notation",
+			"int256[]",
+			"[9.007199254740993e15,1e18]",
+			abi("20", "2", "20000000000001", "de0b6b3a7640000"),
+		],
+		[
+			"negative integer",
+			"int256[]",
+			"[-1000000000000000001]",
+			abi("20", "1", ((1n << 256n) - 1000000000000000001n).toString(16)),
+		],
+		["full unsigned word", "uint256[]", `[${(1n << 256n) - 1n}]`, abi("20", "1", "f".repeat(64))],
+		["fixed array", "uint256[2]", "[9007199254740993,0]", abi("20000000000001", "0")],
+		["fixed rows", "uint256[2][]", "[[1,2],[3,4]]", abi("20", "2", "1", "2", "3", "4")],
+		["empty row", "uint256[][]", "[[],[1]]", abi("20", "2", "40", "60", "0", "1", "1")],
+		["boolean rows", "bool[][]", "[[true,false]]", abi("20", "1", "20", "2", "1", "0")],
+		["legacy quoted rows", "uint256[][]", '["[1,2]","[3]"]', abi("20", "2", "40", "a0", "2", "1", "2", "1", "3")],
+	])(
+		"encodes %s",
+		(_label, type, value, expected) => {
+			expect(encode(`f(${type})`, value)).toBe(expected)
+		},
+		20_000,
+	)
+})
+
+it("evm_revert restores head, blocks, transactions and the pending pool", { timeout: 30_000 }, async () => {
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+	try {
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		const url = `http://127.0.0.1:${port}`
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+
+		const address = (byte: string) => `0x${byte.repeat(20)}`
+		// Separate recipients make the effects of nonce reuse visible in the final balances.
+		const send = (byte: string, value: string) =>
+			rpc(url, "eth_sendTransaction", [{ from, to: address(byte), value }]) as Promise<string>
+		const balance = (byte: string) => rpc(url, "eth_getBalance", [address(byte), "latest"])
+		const block = (tag: string) => rpc(url, "eth_getBlockByNumber", [tag, false]) as Promise<{ hash: string }>
+		const head = () => Promise.all([rpc(url, "eth_blockNumber"), block("latest")] as const)
+		const lookup = (hash: string) =>
+			Promise.all([rpc(url, "eth_getTransactionByHash", [hash]), rpc(url, "eth_getTransactionReceipt", [hash])])
+
+		// Automining: block 1 predates the snapshot, and the revert discards block 2.
+		const kept = await send("a1", "0x1")
+		const autoHead = await head()
+		const autoSnapshot = await rpc(url, "evm_snapshot")
+		const discarded = await send("b2", "0x2")
+
+		expect(await rpc(url, "evm_revert", [autoSnapshot])).toBe(true)
+		expect(await head()).toEqual(autoHead)
+		expect(await lookup(discarded)).toEqual([null, null])
+		expect(await lookup(kept)).toMatchObject([{ hash: kept }, { status: "0x1", blockNumber: "0x1" }])
+
+		// The replacement reuses the discarded nonce and block number on top of the restored head.
+		const replacement = await send("c3", "0x3")
+		expect((await lookup(replacement))[0]).toMatchObject({ to: address("c3") })
+		expect(await block("0x2")).toMatchObject({ parentHash: autoHead[1].hash, transactions: [replacement] })
+
+		// Manual mining: one transfer is pending at the snapshot. Afterwards it is mined with a second
+		// transfer, and a third stays in the pool, so the revert must undo both a block and a pool entry.
+		await rpc(url, "evm_setAutomine", [false])
+		const pending = await send("d4", "0x4")
+		const [pendingTransaction] = await lookup(pending)
+		const manualHead = await head()
+		const manualSnapshot = await rpc(url, "evm_snapshot")
+		const discardedMined = await send("e5", "0x5")
+		await rpc(url, "evm_mine")
+		const discardedPending = await send("f6", "0x6")
+
+		expect([await rpc(url, "evm_revert", [manualSnapshot]), await head()]).toEqual([true, manualHead])
+		expect(await lookup(pending)).toEqual([pendingTransaction, null])
+		expect([await lookup(discardedMined), await lookup(discardedPending)]).toEqual([
+			[null, null],
+			[null, null],
+		])
+
+		// Mining after the restore includes only the transfer that was pending at the snapshot.
+		await rpc(url, "evm_mine")
+		expect([await block("latest"), ...(await lookup(pending))]).toMatchObject([
+			{ number: "0x3", parentHash: manualHead[1].hash, transactions: [pending] },
+			{ hash: pending },
+			{ status: "0x1", blockNumber: "0x3" },
+		])
+		expect([
+			await rpc(url, "eth_getTransactionCount", [from, "latest"]),
+			...(await Promise.all(["a1", "b2", "c3", "d4", "e5", "f6"].map(balance))),
+		]).toEqual(["0x3", "0x1", "0x0", "0x3", "0x4", "0x0", "0x0"])
+	} finally {
+		await node.stop()
+	}
+})
+
+it("keeps genesis distinct from mined blocks by number and hash", { timeout: 20_000 }, async () => {
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+	try {
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		const url = `http://127.0.0.1:${port}`
+		const byNumber = async (number: string) =>
+			(await rpc(url, "eth_getBlockByNumber", [number, false])) as { hash: string }
+		const byHash = (hash: string) => rpc(url, "eth_getBlockByHash", [hash, false])
+
+		const genesis = await byNumber("0x0")
+		expect(genesis).toMatchObject({ number: "0x0", hash: expect.any(String), transactions: [] })
+
+		// The transfer automines block 1, then evm_mine adds an empty block 2.
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+		const to = `0x${"11".repeat(20)}`
+		const txHash = await rpc(url, "eth_sendTransaction", [{ from, to, value: "0x1" }])
+		await rpc(url, "evm_mine")
+
+		const [first, second] = await Promise.all([byNumber("0x1"), byNumber("0x2")])
+		expect(first).toMatchObject({
+			number: "0x1",
+			hash: expect.any(String),
+			parentHash: genesis.hash,
+			transactions: [txHash],
+		})
+		expect(second).toMatchObject({
+			number: "0x2",
+			hash: expect.any(String),
+			parentHash: first.hash,
+			transactions: [],
+		})
+		expect(new Set([genesis.hash, first.hash, second.hash]).size).toBe(3)
+
+		// Mining must not change genesis, and each hash must resolve to its own block.
+		expect(await byNumber("0x0")).toEqual(genesis)
+		expect(await Promise.all([genesis, first, second].map(({ hash }) => byHash(hash)))).toEqual([
+			genesis,
+			first,
+			second,
+		])
+
+		const [transaction, receipt, balance] = await Promise.all([
+			rpc(url, "eth_getTransactionByHash", [txHash]),
+			rpc(url, "eth_getTransactionReceipt", [txHash]),
+			rpc(url, "eth_getBalance", [to, "latest"]),
+		])
+		const inclusion = { blockHash: first.hash, blockNumber: "0x1" }
+		expect(transaction).toMatchObject({ hash: txHash, ...inclusion })
+		expect(receipt).toMatchObject({ transactionHash: txHash, status: "0x1", ...inclusion })
+		expect(balance).toBe("0x1")
+	} finally {
+		await node.stop()
+	}
+})

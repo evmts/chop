@@ -6,7 +6,7 @@ import {
 	impersonateAccountHandler,
 	stopImpersonatingAccountHandler,
 } from "../handlers/impersonate.js"
-import { mineHandler } from "../handlers/mine.js"
+import { mineConfiguredBlocks } from "../handlers/mine.js"
 import { setBalanceHandler } from "../handlers/setBalance.js"
 import { setCodeHandler } from "../handlers/setCode.js"
 import { setNonceHandler } from "../handlers/setNonce.js"
@@ -33,32 +33,7 @@ export const anvilMine =
 			Effect.gen(function* () {
 				const blockCount = params[0] !== undefined ? Number(params[0]) : 1
 
-				// Read nodeConfig overrides
-				const baseFeePerGas = yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)
-				const gasLimit = yield* Ref.get(node.nodeConfig.blockGasLimit)
-				const nextBlockTimestamp = yield* Ref.get(node.nodeConfig.nextBlockTimestamp)
-				const timeOffset = yield* Ref.get(node.nodeConfig.timeOffset)
-				const blockTimestampInterval = yield* Ref.get(node.nodeConfig.blockTimestampInterval)
-
-				yield* mineHandler(node)({
-					blockCount,
-					options: {
-						...(baseFeePerGas !== undefined ? { baseFeePerGas } : {}),
-						...(gasLimit !== undefined ? { gasLimit } : {}),
-						...(nextBlockTimestamp !== undefined ? { nextBlockTimestamp } : {}),
-						...(timeOffset !== 0n ? { timeOffset } : {}),
-						...(blockTimestampInterval !== undefined ? { blockTimestampInterval } : {}),
-					},
-				})
-
-				// Consume one-shot overrides
-				if (baseFeePerGas !== undefined) {
-					yield* Ref.set(node.nodeConfig.nextBlockBaseFeePerGas, undefined)
-				}
-				if (nextBlockTimestamp !== undefined) {
-					yield* Ref.set(node.nodeConfig.nextBlockTimestamp, undefined)
-				}
-
+				yield* mineConfiguredBlocks(node, blockCount)
 				return null
 			}),
 		)

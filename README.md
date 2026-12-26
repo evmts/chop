@@ -152,6 +152,8 @@ chop node [options]
 
 The node binds to loopback and uses well-known development keys by default. It rejects browser-originated requests and request bodies over 1 MiB. It supports account funding, balance and block queries, transaction bookkeeping, snapshots, and selected Anvil-compatible methods. Its in-process execution engine runs contract creation init code (installing returned runtime bytecode), persists `SSTORE` writes, records `LOG0`–`LOG4` events in receipts and `eth_getLogs`, and serves `eth_call` reads, but implements a limited opcode subset. Use a local Anvil instance for full Solidity contract execution and deployment. Full in-process EVM execution is tracked in [#30](https://github.com/evmts/chop/issues/30).
 
+Local blocks use synthetic hashes based on height. Genesis retains its original hash, and newly mined blocks now use distinct values starting one higher than before. Read the hash from the block or receipt. Mining the same height after a snapshot revert reuses that height’s hash.
+
 ### Solidity Compiler
 
 ```bash

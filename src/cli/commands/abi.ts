@@ -178,6 +178,67 @@ export const parseSignature = (sig: string): Effect.Effect<ParsedSignature, Inva
 		} satisfies ParsedSignature
 	})
 
+// Keep integer-valued decimals and exponents that JSON accepted previously.
+// Never round a fraction or expand an exponent beyond a 256-bit word.
+const integerToken = (source: string): string => {
+	if (!/[.eE]/.test(source)) return source
+	const [mantissa = "", exponent = "0"] = source.toLowerCase().split("e")
+	const [whole = "", fraction = ""] = mantissa.replace(/^-/, "").split(".")
+	const digits = (whole + fraction).replace(/^0+/, "")
+	if (!digits) return "0"
+	const places = Number(exponent) - fraction.length
+	const width = digits.length + places
+	if (width < 1 || width > 78 || /[1-9]/.test(digits.slice(width))) return source
+	return (source.startsWith("-") ? "-" : "") + digits.slice(0, width).padEnd(width, "0")
+}
+
+// JSON.parse converts numeric tokens to Number before calling the reviver.
+// Read the original spelling for integer arrays, including values over 2^53.
+const parseArray = (type: string, raw: string): unknown => {
+	if (!/^u?int\d*\[/.test(type)) return JSON.parse(raw)
+	return JSON.parse(raw, (_key: string, value: unknown, context?: { source?: string }) => {
+		if (typeof value !== "number") return value
+		if (context?.source !== undefined) return integerToken(context.source)
+		if (Number.isSafeInteger(value)) return String(value)
+		throw new AbiError({ message: "Quote large integers on runtimes without JSON source access" })
+	})
+}
+
+const coerceArray = (type: string, input: unknown): Effect.Effect<unknown, AbiError> =>
+	Effect.gen(function* () {
+		const bracket = type.lastIndexOf("[")
+		const elementType = type.slice(0, bracket)
+		const length = type.slice(bracket + 1, -1)
+		// Older callers also pass each inner array as its own JSON string.
+		const values =
+			typeof input === "string"
+				? yield* Effect.try({
+						try: () => parseArray(type, input),
+						catch: (error) =>
+							error instanceof AbiError
+								? error
+								: new AbiError({
+										message: `Invalid array value for type ${type}: expected JSON array, got "${input}"`,
+									}),
+					})
+				: input
+		if (!Array.isArray(values)) {
+			return yield* Effect.fail(new AbiError({ message: `Invalid array value for type ${type}: expected JSON array` }))
+		}
+		if (length !== "" && values.length !== Number(length)) {
+			return yield* Effect.fail(
+				new AbiError({ message: `Expected ${length} elements for ${type}, got ${values.length}` }),
+			)
+		}
+		return yield* Effect.forEach(values, (item: unknown) => {
+			if (elementType.endsWith("]")) return coerceArray(elementType, item)
+			if (Array.isArray(item)) {
+				return Effect.fail(new AbiError({ message: `Unexpected nested array for ${elementType}` }))
+			}
+			return coerceArgValue(elementType, String(item))
+		})
+	})
+
 /**
  * Coerce a CLI string argument to the appropriate Solidity type.
  * Returns an Effect to handle conversion errors gracefully.
@@ -190,30 +251,7 @@ export const parseSignature = (sig: string): Effect.Effect<ParsedSignature, Inva
  * - `T[]` / `T[N]` → parsed JSON array, with each element coerced
  */
 export const coerceArgValue = (type: string, raw: string): Effect.Effect<unknown, AbiError> => {
-	// Handle array types: address[], uint256[3], (uint256,address)[], etc.
-	const arrayMatch = type.match(/^(.+?)(\[\d*\])$/)
-	if (arrayMatch) {
-		// biome-ignore lint/style/noNonNullAssertion: regex groups are guaranteed by match
-		const baseType = arrayMatch[1]!
-		return Effect.try({
-			try: () => JSON.parse(raw) as unknown[],
-			catch: () =>
-				new AbiError({
-					message: `Invalid array value for type ${type}: expected JSON array, got "${raw}"`,
-				}),
-		}).pipe(
-			Effect.flatMap((arr) => {
-				if (!Array.isArray(arr)) {
-					return Effect.fail(
-						new AbiError({
-							message: `Invalid array value for type ${type}: expected JSON array, got "${raw}"`,
-						}),
-					)
-				}
-				return Effect.all(arr.map((item) => coerceArgValue(baseType, String(item))))
-			}),
-		)
-	}
+	if (/\[\d*\]$/.test(type)) return coerceArray(type, raw)
 
 	if (type === "address") {
 		return Effect.try({

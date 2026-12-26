@@ -165,3 +165,116 @@ describe("ACCEPTANCE: evm_setAutomine", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })
+
+// ---------------------------------------------------------------------------
+// Auto-mining applies next-block overrides (#63)
+// ---------------------------------------------------------------------------
+
+describe("ACCEPTANCE: auto-mining applies nodeConfig block overrides", () => {
+	const getHead = Effect.flatMap(TevmNodeService, (node) => node.blockchain.getHead()).pipe(
+		Effect.catchTag("GenesisError", (e) => Effect.die(e)),
+	)
+
+	const sendTransfer = Effect.gen(function* () {
+		const node = yield* TevmNodeService
+		const { methodRouter } = yield* Effect.promise(() => import("./router.js"))
+		const [from, to] = (yield* methodRouter(node)("eth_accounts", [])) as readonly string[]
+		return yield* methodRouter(node)("eth_sendTransaction", [{ from, to, value: "0x1", gas: "0x5208" }])
+	})
+
+	it.effect("auto-mined block uses the next-block base fee and consumes it", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const targetBaseFee = 123_456n
+			yield* anvilSetNextBlockBaseFeePerGas(node)([`0x${targetBaseFee.toString(16)}`])
+
+			const hash = yield* sendTransfer
+
+			const head = yield* getHead
+			expect(head.number).toBe(1n)
+			expect(head.transactionHashes).toEqual([hash])
+			expect(head.baseFeePerGas).toBe(targetBaseFee)
+
+			// Later blocks inherit the parent's base fee, so check consumption on the config itself.
+			expect(yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)).toBeUndefined()
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("block gas limit persists across auto-mined blocks", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const configuredGasLimit = 15_000_000n
+			const interveningGasLimit = 20_000_000n
+			yield* anvilSetBlockGasLimit(node)([`0x${configuredGasLimit.toString(16)}`])
+
+			yield* sendTransfer
+			const first = yield* getHead
+			expect(first.number).toBe(1n)
+			expect(first.gasLimit).toBe(configuredGasLimit)
+
+			// Give the next parent a different limit so inheritance cannot pass for persistence.
+			yield* node.mining.mine(1, { gasLimit: interveningGasLimit })
+			expect((yield* getHead).gasLimit).toBe(interveningGasLimit)
+
+			yield* sendTransfer
+			const third = yield* getHead
+			expect(third.number).toBe(3n)
+			expect(third.gasLimit).toBe(configuredGasLimit)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("pending manual sends preserve overrides until a block is mined", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const targetBaseFee = 123_456n
+			const targetGasLimit = 15_000_000n
+			yield* node.mining.setAutomine(false)
+			yield* anvilSetNextBlockBaseFeePerGas(node)([`0x${targetBaseFee.toString(16)}`])
+			yield* anvilSetBlockGasLimit(node)([`0x${targetGasLimit.toString(16)}`])
+
+			const firstHash = yield* sendTransfer
+			const secondHash = yield* sendTransfer
+
+			expect((yield* getHead).number).toBe(0n)
+			expect(yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)).toBe(targetBaseFee)
+
+			yield* anvilMine(node)([])
+
+			const head = yield* getHead
+			expect(head.number).toBe(1n)
+			expect(new Set(head.transactionHashes)).toEqual(new Set([firstHash, secondHash]))
+			expect(head.baseFeePerGas).toBe(targetBaseFee)
+			expect(head.gasLimit).toBe(targetGasLimit)
+			expect(yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)).toBeUndefined()
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("an oversized automatic transfer leaves state and one-shot settings intact for a retry", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const timestamp = (yield* getHead).timestamp + 100_000n
+			yield* evmSetNextBlockTimestamp(node)([`0x${timestamp.toString(16)}`])
+			yield* anvilSetNextBlockBaseFeePerGas(node)(["0x12345"])
+			yield* anvilSetBlockGasLimit(node)(["0x5207"])
+			const before = yield* node.hostAdapter.dumpState()
+
+			const failure = yield* sendTransfer.pipe(Effect.flip)
+			expect(String(failure)).toContain("block gas limit")
+			expect(yield* node.hostAdapter.dumpState()).toEqual(before)
+			expect(yield* node.txPool.getPendingTransactions()).toHaveLength(0)
+			expect((yield* getHead).number).toBe(0n)
+
+			yield* anvilMine(node)(["0x0"])
+			expect(yield* Ref.get(node.nodeConfig.nextBlockTimestamp)).toBe(timestamp)
+			expect(yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)).toBe(0x12345n)
+
+			yield* anvilSetBlockGasLimit(node)(["0x5208"])
+			const hash = yield* sendTransfer
+			const head = yield* getHead
+			expect(head.timestamp).toBe(timestamp)
+			expect(head.transactionHashes).toEqual([hash])
+			expect(yield* Ref.get(node.nodeConfig.nextBlockTimestamp)).toBeUndefined()
+			expect(yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)).toBeUndefined()
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+})

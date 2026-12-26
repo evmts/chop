@@ -16,6 +16,9 @@ import { type BlockNotFoundError, GenesisError } from "./errors.js"
  * See engineering doc: "BlockchainService (scoped - PubSub)"
  */
 export interface BlockchainApi {
+	/** Capture the current indexes and return an effect that restores them. */
+	readonly checkpoint: () => Effect.Effect<Effect.Effect<void>>
+
 	/** Initialize the chain with a genesis block. Fails if already initialized. */
 	readonly initGenesis: (genesis: Block) => Effect.Effect<void, GenesisError>
 	/** Get the current head block. Fails if chain not initialized. */
@@ -69,6 +72,13 @@ export const BlockchainLive: Layer.Layer<BlockchainService, never, BlockStoreSer
 			})
 
 		return {
+			checkpoint: () =>
+				Effect.gen(function* () {
+					const head = yield* Ref.get(headRef)
+					const restoreStore = yield* store.checkpoint()
+					return restoreStore.pipe(Effect.zipRight(Ref.set(headRef, head)))
+				}),
+
 			initGenesis: (genesis) =>
 				Effect.gen(function* () {
 					const current = yield* Ref.get(headRef)
