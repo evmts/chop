@@ -208,3 +208,66 @@ describe("WorldState properties", () => {
 		expect(value).toBe(1n)
 	})
 })
+
+const B = `0x${"11".repeat(19)}12`
+const funded = (value: bigint): readonly Command[] => [account(value), store(value)]
+const drop: Command = { kind: "deleteAccount", address: A }
+const storeNew: Command = { kind: "setStorage", address: A, slot: `0x${"00".repeat(31)}01`, value: 8n }
+const storeB = (value: bigint): Command => ({ kind: "setStorage", address: B, slot: S, value })
+const neighbor: readonly Command[] = [
+	{ kind: "setAccount", address: B, nonce: 1n, balance: 2n, code: new Uint8Array(0) },
+	storeB(2n),
+]
+const dropB: Command = { kind: "deleteAccount", address: B }
+// `pick` indexes the snapshots still live at that step, outermost first.
+const restore = (pick: number): Command => ({ kind: "restore", pick })
+const commit = (pick: number): Command => ({ kind: "commit", pick })
+
+const recreationCases: readonly (readonly [name: string, commands: readonly Command[]])[] = [
+	[
+		"removes a zero slot created by a replacement account",
+		[account(1n), snapshot, drop, account(2n), store(0n), restore(0)],
+	],
+	[
+		"retains an explicitly stored zero across replacement",
+		[account(1n), store(0n), snapshot, drop, account(2n), restore(0)],
+	],
+	[
+		"undoes a zeroed reused slot and a slot only the new account wrote",
+		[...funded(7n), snapshot, drop, account(2n), store(0n), storeNew, restore(0)],
+	],
+	[
+		"ignores a repeated delete and a rejected write in between",
+		[...funded(5n), snapshot, drop, store(6n), drop, account(2n), restore(0)],
+	],
+	[
+		"restores the second generation, accepts a write, then restores the first",
+		[...funded(1n), snapshot, drop, ...funded(2n), snapshot, drop, ...funded(3n), restore(1), store(4n), restore(0)],
+	],
+	[
+		"undoes two deletes from the outer snapshot after the inner one commits",
+		[...funded(1n), snapshot, drop, ...funded(2n), snapshot, drop, account(3n), store(0n), commit(1), restore(0)],
+	],
+	[
+		"keeps the account deleted when the outer snapshot commits and the inner one restores",
+		[...funded(1n), snapshot, drop, snapshot, ...funded(2n), commit(0), restore(0), account(3n)],
+	],
+	[
+		"restores both remaining levels after the middle snapshot commits",
+		[...funded(1n), snapshot, drop, snapshot, ...funded(2n), snapshot, drop, commit(1), restore(1), restore(0)],
+	],
+	[
+		"isolates the same slot in neighboring accounts deleted at different levels",
+		[...funded(1n), ...neighbor, snapshot, drop, storeB(0n), snapshot, dropB, ...funded(3n), restore(1), restore(0)],
+	],
+	[
+		"restores writes made to a revived account when it is deleted again",
+		[...funded(1n), snapshot, drop, account(2n), restore(0), store(5n), snapshot, drop, ...funded(3n), restore(0)],
+	],
+]
+
+describe("WorldState account deletion and re-creation across snapshots", () => {
+	for (const [name, commands] of recreationCases) {
+		it(name, () => withState((state) => run(state, commands)))
+	}
+})
