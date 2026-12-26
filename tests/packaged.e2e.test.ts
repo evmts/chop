@@ -108,6 +108,37 @@ it("packs the CLI and MCP binaries and serves MCP over stdio", async () => {
 	}
 })
 
+it("keeps installed event filters inside their requested block ranges", { timeout: 20_000 }, async () => {
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+	try {
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		const url = `http://127.0.0.1:${port}`
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+		// The constructor emits a single LOG1 and stops.
+		const emit = () => rpc(url, "eth_sendTransaction", [{ from, data: "0x600960006000a100" }])
+		const install = (fromBlock: string, toBlock: string) => rpc(url, "eth_newFilter", [{ fromBlock, toBlock }])
+		const poll = async (id: unknown) => {
+			const logs = (await rpc(url, "eth_getFilterChanges", [id])) as { transactionHash: string }[]
+			return logs.map((log) => log.transactionHash)
+		}
+		const first = await emit()
+		const onlyThird = await install("0x3", "0x3")
+		const live = await install("earliest", "latest")
+		const history = await install("0x1", "0x2")
+		const second = await emit()
+		expect(await poll(onlyThird)).toEqual([])
+		expect(await poll(live)).toEqual([first, second])
+		const third = await emit()
+		const fourth = await emit()
+		expect(await poll(onlyThird)).toEqual([third])
+		expect(await poll(history)).toEqual([first, second])
+		expect(await poll(live)).toEqual([third, fourth])
+		for (const id of [onlyThird, live, history]) expect(await poll(id)).toEqual([])
+	} finally {
+		await node.stop()
+	}
+})
+
 it("runs the packaged local RPC server on a dynamic port", { timeout: 20_000 }, async () => {
 	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
 	try {

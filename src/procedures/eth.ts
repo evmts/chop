@@ -1,5 +1,6 @@
 import { Effect } from "effect"
 import { bytesToHex, hexToBytes } from "../evm/conversions.js"
+import { logFilterBound } from "../handlers/getLogs.js"
 import {
 	blockNumberHandler,
 	callHandler,
@@ -451,16 +452,12 @@ export const ethNewFilter =
 					.getHead()
 					.pipe(Effect.catchTag("GenesisError", () => Effect.succeed({ number: 0n })))
 
-				const fromBlock = filterObj.fromBlock
-					? filterObj.fromBlock === "latest"
-						? head.number
-						: BigInt(filterObj.fromBlock as string)
-					: undefined
-				const toBlock = filterObj.toBlock
-					? filterObj.toBlock === "latest"
-						? head.number
-						: BigInt(filterObj.toBlock as string)
-					: undefined
+				const earliest = node.forkBlockNumber ?? 0n
+				const fromBlock = logFilterBound(filterObj.fromBlock, head.number, earliest)
+				const toBlock = logFilterBound(filterObj.toBlock, undefined, earliest)
+				// The cursor is exclusive. Keep a missing start at the installation
+				// head, but let the first poll include explicitly requested history.
+				const cursor = fromBlock !== undefined && fromBlock <= head.number ? fromBlock - 1n : head.number
 
 				const id = node.filterManager.newFilter(
 					{
@@ -471,7 +468,7 @@ export const ethNewFilter =
 							? { topics: filterObj.topics as readonly (string | readonly string[] | null)[] }
 							: {}),
 					},
-					head.number,
+					cursor,
 				)
 				return id
 			}),
@@ -513,13 +510,21 @@ export const ethGetFilterChanges =
 					return pending
 				}
 
-				// Log filter: return logs since last poll
-				const logs = yield* getLogsHandler(node)({
-					fromBlock: bigintToHex(filter.lastPolledBlock + 1n),
-					toBlock: "latest",
-					...(filter.criteria?.address !== undefined ? { address: filter.criteria.address } : {}),
-					...(filter.criteria?.topics !== undefined ? { topics: filter.criteria.topics } : {}),
-				})
+				// Intersect the unpolled interval with the requested inclusive
+				// range. Pin the upper bound to the very same head as the cursor.
+				const next = filter.lastPolledBlock + 1n
+				const { fromBlock = next, toBlock = head.number } = filter.criteria ?? {}
+				const start = fromBlock > next ? fromBlock : next
+				const end = toBlock < head.number ? toBlock : head.number
+				const logs =
+					start > end
+						? []
+						: yield* getLogsHandler(node)({
+								fromBlock: bigintToHex(start),
+								toBlock: bigintToHex(end),
+								...(filter.criteria?.address !== undefined ? { address: filter.criteria.address } : {}),
+								...(filter.criteria?.topics !== undefined ? { topics: filter.criteria.topics } : {}),
+							})
 				node.filterManager.updateLastPolled(filterId, head.number)
 				return logs.map(serializeLog)
 			}),
