@@ -56,7 +56,7 @@
 		"@effect/printer": "0.51.0",
 		"@effect/printer-ansi": "0.51.0",
 		"@modelcontextprotocol/sdk": "^1.32.3",
-		"@opentui/core": "0.3.4",
+		"@opentui/core": "0.9.18",
 		"@tevm/voltaire": "0.7.0",
 		"effect": "3.22.6",
 		"solc": "0.8.39",
@@ -80,6 +80,7 @@
 	"packageManager": "bun@1.4.5",
 	"patchedDependencies": {
 		"@effect/cli@0.77.2": "patches/effect-cli-toml.patch",
+		"@opentui/core@0.9.18": "patches/opentui-selection.patch",
 		"solc@0.8.39": "patches/solc-tmp.patch"
 	},
 	"resolutions": {

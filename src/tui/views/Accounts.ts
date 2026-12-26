@@ -393,10 +393,10 @@ export const createAccounts = (renderer: CliRenderer): AccountsHandle => {
 		const targetMode = viewState.viewMode === "fundPrompt" ? "list" : viewState.viewMode
 		if (targetMode !== currentMode) {
 			if (targetMode === "detail") {
-				container.remove(listBox.id)
+				container.remove(listBox)
 				container.add(detailBox)
 			} else {
-				container.remove(detailBox.id)
+				container.remove(detailBox)
 				container.add(listBox)
 			}
 			currentMode = targetMode
