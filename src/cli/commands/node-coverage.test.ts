@@ -12,7 +12,7 @@ import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
 import { DEFAULT_BALANCE } from "../../node/accounts.js"
-import { type NodeServerOptions, formatBanner, startNodeServer } from "./node.js"
+import { formatBanner, type NodeServerOptions, startNodeServer } from "./node.js"
 
 // ---------------------------------------------------------------------------
 // formatBanner — coverage tests

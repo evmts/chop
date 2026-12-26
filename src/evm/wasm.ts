@@ -1123,9 +1123,7 @@ export const EvmWasmTest: Layer.Layer<EvmWasmService, never, never> = Layer.scop
  * Create a test layer that tracks whether cleanup was called.
  * Used for verifying acquireRelease lifecycle semantics.
  */
-export const makeEvmWasmTestWithCleanup = (tracker: {
-	cleaned: boolean
-}): Layer.Layer<EvmWasmService, never, never> =>
+export const makeEvmWasmTestWithCleanup = (tracker: { cleaned: boolean }): Layer.Layer<EvmWasmService, never, never> =>
 	Layer.scoped(
 		EvmWasmService,
 		Effect.gen(function* () {

@@ -134,7 +134,7 @@ describe("ForkWorldState — dumpState / loadState", () => {
 
 			const dump = yield* ws.dumpState()
 			expect(dump[addr1]?.storage).toBeDefined()
-			expect(Object.keys(dump[addr1]?.storage!).length).toBe(2)
+			expect(Object.keys(dump[addr1]?.storage ?? {}).length).toBe(2)
 		}).pipe(Effect.provide(ForkWorldStateTest({ blockNumber: 100n }))),
 	)
 })

@@ -47,12 +47,7 @@ export const parseStorageSlot = (slot: unknown): Effect.Effect<string, InvalidPa
 
 /** A JSON-RPC procedure: takes params array, returns a JSON-serializable result. */
 export type ProcedureResult =
-	| string
-	| boolean
-	| readonly string[]
-	| readonly Record<string, unknown>[]
-	| Record<string, unknown>
-	| null
+	string | boolean | readonly string[] | readonly Record<string, unknown>[] | Record<string, unknown> | null
 export type Procedure = (
 	params: readonly unknown[],
 ) => Effect.Effect<ProcedureResult, InternalError | CallRevertedError | InvalidParamsError>

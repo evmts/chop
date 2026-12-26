@@ -13,7 +13,7 @@ import { describe, it } from "@effect/vitest"
 import { Effect, Either } from "effect"
 import { expect } from "vitest"
 import { Keccak256 } from "voltaire-effect"
-
+import { validateHexData } from "../shared.js"
 import {
 	abiDecodeHandler,
 	abiEncodeHandler,
@@ -27,14 +27,9 @@ import {
 	toParams,
 	validateArgCount,
 } from "./abi.js"
-
 import { computeAddressHandler, create2Handler, toCheckSumAddressHandler } from "./address.js"
-
 import { disassembleHandler, fourByteEventHandler, fourByteHandler } from "./bytecode.js"
-
 import { hashMessageHandler, keccakHandler, sigEventHandler, sigHandler } from "./crypto.js"
-
-import { validateHexData } from "../shared.js"
 
 // ============================================================================
 // parseSignature — edge cases

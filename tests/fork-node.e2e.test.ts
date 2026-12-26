@@ -83,96 +83,94 @@ const startGateway = async (target: string) => {
 	return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, state, stop }
 }
 
-it(
-	"forks a packaged node, isolates its writes, and recovers from an upstream outage",
-	{ timeout: 60_000 },
-	async () => {
-		const cleanup: (() => Promise<void>)[] = []
-		try {
-			const upstream = await startNode()
-			cleanup.push(upstream.stop)
-			const [from] = (await rpc(upstream.url, "eth_accounts")) as [string]
-			const deploy = async () => {
-				const hash = await rpc(upstream.url, "eth_sendTransaction", [{ from, data: init }])
-				const receipt = (await rpc(upstream.url, "eth_getTransactionReceipt", [hash])) as { contractAddress: string }
-				return receipt.contractAddress
-			}
-			const used = await deploy()
-			// Not read through the fork until the outage, so the fork cannot have it cached.
-			const untouched = await deploy()
-			expect(await rpc(upstream.url, "eth_blockNumber")).toBe("0x2")
-
-			const gateway = await startGateway(upstream.url)
-			cleanup.push(gateway.stop)
-			const fork = await startNode("--fork-url", gateway.url, "--fork-block-number", "2")
-			cleanup.push(fork.stop)
-
-			const slot = (url: string, address: string) => rpc(url, "eth_getStorageAt", [address, word(0), "latest"])
-			const nonce = () => rpc(fork.url, "eth_getTransactionCount", [from, "latest"])
-			const increment = async (url: string, to: string) => {
-				const hash = await rpc(url, "eth_sendTransaction", [{ from, to, data: "0x" }])
-				return rpc(url, "eth_getTransactionReceipt", [hash])
-			}
-			const cliStorage = async (address: string) =>
-				(await run(process.execPath, [cli, "storage", "--rpc-url", fork.url, address, word(0)])).stdout.trim()
-
-			// The packaged CLI reads upstream state through the fork.
-			expect(await cliStorage(used)).toBe(word(42))
-			expect(await rpc(fork.url, "eth_getCode", [used, "latest"])).toBe(`0x${runtime}`)
-
-			// Writes execute upstream bytecode on the fork only, and revert falls back to forked state.
-			const snapshot = await rpc(fork.url, "evm_snapshot")
-			const logs = [{ address: used, topics: [word(9)] }]
-			expect(await increment(fork.url, used)).toMatchObject({ status: "0x1", logs })
-			expect(await increment(fork.url, used)).toMatchObject({ status: "0x1", logs })
-			expect(await cliStorage(used)).toBe(word(44))
-			expect(await slot(upstream.url, used)).toBe(word(42))
-			expect(await rpc(fork.url, "evm_revert", [snapshot])).toBe(true)
-			expect(await slot(fork.url, used)).toBe(word(42))
-
-			// Later upstream blocks do not change state the fork has already read.
-			await increment(upstream.url, used)
-			expect(await slot(upstream.url, used)).toBe(word(43))
-			expect(await slot(fork.url, used)).toBe(word(42))
-
-			// During an outage, known state is served and unknown state is an error, never a silent zero.
-			gateway.state.online = false
-			const nonceBefore = await nonce()
-			expect(await slot(fork.url, used)).toBe(word(42))
-			const failedRead = await post(fork.url, "eth_getStorageAt", [untouched, word(0), "latest"])
-			expect(failedRead).toMatchObject({ error: { code: -32603 } })
-			expect(failedRead).not.toHaveProperty("result")
-			await expect(cliStorage(untouched)).rejects.toMatchObject({ code: 1 })
-			const failedSend = await post(fork.url, "eth_sendTransaction", [{ from, to: untouched, data: "0x" }])
-			expect(failedSend).toMatchObject({ error: { code: -32603 } })
-			expect(gateway.state.rejected).toBeGreaterThan(0)
-			expect(fork.running()).toBe(true)
-			// The failed transaction must not consume the sender's nonce.
-			expect(await nonce()).toBe(nonceBefore)
-
-			// The same process recovers without a restart, and failed reads were not cached.
-			gateway.state.online = true
-			expect(await cliStorage(untouched)).toBe(word(42))
-			expect(await increment(fork.url, untouched)).toMatchObject({ status: "0x1", logs: [{ address: untouched }] })
-			expect(await slot(fork.url, untouched)).toBe(word(43))
-			expect(await slot(upstream.url, untouched)).toBe(word(42))
-
-			// Reset only the local overlay. The pinned upstream data is still available.
-			expect(await rpc(fork.url, "anvil_reset")).toBeNull()
-			expect(await slot(fork.url, untouched)).toBe(word(42))
-			expect(await slot(fork.url, used)).toBe(word(42))
-			expect(await nonce()).toBe("0x0")
-			expect(await increment(fork.url, untouched)).toMatchObject({ status: "0x1" })
-			expect(await slot(fork.url, untouched)).toBe(word(43))
-			expect(await slot(upstream.url, untouched)).toBe(word(42))
-
-			// Every state read that reached the upstream was pinned to the fork block, and no write was forwarded.
-			const reads = gateway.calls.filter(({ method }) => method.startsWith("eth_get"))
-			expect(reads.length).toBeGreaterThan(0)
-			expect(new Set(reads.map(({ params }) => params.at(-1)))).toEqual(new Set(["0x2"]))
-			expect(gateway.calls.map(({ method }) => method)).not.toContain("eth_sendTransaction")
-		} finally {
-			for (const stop of cleanup.reverse()) await stop()
+it("forks a packaged node, isolates its writes, and recovers from an upstream outage", {
+	timeout: 60_000,
+}, async () => {
+	const cleanup: (() => Promise<void>)[] = []
+	try {
+		const upstream = await startNode()
+		cleanup.push(upstream.stop)
+		const [from] = (await rpc(upstream.url, "eth_accounts")) as [string]
+		const deploy = async () => {
+			const hash = await rpc(upstream.url, "eth_sendTransaction", [{ from, data: init }])
+			const receipt = (await rpc(upstream.url, "eth_getTransactionReceipt", [hash])) as { contractAddress: string }
+			return receipt.contractAddress
 		}
-	},
-)
+		const used = await deploy()
+		// Not read through the fork until the outage, so the fork cannot have it cached.
+		const untouched = await deploy()
+		expect(await rpc(upstream.url, "eth_blockNumber")).toBe("0x2")
+
+		const gateway = await startGateway(upstream.url)
+		cleanup.push(gateway.stop)
+		const fork = await startNode("--fork-url", gateway.url, "--fork-block-number", "2")
+		cleanup.push(fork.stop)
+
+		const slot = (url: string, address: string) => rpc(url, "eth_getStorageAt", [address, word(0), "latest"])
+		const nonce = () => rpc(fork.url, "eth_getTransactionCount", [from, "latest"])
+		const increment = async (url: string, to: string) => {
+			const hash = await rpc(url, "eth_sendTransaction", [{ from, to, data: "0x" }])
+			return rpc(url, "eth_getTransactionReceipt", [hash])
+		}
+		const cliStorage = async (address: string) =>
+			(await run(process.execPath, [cli, "storage", "--rpc-url", fork.url, address, word(0)])).stdout.trim()
+
+		// The packaged CLI reads upstream state through the fork.
+		expect(await cliStorage(used)).toBe(word(42))
+		expect(await rpc(fork.url, "eth_getCode", [used, "latest"])).toBe(`0x${runtime}`)
+
+		// Writes execute upstream bytecode on the fork only, and revert falls back to forked state.
+		const snapshot = await rpc(fork.url, "evm_snapshot")
+		const logs = [{ address: used, topics: [word(9)] }]
+		expect(await increment(fork.url, used)).toMatchObject({ status: "0x1", logs })
+		expect(await increment(fork.url, used)).toMatchObject({ status: "0x1", logs })
+		expect(await cliStorage(used)).toBe(word(44))
+		expect(await slot(upstream.url, used)).toBe(word(42))
+		expect(await rpc(fork.url, "evm_revert", [snapshot])).toBe(true)
+		expect(await slot(fork.url, used)).toBe(word(42))
+
+		// Later upstream blocks do not change state the fork has already read.
+		await increment(upstream.url, used)
+		expect(await slot(upstream.url, used)).toBe(word(43))
+		expect(await slot(fork.url, used)).toBe(word(42))
+
+		// During an outage, known state is served and unknown state is an error, never a silent zero.
+		gateway.state.online = false
+		const nonceBefore = await nonce()
+		expect(await slot(fork.url, used)).toBe(word(42))
+		const failedRead = await post(fork.url, "eth_getStorageAt", [untouched, word(0), "latest"])
+		expect(failedRead).toMatchObject({ error: { code: -32603 } })
+		expect(failedRead).not.toHaveProperty("result")
+		await expect(cliStorage(untouched)).rejects.toMatchObject({ code: 1 })
+		const failedSend = await post(fork.url, "eth_sendTransaction", [{ from, to: untouched, data: "0x" }])
+		expect(failedSend).toMatchObject({ error: { code: -32603 } })
+		expect(gateway.state.rejected).toBeGreaterThan(0)
+		expect(fork.running()).toBe(true)
+		// The failed transaction must not consume the sender's nonce.
+		expect(await nonce()).toBe(nonceBefore)
+
+		// The same process recovers without a restart, and failed reads were not cached.
+		gateway.state.online = true
+		expect(await cliStorage(untouched)).toBe(word(42))
+		expect(await increment(fork.url, untouched)).toMatchObject({ status: "0x1", logs: [{ address: untouched }] })
+		expect(await slot(fork.url, untouched)).toBe(word(43))
+		expect(await slot(upstream.url, untouched)).toBe(word(42))
+
+		// Reset only the local overlay. The pinned upstream data is still available.
+		expect(await rpc(fork.url, "anvil_reset")).toBeNull()
+		expect(await slot(fork.url, untouched)).toBe(word(42))
+		expect(await slot(fork.url, used)).toBe(word(42))
+		expect(await nonce()).toBe("0x0")
+		expect(await increment(fork.url, untouched)).toMatchObject({ status: "0x1" })
+		expect(await slot(fork.url, untouched)).toBe(word(43))
+		expect(await slot(upstream.url, untouched)).toBe(word(42))
+
+		// Every state read that reached the upstream was pinned to the fork block, and no write was forwarded.
+		const reads = gateway.calls.filter(({ method }) => method.startsWith("eth_get"))
+		expect(reads.length).toBeGreaterThan(0)
+		expect(new Set(reads.map(({ params }) => params.at(-1)))).toEqual(new Set(["0x2"]))
+		expect(gateway.calls.map(({ method }) => method)).not.toContain("eth_sendTransaction")
+	} finally {
+		for (const stop of cleanup.reverse()) await stop()
+	}
+})

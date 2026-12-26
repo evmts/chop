@@ -3,8 +3,6 @@ import { Effect } from "effect"
 import { afterEach, expect, vi } from "vitest"
 import { runCli } from "../test-helpers.js"
 import {
-	InvalidBytecodeError,
-	SelectorLookupError,
 	bytecodeCommands,
 	disassembleCommand,
 	disassembleHandler,
@@ -12,6 +10,8 @@ import {
 	fourByteEventCommand,
 	fourByteEventHandler,
 	fourByteHandler,
+	InvalidBytecodeError,
+	SelectorLookupError,
 } from "./bytecode.js"
 
 // Fetch type for mocking (not in ES2022 lib)
