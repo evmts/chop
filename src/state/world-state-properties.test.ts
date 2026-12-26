@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import fc from "fast-check"
+import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import { EMPTY_CODE_HASH } from "./account.js"
 import { type WorldStateApi, type WorldStateDump, WorldStateService, WorldStateTest } from "./world-state.js"

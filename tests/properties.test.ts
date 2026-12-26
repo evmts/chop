@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import fc from "fast-check"
+import * as fc from "fast-check"
 import { expect, it } from "vitest"
 import { Keccak256 } from "voltaire-effect"
 import { abiDecodeHandler, abiEncodeHandler, coerceArgValue } from "../src/cli/commands/abi.js"
