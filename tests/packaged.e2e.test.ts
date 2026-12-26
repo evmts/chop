@@ -697,3 +697,24 @@ it("anvil_reset restores the funded devnet and discards prior chain state", { ti
 		await node.stop()
 	}
 })
+
+it("inherits the upstream chain ID unless --chain-id overrides it", { timeout: 45_000 }, async () => {
+	const children: ReturnType<typeof start>[] = []
+	const launch = async (...args: string[]) => {
+		const child = start(process.execPath, [cli, "node", "--port", "0", ...args])
+		children.push(child)
+		const listening = await child.waitFor(/Listening on (http:\/\/127\.0\.0\.1:\d+)/)
+		return String(listening[1])
+	}
+	try {
+		const upstream = await launch("--chain-id", "8453")
+		expect(await rpc(upstream, "eth_chainId")).toBe("0x2105")
+		const pinned = await launch("--fork-url", upstream, "--fork-block-number", "0")
+		expect(await rpc(pinned, "eth_chainId")).toBe("0x2105")
+		expect(await rpc(pinned, "net_version")).toBe("8453")
+		const override = await launch("--fork-url", upstream, "--chain-id", "777")
+		expect(await rpc(override, "eth_chainId")).toBe("0x309")
+	} finally {
+		for (const child of children.reverse()) await child.stop()
+	}
+})

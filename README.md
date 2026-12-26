@@ -145,7 +145,7 @@ chop node [options]
 | Option | Description |
 |--------|-------------|
 | `--port <n>` | HTTP port (default: 8545) |
-| `--chain-id <n>` | Chain ID (default: 31337) |
+| `--chain-id <n>` | Chain ID (defaults to 31337 locally or the upstream chain ID on a fork) |
 | `--accounts <n>` | Number of funded accounts (default: 10) |
 | `--fork-url <url>` | Fork from an RPC endpoint |
 | `--fork-block-number <n>` | Pin fork to a specific block |

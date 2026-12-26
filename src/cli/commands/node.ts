@@ -26,8 +26,8 @@ const portOption = Options.integer("port").pipe(
 )
 
 const chainIdOption = Options.integer("chain-id").pipe(
-	Options.withDescription("Chain ID for the local devnet"),
-	Options.withDefault(31337),
+	Options.withDescription("Chain ID (default: 31337 locally, upstream chain ID when forking)"),
+	Options.optional,
 )
 
 const accountsOption = Options.integer("accounts").pipe(
@@ -198,7 +198,7 @@ export const nodeCommand = Command.make(
 
 			const { server, accounts } = yield* startNodeServer({
 				port,
-				chainId: BigInt(chainId),
+				...(chainId._tag === "Some" ? { chainId: BigInt(chainId.value) } : {}),
 				accounts: accountsCount,
 				...(forkUrlValue !== undefined ? { forkUrl: forkUrlValue } : {}),
 				...(forkBlockValue !== undefined ? { forkBlockNumber: forkBlockValue } : {}),
