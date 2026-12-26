@@ -62,6 +62,22 @@ export const ethBlockNumber =
 	(_params) =>
 		wrapErrors(blockNumberHandler(node)().pipe(Effect.map(bigintToHex)))
 
+// Accept both JSON-RPC names for the same bytes. A conflicting pair must
+// fail before a transaction reaches the node or changes its nonce.
+export const transactionData = ({
+	data,
+	input,
+}: Record<string, unknown>): Effect.Effect<{ data?: string }, InvalidParamsError> => {
+	if ((data != null && typeof data !== "string") || (input != null && typeof input !== "string")) {
+		return Effect.fail(new InvalidParamsError({ message: "data and input must be hex strings" }))
+	}
+	if (data != null && input != null && data.toLowerCase() !== input.toLowerCase()) {
+		return Effect.fail(new InvalidParamsError({ message: "data and input must contain the same bytes" }))
+	}
+	const bytes = data ?? input
+	return Effect.succeed(bytes == null ? {} : { data: bytes })
+}
+
 /** eth_call → hex return data from EVM execution. */
 export const ethCall =
 	(node: TevmNodeShape): Procedure =>
@@ -72,7 +88,7 @@ export const ethCall =
 				const result = yield* callHandler(node)({
 					...(typeof callObj.to === "string" ? { to: callObj.to } : {}),
 					...(typeof callObj.from === "string" ? { from: callObj.from } : {}),
-					...(typeof callObj.data === "string" ? { data: callObj.data } : {}),
+					...(yield* transactionData(callObj)),
 					...(callObj.value !== undefined ? { value: BigInt(callObj.value as string) } : {}),
 					...(callObj.gas !== undefined ? { gas: BigInt(callObj.gas as string) } : {}),
 				})
@@ -153,7 +169,7 @@ export const ethSendTransaction =
 						? { maxPriorityFeePerGas: BigInt(txObj.maxPriorityFeePerGas as string) }
 						: {}),
 					...(txObj.nonce !== undefined ? { nonce: BigInt(txObj.nonce as string) } : {}),
-					...(typeof txObj.data === "string" ? { data: txObj.data } : {}),
+					...(yield* transactionData(txObj)),
 				})
 				return result.hash
 			}),
@@ -299,7 +315,7 @@ export const ethEstimateGas =
 				const gas = yield* estimateGasHandler(node)({
 					...(typeof callObj.to === "string" ? { to: callObj.to } : {}),
 					...(typeof callObj.from === "string" ? { from: callObj.from } : {}),
-					...(typeof callObj.data === "string" ? { data: callObj.data } : {}),
+					...(yield* transactionData(callObj)),
 					...(callObj.value !== undefined ? { value: BigInt(callObj.value as string) } : {}),
 					...(callObj.gas !== undefined ? { gas: BigInt(callObj.gas as string) } : {}),
 				})

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
-import { expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
 const cli = resolve("dist/bin/chop.js")
 const preamble = "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.0;\n"
@@ -28,19 +28,17 @@ const start = (command: string, args: readonly string[]) => {
 	return {
 		stdout: () => stdout,
 		stderr: () => stderr,
-		waitFor: async (pattern: RegExp, read = () => stdout) => {
-			await expect
-				.poll(
-					() => {
-						if (launchError) throw launchError
-						if (child.exitCode !== null) throw new Error(`Process exited ${child.exitCode}: ${stderr}`)
-						return read().match(pattern)
-					},
-					{ timeout: 12_000 },
-				)
-				.not.toBeNull()
-			return read().match(pattern)
-		},
+		waitFor: (pattern: RegExp, read = () => stdout) =>
+			vi.waitFor(
+				() => {
+					if (launchError) throw launchError
+					if (child.exitCode !== null) throw new Error(`Process exited ${child.exitCode}: ${stderr}`)
+					const match = read().match(pattern)
+					if (!match) throw new Error(`Timed out waiting for ${pattern}: ${stderr}`)
+					return match
+				},
+				{ timeout: 12_000 },
+			),
 		stop: async () => {
 			child.kill("SIGTERM")
 			await ended
@@ -197,4 +195,114 @@ it("recompiles imported files and deploys each successful compile to Anvil", { t
 		await anvil.stop()
 		await rm(scratch, { recursive: true, force: true })
 	}
+})
+
+describe("packaged node JSON-RPC input calldata alias", () => {
+	type Receipt = { status: string; contractAddress: string; gasUsed: string; logs: unknown[] }
+
+	const word = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
+	const calldata = "0x010203"
+	const both = { data: calldata, input: calldata }
+
+	// MSTORE(0, CALLDATASIZE) RETURN(0, 32)
+	const sizeRuntime = "3660005260206000f3"
+	// SSTORE(0, CALLDATASIZE) LOG1(0, 0, topic = CALLDATASIZE) STOP
+	const recorderRuntime = "366000553660006000a100"
+	// SSTORE(0, CALLDATASIZE), then REVERT(0, 0) if calldata is non-empty, otherwise STOP
+	const guardRuntime = "3660005536600957005b60006000fd"
+
+	// SSTORE(0, 42) CODECOPY(0, 0x11, size) RETURN(0, size)
+	const initcode = (runtime: string) => {
+		const size = (runtime.length / 2).toString(16).padStart(2, "0")
+		return `0x602a60005560${size}601160003960${size}6000f3${runtime}`
+	}
+
+	let node: ReturnType<typeof start>
+	let url: string
+	let from: string | undefined
+	let sizeReader: string
+
+	const transact = async (tx: Record<string, unknown>) => {
+		const hash = await rpc(url, "eth_sendTransaction", [{ from, ...tx }])
+		return (await rpc(url, "eth_getTransactionReceipt", [hash])) as Receipt
+	}
+	// Fixtures deploy through legacy data, so an input regression fails only the tests that cover it.
+	const deploy = async (runtime: string) => {
+		const receipt = await transact({ data: initcode(runtime) })
+		expect(receipt.status).toBe("0x1")
+		return receipt.contractAddress
+	}
+	const slot0 = (address: string) => rpc(url, "eth_getStorageAt", [address, word(0), "latest"])
+	const estimate = async (tx: Record<string, unknown>) =>
+		BigInt((await rpc(url, "eth_estimateGas", [{ from, ...tx }])) as string)
+
+	beforeAll(async () => {
+		node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		url = `http://127.0.0.1:${port}`
+		from = ((await rpc(url, "eth_accounts")) as string[])[0]
+		sizeReader = await deploy(sizeRuntime)
+	}, 20_000)
+
+	afterAll(async () => {
+		await node?.stop()
+	})
+
+	it("eth_sendTransaction deploys code and constructor storage from input only", async () => {
+		const { status, contractAddress } = await transact({ input: initcode(sizeRuntime) })
+		expect(status).toBe("0x1")
+		expect(contractAddress).toMatch(/^0x[0-9a-f]{40}$/)
+		expect(await rpc(url, "eth_getCode", [contractAddress, "latest"])).toBe(`0x${sizeRuntime}`)
+		expect(await slot0(contractAddress)).toBe(word(42))
+	})
+
+	it.each([
+		["input only", { input: calldata }],
+		["legacy data only", { data: calldata }],
+		["matching data and input", both],
+	])("eth_call forwards %s", async (_name, fields) => {
+		expect(await rpc(url, "eth_call", [{ to: sizeReader, ...fields }, "latest"])).toBe(word(3))
+	})
+
+	it("eth_estimateGas prices contract calls the same for input, data and both", async () => {
+		const legacy = await estimate({ to: sizeReader, data: calldata })
+		expect(legacy).toBeGreaterThan(await estimate({ to: sizeReader }))
+		expect(await estimate({ to: sizeReader, input: calldata })).toBe(legacy)
+		expect(await estimate({ to: sizeReader, ...both })).toBe(legacy)
+	})
+
+	it("eth_estimateGas prices input-only deployment as contract creation", async () => {
+		// CODECOPY(0, 0x0c, 9) RETURN(0, 9)
+		const init = `0x6009600c60003960096000f3${sizeRuntime}`
+		const gas = await estimate({ input: init })
+		expect(gas).toBe(await estimate({ data: init }))
+		// 21,000 base + 32,000 creation, before calldata, execution and code deposit
+		expect(gas).toBeGreaterThan(53_000n)
+	})
+
+	it.each([
+		["input only", { input: calldata }],
+		["matching data and input", both],
+	])("eth_sendTransaction writes storage and emits one event from %s", async (_name, fields) => {
+		const recorder = await deploy(recorderRuntime)
+		expect(await transact({ to: recorder, ...fields })).toMatchObject({
+			status: "0x1",
+			logs: [{ address: recorder, topics: [word(3)], data: "0x" }],
+		})
+		expect(await slot0(recorder)).toBe(word(3))
+	})
+
+	it("eth_sendTransaction takes the revert branch on input and rolls back storage", async () => {
+		const guard = await deploy(guardRuntime)
+		expect(await transact({ to: guard, input: calldata })).toMatchObject({ status: "0x0", logs: [] })
+		expect(await slot0(guard)).toBe(word(42))
+	})
+
+	it("eth_sendTransaction charges the same receipt gas for input and data", async () => {
+		const empty = await transact({ to: sizeReader })
+		const legacy = await transact({ to: sizeReader, data: calldata })
+		const alias = await transact({ to: sizeReader, input: calldata })
+		expect(BigInt(legacy.gasUsed)).toBeGreaterThan(BigInt(empty.gasUsed))
+		expect(alias.gasUsed).toBe(legacy.gasUsed)
+	})
 })
