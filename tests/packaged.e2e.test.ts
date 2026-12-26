@@ -1,5 +1,5 @@
-import { execFileSync, spawn } from "node:child_process"
-import { mkdtemp, rename, rm, writeFile } from "node:fs/promises"
+import { execFileSync, spawn, spawnSync } from "node:child_process"
+import { cp, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
@@ -57,6 +57,31 @@ const rpc = async (url: string, method: string, params: readonly unknown[] = [])
 	expect(body.error).toBeUndefined()
 	return body.result
 }
+
+it("prints --version from dist without loading commands or Effect", async () => {
+	const scratch = await mkdtemp(join(tmpdir(), "chop-version-"))
+	try {
+		// A version query must work even when only the shipped files are present.
+		await cp(resolve("dist"), join(scratch, "dist"), { recursive: true })
+		await cp(resolve("package.json"), join(scratch, "package.json"))
+		const { version } = JSON.parse(await readFile(join(scratch, "package.json"), "utf8")) as { version: string }
+		const run = spawnSync(process.execPath, [join(scratch, "dist/bin/chop.js"), "--version"], {
+			cwd: scratch,
+			encoding: "utf8",
+			timeout: 10_000,
+		})
+		expect(run.stderr).toBe("")
+		expect(run.status).toBe(0)
+		expect(run.stdout).toBe(`${version}\n\n`)
+	} finally {
+		await rm(scratch, { recursive: true, force: true })
+	}
+})
+
+it("keeps help precedence when --version is combined with --help", () => {
+	const help = execFileSync(process.execPath, [cli, "--version", "--help"], { encoding: "utf8" })
+	expect(help).toContain("Ethereum Swiss Army knife")
+})
 
 it("packs the CLI and MCP binaries and serves MCP over stdio", async () => {
 	const result = JSON.parse(

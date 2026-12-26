@@ -24,7 +24,7 @@ The audit unit is a complete source module. The inventory includes runtime code 
 | Source | Tier | Evidence | SHA-256 | Reviewed behavior |
 |---|---|---|---|---|
 | bin/chop-mcp.ts | [ARG] | — | 35c50523a4edf880cad9909280167b187843a6cc97a5a725800f1110385d4c2c | MCP entry point gives its stdio peer access to the registered tool set. |
-| bin/chop.ts | [ARG] | — | cc645d2970d19f7ce3fc7bbd1c2a9bff0830be819c3c95869b2906b4badb0e1c | Process entry point binds user arguments to the CLI runtime. |
+| bin/chop.ts | [TEST] | tests/packaged.e2e.test.ts#prints --version from dist without loading commands or Effect | 92115de8e78d4d50d803d9d9a1ed95a69d700bbf3416a7a5da3ac96d7a333a9b | A standalone version request loads package metadata alone. Other arguments go through the CLI parser. |
 | src/blockchain/block-store.ts | [TEST] | src/blockchain/block-store.test.ts#put block → get by hash → matches | 3b5cc6063675d2543ed8b0c48534f5271604c9e44b9ca7aa51a4ca8d57d457c9 | Put block → get by hash → matches. |
 | src/blockchain/blockchain.ts | [TEST] | src/blockchain/blockchain.test.ts#initGenesis stores genesis block and sets it as head | b79b68acef30a2e8e7f373824d51cad5e7e0ae2877fbe2f875b4819b79358c70 | InitGenesis stores genesis block and sets it as head. |
 | src/blockchain/errors.ts | [TEST] | src/blockchain/errors.test.ts#can be caught with Effect.catchTag | 3e80c9ca9cc08034e3ed50017150520e5a19aa8efda150917f8446b1444e7f12 | Can be caught with Effect.catchTag. |
