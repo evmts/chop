@@ -108,8 +108,8 @@ const buildBlock = (
 	// 4. Compute timestamp
 	const blockTimestamp = computeTimestamp(parent, options, isFirstBlock)
 
-	// 5. Create block
-	const blockHash = `0x${blockNumber.toString(16).padStart(64, "0")}`
+	// 5. Synthetic hashes start at 1 for genesis. Keep every height in its own slot.
+	const blockHash = `0x${(blockNumber + 1n).toString(16).padStart(64, "0")}`
 	const block: Block = {
 		hash: blockHash,
 		parentHash: parent.hash,

@@ -542,3 +542,58 @@ it("evm_revert restores head, blocks, transactions and the pending pool", { time
 		await node.stop()
 	}
 })
+
+it("keeps genesis distinct from mined blocks by number and hash", { timeout: 20_000 }, async () => {
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+	try {
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		const url = `http://127.0.0.1:${port}`
+		const byNumber = async (number: string) =>
+			(await rpc(url, "eth_getBlockByNumber", [number, false])) as { hash: string }
+		const byHash = (hash: string) => rpc(url, "eth_getBlockByHash", [hash, false])
+
+		const genesis = await byNumber("0x0")
+		expect(genesis).toMatchObject({ number: "0x0", hash: expect.any(String), transactions: [] })
+
+		// The transfer automines block 1, then evm_mine adds an empty block 2.
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+		const to = `0x${"11".repeat(20)}`
+		const txHash = await rpc(url, "eth_sendTransaction", [{ from, to, value: "0x1" }])
+		await rpc(url, "evm_mine")
+
+		const [first, second] = await Promise.all([byNumber("0x1"), byNumber("0x2")])
+		expect(first).toMatchObject({
+			number: "0x1",
+			hash: expect.any(String),
+			parentHash: genesis.hash,
+			transactions: [txHash],
+		})
+		expect(second).toMatchObject({
+			number: "0x2",
+			hash: expect.any(String),
+			parentHash: first.hash,
+			transactions: [],
+		})
+		expect(new Set([genesis.hash, first.hash, second.hash]).size).toBe(3)
+
+		// Mining must not change genesis, and each hash must resolve to its own block.
+		expect(await byNumber("0x0")).toEqual(genesis)
+		expect(await Promise.all([genesis, first, second].map(({ hash }) => byHash(hash)))).toEqual([
+			genesis,
+			first,
+			second,
+		])
+
+		const [transaction, receipt, balance] = await Promise.all([
+			rpc(url, "eth_getTransactionByHash", [txHash]),
+			rpc(url, "eth_getTransactionReceipt", [txHash]),
+			rpc(url, "eth_getBalance", [to, "latest"]),
+		])
+		const inclusion = { blockHash: first.hash, blockNumber: "0x1" }
+		expect(transaction).toMatchObject({ hash: txHash, ...inclusion })
+		expect(receipt).toMatchObject({ transactionHash: txHash, status: "0x1", ...inclusion })
+		expect(balance).toBe("0x1")
+	} finally {
+		await node.stop()
+	}
+})
