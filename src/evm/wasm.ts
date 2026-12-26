@@ -615,6 +615,21 @@ const runMiniEvm = (
 					}
 				}
 
+				case 0x30: // ADDRESS
+				case 0x32: // ORIGIN
+				case 0x33: {
+					// CALLER
+					// This interpreter runs only the top frame. Nested calls would need a distinct origin.
+					const source = opcode === 0x30 ? params.address : params.caller
+					if (source && source.length !== 20) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: expected a 20-byte address` }))
+					}
+					stack.push(source ? bytesToBigint(source) : 0n)
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
 				case 0x31: {
 					// BALANCE
 					const addr = stack.pop()

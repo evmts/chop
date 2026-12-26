@@ -910,3 +910,124 @@ it.each([false, true])(
 		}
 	},
 )
+
+describe("packaged top-level address context", () => {
+	let node: ReturnType<typeof start>
+	let url: string
+	let senders: [string, string]
+	let target: string
+	let other: string
+	const zero = `0x${"00".repeat(20)}`
+	// Every frame here is top level, so CALLER and ORIGIN must both equal the sender.
+	const runtime = [
+		"30600055", // ADDRESS PUSH1 0 SSTORE: slot 0 = ADDRESS
+		"33600155", // CALLER PUSH1 1 SSTORE: slot 1 = CALLER
+		"32600255", // ORIGIN PUSH1 2 SSTORE: slot 2 = ORIGIN
+		"30600052", // ADDRESS PUSH1 0x00 MSTORE
+		"33602052", // CALLER PUSH1 0x20 MSTORE
+		"32604052", // ORIGIN PUSH1 0x40 MSTORE
+		"60606000f3", // PUSH1 0x60 PUSH1 0 RETURN: return the three words
+	].join("")
+	const init = [
+		"0x",
+		"30600355", // ADDRESS PUSH1 3 SSTORE: slot 3 = constructor ADDRESS
+		"33600455", // CALLER PUSH1 4 SSTORE: slot 4 = constructor CALLER
+		"32600555", // ORIGIN PUSH1 5 SSTORE: slot 5 = constructor ORIGIN
+		"601d6018600039", // CODECOPY(dest = 0, offset = 0x18, size = 0x1d): copy the runtime
+		"601d6000f3", // RETURN(0, 0x1d): deploy the runtime
+		runtime,
+	].join("")
+
+	const word = (hex: string) => hex.slice(2).toLowerCase().padStart(64, "0")
+	const words = (contract: string, sender: string) => [contract, sender, sender].map((value) => `0x${word(value)}`)
+	const packed = (contract: string, sender: string) => `0x${[contract, sender, sender].map(word).join("")}`
+	const slots = (contract: string, first: number) =>
+		Promise.all(
+			[0, 1, 2].map((i) =>
+				rpc(url, "eth_getStorageAt", [contract, `0x${(first + i).toString(16).padStart(64, "0")}`, "latest"]),
+			),
+		)
+	const transact = async (tx: Record<string, unknown>) => {
+		const hash = await rpc(url, "eth_sendTransaction", [tx])
+		return (await rpc(url, "eth_getTransactionReceipt", [hash])) as { status: string; contractAddress: string }
+	}
+	const empty = Array(3).fill(`0x${"0".repeat(64)}`)
+
+	const deploy = async (from: string) => {
+		const { status, contractAddress } = await transact({ from, data: init })
+		expect(status).toBe("0x1")
+		return contractAddress
+	}
+	beforeAll(async () => {
+		node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "2"])
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		url = `http://127.0.0.1:${port}`
+		senders = (await rpc(url, "eth_accounts")) as [string, string]
+		expect(senders[0]).not.toBe(senders[1])
+		target = await deploy(senders[0])
+		other = await deploy(senders[1])
+	}, 30_000)
+	afterAll(async () => {
+		await node?.stop()
+	})
+
+	it("installs code with each constructor's own address and deployer", async () => {
+		expect(target).not.toBe(other)
+		for (const [address, from] of [
+			[target, senders[0]],
+			[other, senders[1]],
+		] as const) {
+			expect(await rpc(url, "eth_getCode", [address, "latest"])).toBe(`0x${runtime}`)
+			expect(await slots(address, 3)).toEqual(words(address, from))
+		}
+	})
+
+	for (const index of [0, 1] as const) {
+		it(`reads the deployed address and account ${index} through eth_call without persisting writes`, async () => {
+			const from = senders[index]
+			expect(await rpc(url, "eth_call", [{ from, to: target }, "latest"])).toBe(packed(target, from))
+			expect(await slots(target, 0)).toEqual(empty)
+		})
+		it(`traces contract and sender reads for account ${index} without persisting writes`, async () => {
+			const from = senders[index]
+			const trace = (await rpc(url, "debug_traceCall", [{ from, to: target }, "latest"])) as {
+				failed: boolean
+				returnValue: string
+				structLogs: { op: string }[]
+			}
+			expect(trace).toMatchObject({ failed: false, returnValue: packed(target, from) })
+			const reads = trace.structLogs.map(({ op }) => op).filter((op) => /^(ADDRESS|CALLER|ORIGIN)$/.test(op))
+			expect(reads).toEqual(["ADDRESS", "CALLER", "ORIGIN", "ADDRESS", "CALLER", "ORIGIN"])
+			expect(await slots(target, 0)).toEqual(empty)
+		})
+	}
+
+	it("defaults both sender opcodes to zero when eth_call omits from", async () => {
+		expect(await rpc(url, "eth_call", [{ to: target }, "latest"])).toBe(packed(target, zero))
+	})
+	it("keeps the deployed address when debug_traceCall omits from", async () => {
+		expect(await rpc(url, "debug_traceCall", [{ to: target }, "latest"])).toMatchObject({
+			failed: false,
+			returnValue: packed(target, zero),
+		})
+	})
+	it("keeps the sender when raw code has no target", async () => {
+		const from = senders[1]
+		expect(await rpc(url, "eth_call", [{ from, data: `0x${runtime}` }, "latest"])).toBe(packed(zero, from))
+	})
+	it("returns all zero words for a raw trace with no addresses", async () => {
+		expect(await rpc(url, "debug_traceCall", [{ data: `0x${runtime}` }, "latest"])).toMatchObject({
+			failed: false,
+			returnValue: packed(zero, zero),
+		})
+	})
+
+	it("commits each transaction's sender to the right contract without overwriting constructor storage", async () => {
+		for (const from of senders) {
+			expect((await transact({ from, to: other, data: "0x" })).status).toBe("0x1")
+			expect(await slots(other, 0)).toEqual(words(other, from))
+		}
+		expect(await slots(other, 3)).toEqual(words(other, senders[1]))
+		expect(await slots(target, 0)).toEqual(empty)
+	})
+})

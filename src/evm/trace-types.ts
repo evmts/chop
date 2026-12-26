@@ -17,7 +17,10 @@ export const OPCODE_NAMES: Record<number, string> = {
 	21: "ISZERO",
 	25: "NOT",
 	28: "SHR",
+	48: "ADDRESS",
 	49: "BALANCE",
+	50: "ORIGIN",
+	51: "CALLER",
 	52: "CALLVALUE",
 	53: "CALLDATALOAD",
 	54: "CALLDATASIZE",
@@ -52,7 +55,10 @@ export const OPCODE_GAS_COSTS: Record<number, bigint> = {
 	21: 3n, // ISZERO
 	25: 3n, // NOT
 	28: 3n, // SHR
+	48: 2n, // ADDRESS
 	49: 100n, // BALANCE
+	50: 2n, // ORIGIN
+	51: 2n, // CALLER
 	52: 2n, // CALLVALUE
 	53: 3n, // CALLDATALOAD
 	54: 2n, // CALLDATASIZE

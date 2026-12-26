@@ -72,5 +72,19 @@
       "end": "stack.push(value)",
       "sha256": "e545fb9f09f212348274a13d095446e5dceb7702f38621cd3c0ba2d0a4dc12f6"
     }
+  ],
+  "context": [
+    {
+      "path": "src/evm/wasm.ts",
+      "start": "case 0x30: // ADDRESS",
+      "end": "gasUsed += gasCost",
+      "sha256": "9effac17d58ba8025d22c3bdb0e86579c0bc57f8549f29726ddbde2b9602778e"
+    },
+    {
+      "path": "src/evm/conversions.ts",
+      "start": "export const bytesToBigint =",
+      "end": "return result\n}",
+      "sha256": "0b6e8770d11297418fbff82a0114520251be94c714ab0943d6e159e95f1a23d9"
+    }
   ]
 }
