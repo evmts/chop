@@ -21,7 +21,7 @@ import { resolveForkConfig } from "./fork/fork-config.js"
 import { ForkWorldStateLive } from "./fork/fork-state.js"
 import { HttpTransportLive, HttpTransportService } from "./fork/http-transport.js"
 import { type ImpersonationManagerApi, makeImpersonationManager } from "./impersonation-manager.js"
-import { MiningService, MiningServiceLive } from "./mining.js"
+import { MiningService, MiningServiceLive, syntheticBlockHash } from "./mining.js"
 import type { MiningServiceApi } from "./mining.js"
 import type { NodeConfig } from "./node-config.js"
 import { makeNodeConfig } from "./node-config.js"
@@ -41,6 +41,8 @@ export interface TevmNodeShape {
 	readonly hostAdapter: HostAdapterShape
 	/** Blockchain service (chain head, block storage). */
 	readonly blockchain: BlockchainApi
+	/** Earliest stored height on a fork, including a fork at block zero. */
+	readonly forkBlockNumber?: bigint
 	/** Hardfork feature flags. */
 	readonly releaseSpec: ReleaseSpecShape
 	/** Transaction pool (pending transactions and receipts). */
@@ -106,7 +108,7 @@ export class TevmNodeService extends Context.Tag("TevmNode")<TevmNodeService, Te
 
 const TevmNodeLive = (
 	options: NodeOptions = {},
-	isFork = false,
+	forkBlockNumber?: bigint,
 ): Layer.Layer<
 	TevmNodeService,
 	never,
@@ -123,11 +125,12 @@ const TevmNodeLive = (
 			const mining = yield* MiningService
 			const chainId = options.chainId ?? 31337n
 
-			// Initialize genesis block
+			// Fork state is pinned to this height. Earlier headers are not stored locally.
+			const firstHeight = forkBlockNumber ?? 0n
 			const genesisBlock: Block = {
-				hash: `0x${"00".repeat(31)}01`,
+				hash: syntheticBlockHash(firstHeight),
 				parentHash: `0x${"00".repeat(32)}`,
-				number: 0n,
+				number: firstHeight,
 				timestamp: BigInt(Math.floor(Date.now() / 1000)),
 				gasLimit: 30_000_000n,
 				gasUsed: 0n,
@@ -187,7 +190,7 @@ const TevmNodeLive = (
 				accountLock.withPermits(1)(
 					Effect.uninterruptible(
 						Effect.gen(function* () {
-							if (isFork) {
+							if (forkBlockNumber !== undefined) {
 								return yield* Effect.fail(
 									new AccountRegenerationError({
 										message: "Account regeneration is available on local nodes only",
@@ -220,6 +223,7 @@ const TevmNodeLive = (
 				impersonationManager,
 				filterManager,
 				chainId,
+				...(forkBlockNumber !== undefined ? { forkBlockNumber } : {}),
 				get accounts() {
 					return accounts
 				},
@@ -321,7 +325,7 @@ export const TevmNode = {
 				...(options.wasmPath !== undefined ? { wasmPath: options.wasmPath } : {}),
 			}
 
-			return TevmNodeLive(nodeOpts, true).pipe(
+			return TevmNodeLive(nodeOpts, config.blockNumber).pipe(
 				Layer.provide(forkSharedSubLayers(nodeOpts, config.blockNumber)),
 				Layer.provide(transportLayer),
 				Layer.provide(EvmWasmLive(options.wasmPath, options.hardfork)),
@@ -358,7 +362,7 @@ export const TevmNode = {
 				...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
 			}
 
-			return TevmNodeLive(nodeOpts, true).pipe(
+			return TevmNodeLive(nodeOpts, config.blockNumber).pipe(
 				Layer.provide(forkSharedSubLayers(nodeOpts, config.blockNumber)),
 				Layer.provide(transportLayer),
 				Layer.provide(EvmWasmTest),
@@ -373,7 +377,7 @@ export const TevmNode = {
 		options: NodeOptions & { readonly blockNumber: bigint },
 		transportLayer: Layer.Layer<HttpTransportService>,
 	): Layer.Layer<TevmNodeService> =>
-		TevmNodeLive(options, true).pipe(
+		TevmNodeLive(options, options.blockNumber).pipe(
 			Layer.provide(forkSharedSubLayers(options, options.blockNumber)),
 			Layer.provide(transportLayer),
 			Layer.provide(EvmWasmTest),

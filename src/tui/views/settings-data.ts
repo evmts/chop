@@ -60,11 +60,6 @@ export const getSettingsData = (node: TevmNodeShape): Effect.Effect<SettingsView
 		// Read hardfork from release spec
 		const hardfork = node.releaseSpec.hardfork
 
-		// Fork block: genesis block number > 0 means fork mode
-		const genesisBlock = yield* node.blockchain.getBlockByNumber(0n).pipe(Effect.catchAll(() => Effect.succeed(null)))
-		const forkBlock =
-			rpcUrl !== undefined && genesisBlock !== null && genesisBlock.number > 0n ? genesisBlock.number : undefined
-
 		return {
 			chainId,
 			hardfork,
@@ -74,7 +69,7 @@ export const getSettingsData = (node: TevmNodeShape): Effect.Effect<SettingsView
 			baseFee,
 			minGasPrice,
 			forkUrl: rpcUrl,
-			forkBlock,
+			forkBlock: node.forkBlockNumber,
 		}
 	}).pipe(
 		Effect.catchAll(() =>

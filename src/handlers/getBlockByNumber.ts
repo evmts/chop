@@ -44,7 +44,7 @@ export const getBlockByNumberHandler =
 
 				case "earliest":
 					return yield* node.blockchain
-						.getBlockByNumber(0n)
+						.getBlockByNumber(node.forkBlockNumber ?? 0n)
 						.pipe(Effect.catchTag("BlockNotFoundError", () => Effect.succeed(null as Block | null)))
 
 				default: {

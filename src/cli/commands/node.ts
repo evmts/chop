@@ -165,9 +165,7 @@ export const startNodeServer = (
 				server: { ...server, close },
 				accounts: node.accounts,
 				close,
-				...(options.forkUrl !== undefined && options.forkBlockNumber !== undefined
-					? { forkBlockNumber: options.forkBlockNumber }
-					: {}),
+				...(node.forkBlockNumber !== undefined ? { forkBlockNumber: node.forkBlockNumber } : {}),
 			}
 		}).pipe(Effect.onError(() => dispose))
 	})
@@ -196,7 +194,11 @@ export const nodeCommand = Command.make(
 			const forkUrlValue = forkUrl._tag === "Some" ? forkUrl.value : undefined
 			const forkBlockValue = forkBlockNumber._tag === "Some" ? BigInt(forkBlockNumber.value) : undefined
 
-			const { server, accounts } = yield* startNodeServer({
+			const {
+				server,
+				accounts,
+				forkBlockNumber: resolvedHeight,
+			} = yield* startNodeServer({
 				port,
 				...(chainId._tag === "Some" ? { chainId: BigInt(chainId.value) } : {}),
 				accounts: accountsCount,
@@ -205,7 +207,7 @@ export const nodeCommand = Command.make(
 			})
 
 			// Print startup banner
-			yield* Console.log(formatBanner(server.port, accounts, forkUrlValue, forkBlockValue))
+			yield* Console.log(formatBanner(server.port, accounts, forkUrlValue, resolvedHeight))
 
 			// Block until interrupted (Ctrl+C)
 			yield* Effect.never.pipe(

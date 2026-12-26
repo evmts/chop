@@ -93,20 +93,16 @@ export const getLogsHandler =
 				fromBlockNum = block.number
 				toBlockNum = block.number
 			} else {
-				fromBlockNum = params.fromBlock
-					? params.fromBlock === "latest" || params.fromBlock === "pending"
-						? head.number
-						: params.fromBlock === "earliest"
-							? 0n
-							: BigInt(params.fromBlock)
-					: head.number
-				toBlockNum = params.toBlock
-					? params.toBlock === "latest" || params.toBlock === "pending"
-						? head.number
-						: params.toBlock === "earliest"
-							? 0n
-							: BigInt(params.toBlock)
-					: head.number
+				const first = node.forkBlockNumber ?? 0n
+				const resolve = (tag?: string) => {
+					if (!tag || tag === "latest" || tag === "pending") return head.number
+					return tag === "earliest" ? first : BigInt(tag)
+				}
+				const from = resolve(params.fromBlock)
+				const to = resolve(params.toBlock)
+				// Scan only the intersection with local history, even for explicit numeric ranges.
+				fromBlockNum = from < first ? first : from
+				toBlockNum = to > head.number ? head.number : to
 			}
 
 			// Collect logs from blocks in range

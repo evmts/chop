@@ -352,9 +352,11 @@ export const ethFeeHistory =
 
 				const baseFeePerGas: string[] = []
 				const gasUsedRatio: number[] = []
-				const oldestBlock = head.number - BigInt(Math.min(blockCount, Number(head.number) + 1)) + 1n
+				const first = node.forkBlockNumber ?? 0n
+				const count = Math.min(blockCount, Number(head.number - first + 1n))
+				const oldestBlock = head.number - BigInt(count) + 1n
 
-				for (let i = 0; i < Math.min(blockCount, Number(head.number) + 1); i++) {
+				for (let i = 0; i < count; i++) {
 					const blockNum = oldestBlock + BigInt(i)
 					const block = yield* node.blockchain
 						.getBlockByNumber(blockNum)
