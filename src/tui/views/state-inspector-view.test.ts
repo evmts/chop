@@ -2,9 +2,9 @@ import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
 import {
-	type StateInspectorViewState,
 	buildFlatTree,
 	initialStateInspectorState,
+	type StateInspectorViewState,
 	stateInspectorReduce,
 } from "./StateInspector.js"
 import type { AccountTreeNode } from "./state-inspector-data.js"

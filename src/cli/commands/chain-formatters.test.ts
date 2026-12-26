@@ -10,7 +10,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { type TestServer, runCli, startTestServer } from "../test-helpers.js"
+import { runCli, startTestServer, type TestServer } from "../test-helpers.js"
 
 // ============================================================================
 // Shared server — one test server for all tests in this file

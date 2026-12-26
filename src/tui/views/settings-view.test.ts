@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
-import { SETTINGS_FIELDS, type SettingsViewState, initialSettingsState, settingsReduce } from "./Settings.js"
+import { initialSettingsState, SETTINGS_FIELDS, type SettingsViewState, settingsReduce } from "./Settings.js"
 import type { SettingsViewData } from "./settings-data.js"
 
 /** Helper to create valid SettingsViewData. */

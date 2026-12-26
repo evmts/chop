@@ -11,7 +11,7 @@ import { addCommas } from "./dashboard-format.js"
 // Re-exports from dashboard-format for convenience
 // ---------------------------------------------------------------------------
 
-export { truncateHash, formatWei, formatTimestamp, formatGas, addCommas } from "./dashboard-format.js"
+export { addCommas, formatGas, formatTimestamp, formatWei, truncateHash } from "./dashboard-format.js"
 
 // ---------------------------------------------------------------------------
 // Block number formatting

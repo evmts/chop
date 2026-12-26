@@ -50,12 +50,7 @@ export class CallRevertedError extends Data.TaggedError("CallRevertedError")<{
 
 /** Union of all JSON-RPC error types. */
 export type RpcError =
-	| ParseError
-	| InvalidRequestError
-	| MethodNotFoundError
-	| InvalidParamsError
-	| InternalError
-	| CallRevertedError
+	ParseError | InvalidRequestError | MethodNotFoundError | InvalidParamsError | InternalError | CallRevertedError
 
 // ---------------------------------------------------------------------------
 // Helpers

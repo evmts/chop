@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect } from "vitest"
 import { hexToBytes } from "../../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
-import { type TestServer, runCli, startTestServer } from "../test-helpers.js"
+import { runCli, startTestServer, type TestServer } from "../test-helpers.js"
 import {
 	balanceHandler,
 	blockNumberHandler,

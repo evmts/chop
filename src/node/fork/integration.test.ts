@@ -12,14 +12,12 @@
 import { describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { expect } from "vitest"
-import { bytesToBigint } from "../../evm/conversions.js"
-import { hexToBytes } from "../../evm/conversions.js"
+import { bytesToBigint, hexToBytes } from "../../evm/conversions.js"
 import { ethGetFilterChanges, ethNewBlockFilter } from "../../procedures/eth.js"
+import { methodRouter } from "../../procedures/router.js"
 import { EMPTY_CODE_HASH } from "../../state/account.js"
 import { getBlocksData } from "../../tui/views/blocks-data.js"
 import { getSettingsData } from "../../tui/views/settings-data.js"
-
-import { methodRouter } from "../../procedures/router.js"
 import { TevmNode, TevmNodeService, type TevmNodeShape } from "../index.js"
 import { type HttpTransportApi, HttpTransportService } from "./http-transport.js"
 

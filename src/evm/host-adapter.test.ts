@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { expect } from "vitest"
-import { type Account, EMPTY_ACCOUNT, accountEquals } from "../state/account.js"
+import { type Account, accountEquals, EMPTY_ACCOUNT } from "../state/account.js"
 import { WorldStateService, WorldStateTest } from "../state/world-state.js"
 import { bytesToBigint, bytesToHex, hexToBytes } from "./conversions.js"
 import { HostAdapterLive, HostAdapterService, HostAdapterTest } from "./host-adapter.js"

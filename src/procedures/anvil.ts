@@ -13,7 +13,7 @@ import { setNonceHandler } from "../handlers/setNonce.js"
 import { setStorageAtHandler } from "../handlers/setStorageAt.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { wrapErrors } from "./errors.js"
-import { type Procedure, bigintToHex, parseStorageSlot } from "./eth.js"
+import { bigintToHex, type Procedure, parseStorageSlot } from "./eth.js"
 
 // ---------------------------------------------------------------------------
 // Procedures

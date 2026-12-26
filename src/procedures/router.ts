@@ -28,8 +28,6 @@ import {
 import { debugTraceBlockByHash, debugTraceBlockByNumber, debugTraceCall, debugTraceTransaction } from "./debug.js"
 import { type CallRevertedError, type InternalError, type InvalidParamsError, MethodNotFoundError } from "./errors.js"
 import {
-	type Procedure,
-	type ProcedureResult,
 	ethAccounts,
 	ethBlockNumber,
 	ethCall,
@@ -60,6 +58,8 @@ import {
 	ethSendTransaction,
 	ethSign,
 	ethUninstallFilter,
+	type Procedure,
+	type ProcedureResult,
 } from "./eth.js"
 import {
 	evmIncreaseTime,

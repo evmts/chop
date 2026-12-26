@@ -13,7 +13,7 @@ import { addCommas } from "./dashboard-format.js"
 // Re-exports from dashboard-format for convenience
 // ---------------------------------------------------------------------------
 
-export { addCommas, truncateAddress, truncateHash, formatWei, formatGas, formatTimestamp } from "./dashboard-format.js"
+export { addCommas, formatGas, formatTimestamp, formatWei, truncateAddress, truncateHash } from "./dashboard-format.js"
 
 // ---------------------------------------------------------------------------
 // Call type formatting
