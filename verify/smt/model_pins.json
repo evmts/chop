@@ -64,5 +64,13 @@
       "end": "const succeeded =",
       "sha256": "6fabc4c099b2be662d2cd19f30384cfb005150cf6f573ee44e1aba10706b8e53"
     }
+  ],
+  "stack": [
+    {
+      "path": "src/evm/wasm.ts",
+      "start": "const depth = (opcode & 0x0f) + 1",
+      "end": "stack.push(value)",
+      "sha256": "e545fb9f09f212348274a13d095446e5dceb7702f38621cd3c0ba2d0a4dc12f6"
+    }
   ]
 }

@@ -971,3 +971,76 @@ it("mines by gas price across senders while keeping each sender's nonce order", 
 		await node.stop()
 	}
 })
+
+it.each([false, true])(
+	"runs an optimized solc 0.8.39 contract through packaged chop node (viaIR: %s)",
+	{ timeout: 60_000 },
+	async (viaIR) => {
+		const solc = (await import("solc")).default
+		const input = {
+			language: "Solidity",
+			sources: {
+				"Counter.sol": {
+					content: `${preamble} contract Counter { uint public number; event Set(uint value); function set(uint value) external { require(value < 100); number = value; emit Set(value); } }`,
+				},
+			},
+			settings: {
+				optimizer: { enabled: true, runs: 200 },
+				viaIR,
+				evmVersion: "shanghai",
+				metadata: { appendCBOR: false },
+				outputSelection: { "*": { "": ["ast"], "*": ["evm.bytecode.object", "evm.deployedBytecode.object"] } },
+			},
+		}
+		const output = JSON.parse(solc.compile(JSON.stringify(input)))
+		expect((output.errors ?? []).filter((e: { severity: string }) => e.severity === "error")).toEqual([])
+		const { bytecode, deployedBytecode } = output.contracts["Counter.sol"].Counter.evm
+		const runtime = `0x${deployedBytecode.object}`
+		expect(runtime).toMatch(/^0x(?:[0-9a-f]{2})+$/)
+
+		const topic = `0x${
+			output.sources["Counter.sol"].ast.nodes
+				.find((n: { nodeType: string }) => n.nodeType === "ContractDefinition")
+				.nodes.find((n: { nodeType: string }) => n.nodeType === "EventDefinition").eventSelector
+		}`
+
+		const word = (value: number) => value.toString(16).padStart(64, "0")
+		const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+		try {
+			const url = `http://${(await node.waitFor(/(127\.0\.0\.1:\d+)/))?.[1]}`
+			const [from] = (await rpc(url, "eth_accounts")) as string[]
+			const deployHash = await rpc(url, "eth_sendTransaction", [{ from, data: `0x${bytecode.object}` }])
+			const receipt = (await rpc(url, "eth_getTransactionReceipt", [deployHash])) as {
+				status: string
+				contractAddress: string
+			}
+			expect(receipt.status).toBe("0x1")
+			const address = receipt.contractAddress
+			expect(address).toMatch(/^0x[0-9a-f]{40}$/)
+			expect(await rpc(url, "eth_getCode", [address, "latest"])).toBe(runtime)
+
+			const expectNumber = async (value: number) => {
+				expect(await rpc(url, "eth_call", [{ to: address, data: "0x8381f58a" }, "latest"])).toBe(`0x${word(value)}`)
+				expect(await rpc(url, "eth_getStorageAt", [address, `0x${word(0)}`, "latest"])).toBe(`0x${word(value)}`)
+			}
+			const set = async (value: number) => {
+				const hash = await rpc(url, "eth_sendTransaction", [{ from, to: address, data: `0x60fe47b1${word(value)}` }])
+				return { hash, receipt: await rpc(url, "eth_getTransactionReceipt", [hash]) }
+			}
+			await expectNumber(0)
+
+			// 99 is the largest accepted value.
+			const ok = await set(99)
+			const event = { address, transactionHash: ok.hash, topics: [topic], data: `0x${word(99)}`, logIndex: "0x0" }
+			expect(ok.receipt).toMatchObject({ status: "0x1", logs: [event] })
+			await expectNumber(99)
+
+			// 100 reverts, leaving storage and logs unchanged.
+			expect((await set(100)).receipt).toMatchObject({ status: "0x0", logs: [] })
+			await expectNumber(99)
+			expect(await rpc(url, "eth_getLogs", [{ fromBlock: "earliest", address }])).toMatchObject([event])
+		} finally {
+			await node.stop()
+		}
+	},
+)

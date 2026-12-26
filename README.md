@@ -152,6 +152,8 @@ chop node [options]
 
 The node binds to loopback and uses well-known development keys by default. It rejects browser-originated requests and request bodies over 1 MiB. It supports account funding, balance and block queries, transaction bookkeeping, snapshots, and selected Anvil-compatible methods. Its in-process execution engine runs contract creation init code (installing returned runtime bytecode), persists `SSTORE` writes, records `LOG0`–`LOG4` events in receipts and `eth_getLogs`, and serves `eth_call` reads, but implements a limited opcode subset. For installed event filters, `eth_getFilterChanges` returns each matching log once across sequential polls. Explicit block bounds are inclusive. An omitted start begins after installation, an explicit `fromBlock` can include history, and `toBlock: "latest"` follows the head. Locally mined blocks are immediately safe and final. Use a local Anvil instance for full Solidity contract execution and deployment. Full in-process EVM execution is tracked in [#30](https://github.com/evmts/chop/issues/30).
 
+The packaged node tests deploy an optimized Solidity counter compiled for Shanghai both with and without the IR pipeline. They exercise function dispatch, a storage setter and getter, event emission and rollback. The interpreter uses approximate gas costs and a 4 KiB memory buffer. Memory writes must fit in the buffer. Returned data is limited to 4 KiB. Truncated PUSH instructions produce a bytecode error.
+
 A fork starts at the pinned height or the upstream height resolved at startup. The node stores a synthetic header at that height. The `earliest` tag and `anvil_reset` return to this point. Earlier blocks, receipts and logs are unavailable locally.
 
 Local blocks use synthetic hashes based on height. Genesis retains its original hash, and newly mined blocks now use distinct values starting one higher than before. Read the hash from the block or receipt. Mining the same height after a snapshot revert reuses that height’s hash.
@@ -268,7 +270,7 @@ bun run build
 | Gate | Scope | Reproduce from the repository root |
 |---|---|---|
 | Lean 4.35 | Thirteen theorems on gas bounds, initcode rounding, PUSH boundaries, log filter ranges and balance accounting during a transfer | `(cd verify/lean && lake build) && python3 verify/lean/check_axioms.py` |
-| Z3 | Six models with satisfiable premises and no counterexample, tied to nine production source spans | `python3 verify/smt/run_smt_suite.py && python3 verify/smt/check_mutation.py` |
+| Z3 | Seven models with satisfiable premises and no counterexample, tied to ten production source spans | `python3 verify/smt/run_smt_suite.py && python3 verify/smt/check_mutation.py` |
 | Differential fuzzing | Seed 802841 passed 4,096 Prague gas comparisons with Lean and 4,688 JUMPDEST comparisons with an independent decoder | Build the Lean oracle, then run `bun verify/fuzz/run.mjs` |
 | Safety inventory | 232 reviewed runtime modules, source digests and evidence references in [SAFETY.md](SAFETY.md) | `python3 scripts/check-safety-audit.py` |
 | Tests | 3,938 tests across 196 files passed coverage thresholds. Separate gates exercise generated properties, packaged CLI/MCP, Anvil deployment and terminal interaction | Use the development commands above |
