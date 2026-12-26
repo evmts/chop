@@ -19,7 +19,7 @@ import {
 	sendTransactionHandler,
 } from "../handlers/index.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
+import { CallRevertedError, InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
 import { serializeBlock, serializeLog, serializeTransaction } from "./helpers.js"
 
 // ---------------------------------------------------------------------------
@@ -44,7 +44,9 @@ export type ProcedureResult =
 	| readonly Record<string, unknown>[]
 	| Record<string, unknown>
 	| null
-export type Procedure = (params: readonly unknown[]) => Effect.Effect<ProcedureResult, InternalError>
+export type Procedure = (
+	params: readonly unknown[],
+) => Effect.Effect<ProcedureResult, InternalError | CallRevertedError>
 
 // ---------------------------------------------------------------------------
 // Procedures
@@ -85,14 +87,18 @@ export const ethCall =
 		wrapErrors(
 			Effect.gen(function* () {
 				const callObj = (params[0] ?? {}) as Record<string, unknown>
-				const result = yield* callHandler(node)({
+				return yield* callHandler(node)({
 					...(typeof callObj.to === "string" ? { to: callObj.to } : {}),
 					...(typeof callObj.from === "string" ? { from: callObj.from } : {}),
 					...(yield* transactionData(callObj)),
 					...(callObj.value !== undefined ? { value: BigInt(callObj.value as string) } : {}),
 					...(callObj.gas !== undefined ? { gas: BigInt(callObj.gas as string) } : {}),
 				})
-				return bytesToHex(result.output)
+			}),
+		).pipe(
+			Effect.flatMap((result) => {
+				const data = bytesToHex(result.output)
+				return result.success ? Effect.succeed(data) : Effect.fail(new CallRevertedError({ data }))
 			}),
 		)
 
