@@ -376,7 +376,7 @@ export const ForkWorldStateLive = (
 						localAccounts.clear()
 						localStorage.clear()
 						localDeleted.clear()
-					}),
+					}).pipe(Effect.zipRight(journal.clear())),
 			} satisfies WorldStateApi
 		}),
 	)

@@ -157,6 +157,15 @@ it(
 			expect(await slot(fork.url, untouched)).toBe(word(43))
 			expect(await slot(upstream.url, untouched)).toBe(word(42))
 
+			// Reset only the local overlay. The pinned upstream data is still available.
+			expect(await rpc(fork.url, "anvil_reset")).toBeNull()
+			expect(await slot(fork.url, untouched)).toBe(word(42))
+			expect(await slot(fork.url, used)).toBe(word(42))
+			expect(await nonce()).toBe("0x0")
+			expect(await increment(fork.url, untouched)).toMatchObject({ status: "0x1" })
+			expect(await slot(fork.url, untouched)).toBe(word(43))
+			expect(await slot(upstream.url, untouched)).toBe(word(42))
+
 			// Every state read that reached the upstream was pinned to the fork block, and no write was forwarded.
 			const reads = gateway.calls.filter(({ method }) => method.startsWith("eth_get"))
 			expect(reads.length).toBeGreaterThan(0)

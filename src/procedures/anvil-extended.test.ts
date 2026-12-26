@@ -102,7 +102,7 @@ describe("anvilLoadState procedure", () => {
 // ---------------------------------------------------------------------------
 
 describe("anvilReset procedure", () => {
-	it.effect("resets state to empty and returns null", () =>
+	it.effect("removes a custom account and returns null", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 

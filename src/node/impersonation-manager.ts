@@ -10,6 +10,8 @@ import { Effect } from "effect"
 
 /** Shape of the ImpersonationManager API. */
 export interface ImpersonationManagerApi {
+	/** Forget explicit addresses and disable automatic impersonation. */
+	readonly clear: () => Effect.Effect<void>
 	/** Mark an address as impersonated. */
 	readonly impersonate: (address: string) => Effect.Effect<void>
 	/** Remove an address from the impersonated set. */
@@ -38,6 +40,12 @@ export const makeImpersonationManager = (): ImpersonationManagerApi => {
 	let autoImpersonate = false
 
 	return {
+		clear: () =>
+			Effect.sync(() => {
+				impersonated.clear()
+				autoImpersonate = false
+			}),
+
 		impersonate: (address) =>
 			Effect.sync(() => {
 				impersonated.add(address.toLowerCase())

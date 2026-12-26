@@ -59,6 +59,8 @@ export interface TevmNodeShape {
 	readonly accounts: readonly TestAccount[]
 	/** Replace the funded local accounts and invalidate existing snapshots. */
 	readonly regenerateAccounts: () => Effect.Effect<void, AccountRegenerationError>
+	/** Restore the initial chain and fund the current development accounts. */
+	readonly reset: () => Effect.Effect<void>
 	/** Mutable node configuration (gas, coinbase, timestamps, etc.). */
 	readonly nodeConfig: NodeConfig
 }
@@ -160,6 +162,27 @@ const TevmNodeLive = (
 			yield* fundAccounts(hostAdapter, accounts)
 			const accountLock = yield* Effect.makeSemaphore(1)
 
+			// These checkpoints can be reused. Restoring them rebuilds fresh indexes each time.
+			const restoreGenesis = yield* blockchain.checkpoint()
+			const restoreEmptyPool = yield* txPool.checkpoint()
+			const reset = () =>
+				accountLock.withPermits(1)(
+					Effect.uninterruptible(
+						Effect.gen(function* () {
+							// Join the last scheduled block before discarding its chain.
+							yield* mining.setAutomine(true)
+							yield* snapshotManager.invalidate()
+							yield* restoreGenesis
+							yield* restoreEmptyPool
+							yield* hostAdapter.clearState()
+							yield* fundAccounts(hostAdapter, accounts)
+							yield* nodeConfig.reset()
+							yield* impersonationManager.clear()
+							filterManager.clear()
+						}),
+					),
+				)
+
 			const regenerateAccounts = () =>
 				accountLock.withPermits(1)(
 					Effect.uninterruptible(
@@ -200,6 +223,7 @@ const TevmNodeLive = (
 				get accounts() {
 					return accounts
 				},
+				reset,
 				regenerateAccounts,
 				nodeConfig,
 			} satisfies TevmNodeShape
