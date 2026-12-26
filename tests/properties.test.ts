@@ -6,6 +6,8 @@ import { abiDecodeHandler, abiEncodeHandler, coerceArgValue } from "../src/cli/c
 import { computeAddressHandler, toCheckSumAddressHandler } from "../src/cli/commands/address.js"
 import { bigintToBytes32, bytesToBigint, bytesToHex, hexToBytes } from "../src/evm/conversions.js"
 
+import { EvmWasmService, EvmWasmTest } from "../src/evm/wasm.js"
+
 const uint256 = fc.bigInt({ min: 0n, max: (1n << 256n) - 1n })
 
 it("round-trips arbitrary binary data through hex", () => {
@@ -97,5 +99,47 @@ it("preserves signed 256-bit integers in ragged ABI arrays", async () => {
 			expect(values).toEqual(rows)
 		}),
 		{ numRuns: 250 },
+	)
+})
+
+it("matches padded calldata words and logical shifts in both execution modes", async () => {
+	await fc.assert(
+		fc.asyncProperty(
+			fc.uint8Array({ maxLength: 96 }),
+			fc.integer({ min: 0, max: 128 }),
+			fc.integer({ min: 0, max: 511 }),
+			async (calldata, offset, shift) => {
+				const bytecode = Uint8Array.of(
+					0x60,
+					offset,
+					0x35,
+					0x61,
+					shift >> 8,
+					shift & 255,
+					0x1c,
+					0x5f,
+					0x52,
+					0x60,
+					32,
+					0x5f,
+					0xf3,
+				)
+				const input = Buffer.from(calldata.slice(offset, offset + 32))
+					.toString("hex")
+					.padEnd(64, "0")
+				const expected = (BigInt(`0x${input}`) >> BigInt(shift)).toString(16).padStart(64, "0")
+				const [plain, traced] = await Effect.runPromise(
+					Effect.gen(function* () {
+						const evm = yield* EvmWasmService
+						const params = { bytecode, calldata }
+						return [yield* evm.execute(params), yield* evm.executeWithTrace(params, {})] as const
+					}).pipe(Effect.provide(EvmWasmTest)),
+				)
+				expect(Buffer.from(plain.output).toString("hex")).toBe(expected)
+				expect(traced.output).toEqual(plain.output)
+				expect(traced.gasUsed).toBe(plain.gasUsed)
+			},
+		),
+		{ numRuns: 256 },
 	)
 })

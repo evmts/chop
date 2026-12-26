@@ -9,16 +9,27 @@
 export const OPCODE_NAMES: Record<number, string> = {
 	0: "STOP",
 	1: "ADD",
+	3: "SUB",
+	16: "LT",
+	17: "GT",
+	18: "SLT",
+	20: "EQ",
+	21: "ISZERO",
+	25: "NOT",
+	28: "SHR",
 	49: "BALANCE",
+	52: "CALLVALUE",
+	53: "CALLDATALOAD",
 	54: "CALLDATASIZE",
 	57: "CODECOPY",
+	80: "POP",
 	81: "MLOAD",
 	82: "MSTORE",
 	84: "SLOAD",
 	85: "SSTORE",
+	86: "JUMP",
 	87: "JUMPI",
 	91: "JUMPDEST",
-	96: "PUSH1",
 	160: "LOG0",
 	161: "LOG1",
 	162: "LOG2",
@@ -33,16 +44,27 @@ export const OPCODE_NAMES: Record<number, string> = {
 export const OPCODE_GAS_COSTS: Record<number, bigint> = {
 	0: 0n, // STOP
 	1: 3n, // ADD
+	3: 3n, // SUB
+	16: 3n, // LT
+	17: 3n, // GT
+	18: 3n, // SLT
+	20: 3n, // EQ
+	21: 3n, // ISZERO
+	25: 3n, // NOT
+	28: 3n, // SHR
 	49: 100n, // BALANCE
+	52: 2n, // CALLVALUE
+	53: 3n, // CALLDATALOAD
 	54: 2n, // CALLDATASIZE
 	57: 3n, // CODECOPY (plus 3 per word)
+	80: 2n, // POP
 	81: 3n, // MLOAD
 	82: 3n, // MSTORE
 	84: 2100n, // SLOAD
 	85: 20000n, // SSTORE (flat)
+	86: 8n, // JUMP
 	87: 10n, // JUMPI
 	91: 1n, // JUMPDEST
-	96: 3n, // PUSH1
 	160: 375n, // LOG0 (plus 8 per data byte)
 	161: 750n, // LOG1 (plus 8 per data byte)
 	162: 1125n, // LOG2 (plus 8 per data byte)
@@ -51,6 +73,17 @@ export const OPCODE_GAS_COSTS: Record<number, bigint> = {
 	243: 0n, // RETURN
 	253: 0n, // REVERT
 	254: 0n, // INVALID
+}
+
+for (let width = 0; width <= 32; width++) {
+	OPCODE_NAMES[0x5f + width] = `PUSH${width}`
+	OPCODE_GAS_COSTS[0x5f + width] = width === 0 ? 2n : 3n
+}
+for (let depth = 1; depth <= 16; depth++) {
+	OPCODE_NAMES[0x7f + depth] = `DUP${depth}`
+	OPCODE_NAMES[0x8f + depth] = `SWAP${depth}`
+	OPCODE_GAS_COSTS[0x7f + depth] = 3n
+	OPCODE_GAS_COSTS[0x8f + depth] = 3n
 }
 
 // ---------------------------------------------------------------------------
