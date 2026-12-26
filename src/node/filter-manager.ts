@@ -28,6 +28,8 @@ export interface Filter {
 
 /** Shape of the FilterManager API. */
 export interface FilterManagerApi {
+	/** Discard all filters without recycling IDs held by clients. */
+	readonly clear: () => void
 	/** Create a new log filter. Returns the hex filter ID. */
 	readonly newFilter: (criteria: LogFilterCriteria, currentBlock: bigint) => string
 	/** Create a new block filter. Returns the hex filter ID. */
@@ -81,6 +83,7 @@ export const makeFilterManager = (): FilterManagerApi => {
 			return id
 		},
 
+		clear: () => filters.clear(),
 		getFilter: (id) => filters.get(id),
 
 		removeFilter: (id) => filters.delete(id),

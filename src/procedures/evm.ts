@@ -4,7 +4,7 @@ import { Effect, Ref } from "effect"
 import { mineConfiguredBlocks, setAutomineHandler, setIntervalMiningHandler } from "../handlers/mine.js"
 import { revertHandler, snapshotHandler } from "../handlers/snapshot.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { wrapErrors } from "./errors.js"
+import { InvalidParamsError, wrapErrors } from "./errors.js"
 import { bigintToHex, type Procedure } from "./eth.js"
 
 // ---------------------------------------------------------------------------
@@ -50,14 +50,22 @@ export const evmSetAutomine =
  */
 export const evmSetIntervalMining =
 	(node: TevmNodeShape): Procedure =>
-	(params) =>
-		wrapErrors(
-			Effect.gen(function* () {
-				const intervalMs = Number(params[0])
-				yield* setIntervalMiningHandler(node)(intervalMs)
-				return "true"
-			}),
-		)
+	(params) => {
+		const raw = params[0]
+		const intervalMs = typeof raw === "string" && /^(?:[0-9]+|0x[0-9a-f]+)$/i.test(raw) ? Number(raw) : raw
+		// Larger delays overflow the platform timer and would mine almost continuously.
+		if (
+			typeof intervalMs !== "number" ||
+			!Number.isInteger(intervalMs) ||
+			intervalMs < 0 ||
+			intervalMs > 2_147_483_647
+		) {
+			return Effect.fail(
+				new InvalidParamsError({ message: "Expected a mining interval of 0 to 2147483647 milliseconds" }),
+			)
+		}
+		return wrapErrors(setIntervalMiningHandler(node)(intervalMs).pipe(Effect.as("true")))
+	}
 
 /**
  * evm_snapshot → take a snapshot of the current state.

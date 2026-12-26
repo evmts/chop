@@ -197,10 +197,7 @@ export const anvilReset =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				// Clear all world state
-				yield* node.hostAdapter.clearState()
-				// Clear pending transactions
-				yield* node.txPool.dropAllTransactions()
+				yield* node.reset()
 
 				// If forking params provided, update the RPC URL
 				const forkOpts = params[0] as { jsonRpcUrl?: string; blockNumber?: string } | undefined

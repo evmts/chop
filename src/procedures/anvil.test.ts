@@ -28,7 +28,15 @@ import {
 	anvilSetStorageAt,
 	anvilStopImpersonatingAccount,
 } from "./anvil.js"
-import { ethGetBalance, ethGetCode, ethGetStorageAt, ethGetTransactionCount, ethSendTransaction } from "./eth.js"
+import {
+	ethGetBalance,
+	ethGetBlockByNumber,
+	ethGetCode,
+	ethGetStorageAt,
+	ethGetTransactionCount,
+	ethGetTransactionReceipt,
+	ethSendTransaction,
+} from "./eth.js"
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -434,14 +442,92 @@ describe("anvilReset", () => {
 		}).pipe(Effect.provide(T37Layer)),
 	)
 
-	it.effect("clears world state", () =>
+	it.effect("restores the funded genesis chain and invalidates snapshots on every reset", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const dumpBefore = (yield* anvilDumpState(node)([])) as WorldStateDump
-			expect(Object.keys(dumpBefore).length).toBeGreaterThan(0)
+			const sender = node.accounts[0]
+			if (!sender) throw new Error("Expected a funded development account")
+			const genesisState = yield* anvilDumpState(node)([])
+			const staleSnapshots: number[] = []
+
+			for (let round = 0; round < 2; round++) {
+				const hash = yield* ethSendTransaction(node)([{ from: sender.address, to: TEST_ADDR, value: "0x1" }])
+				expect(yield* node.blockchain.getHeadBlockNumber()).toBe(1n)
+				expect(yield* ethGetTransactionReceipt(node)([hash])).not.toBeNull()
+
+				// A reused ID would let a stale client revert to a newer snapshot.
+				const snapshotId = yield* node.snapshotManager.take()
+				expect(staleSnapshots).not.toContain(snapshotId)
+				staleSnapshots.push(snapshotId)
+
+				expect(yield* anvilReset(node)([])).toBeNull()
+
+				for (const staleId of staleSnapshots) {
+					const error = yield* Effect.flip(node.snapshotManager.revert(staleId))
+					expect(error._tag).toBe("UnknownSnapshotError")
+				}
+				expect(yield* anvilDumpState(node)([])).toEqual(genesisState)
+				expect(yield* ethGetBalance(node)([sender.address, "latest"])).toBe("0x21e19e0c9bab2400000")
+				expect(yield* node.blockchain.getHeadBlockNumber()).toBe(0n)
+				expect(yield* ethGetBlockByNumber(node)(["latest", false])).toMatchObject({
+					number: "0x0",
+					transactions: [],
+				})
+				expect(yield* ethGetBlockByNumber(node)(["0x1", false])).toBeNull()
+				expect(yield* ethGetTransactionReceipt(node)([hash])).toBeNull()
+			}
+		}).pipe(Effect.provide(T37Layer)),
+	)
+
+	it.effect("funds the current accounts after regeneration without reviving the old ones", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const old = node.accounts[0]?.address
+			yield* node.regenerateAccounts()
+			const regenerated = node.accounts.map(({ address }) => address)
+			const current = regenerated[0]
+			if (!old || !current) throw new Error("Expected a development account")
+			expect(current).not.toBe(old)
+			yield* anvilSetBalance(node)([current, "0x1"])
 			yield* anvilReset(node)([])
-			const dumpAfter = (yield* anvilDumpState(node)([])) as WorldStateDump
-			expect(Object.keys(dumpAfter).length).toBe(0)
+			expect(node.accounts.map(({ address }) => address)).toEqual(regenerated)
+			expect(yield* ethGetBalance(node)([old, "latest"])).toBe("0x0")
+			for (const address of regenerated) {
+				expect(yield* ethGetBalance(node)([address, "latest"])).toBe("0x21e19e0c9bab2400000")
+			}
+		}).pipe(Effect.provide(TevmNode.LocalTest({ accounts: 1 }))),
+	)
+
+	it.effect("restores one-shot settings and interval mining to startup defaults", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const readSettings = Effect.all({
+				baseFee: Ref.get(node.nodeConfig.nextBlockBaseFeePerGas),
+				timestamp: Ref.get(node.nodeConfig.nextBlockTimestamp),
+				mode: node.mining.getMode(),
+				interval: node.mining.getInterval(),
+			})
+			const startup = yield* readSettings
+
+			yield* Ref.set(node.nodeConfig.nextBlockBaseFeePerGas, 123n)
+			yield* Ref.set(node.nodeConfig.nextBlockTimestamp, 2_000_000_000n)
+			const id = node.filterManager.newBlockFilter(0n)
+			yield* node.impersonationManager.impersonate(TEST_ADDR)
+			yield* node.impersonationManager.setAutoImpersonate(true)
+			yield* node.mining.setIntervalMining(60_000)
+			expect(yield* readSettings).toStrictEqual({
+				baseFee: 123n,
+				timestamp: 2_000_000_000n,
+				mode: "interval",
+				interval: 60_000,
+			})
+
+			yield* anvilReset(node)([])
+
+			expect(yield* readSettings).toStrictEqual(startup)
+			expect(node.filterManager.getFilter(id)).toBeUndefined()
+			expect(node.filterManager.newBlockFilter(0n)).not.toBe(id)
+			expect(node.impersonationManager.isImpersonated(TEST_ADDR)).toBe(false)
 		}).pipe(Effect.provide(T37Layer)),
 	)
 

@@ -597,3 +597,103 @@ it("keeps genesis distinct from mined blocks by number and hash", { timeout: 20_
 		await node.stop()
 	}
 })
+
+it("mines transactions and empty blocks on an interval until stopped", { timeout: 20_000 }, async () => {
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+	try {
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		const url = `http://127.0.0.1:${port}`
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+		expect(from).toMatch(/^0x[0-9a-fA-F]{40}$/)
+
+		await rpc(url, "evm_setIntervalMining", [100])
+		const hash = await rpc(url, "eth_sendTransaction", [{ from, to: from, value: "0x1" }])
+
+		// A later empty block proves the timer mines without a transaction to trigger it.
+		await vi.waitFor(
+			async () => {
+				const receipt = (await rpc(url, "eth_getTransactionReceipt", [hash])) as {
+					status: string
+					blockNumber: string
+				} | null
+				if (!receipt) throw new Error(`Transaction ${hash} was not mined`)
+				expect(receipt.status).toBe("0x1")
+				const latest = (await rpc(url, "eth_getBlockByNumber", ["latest", false])) as {
+					number: string
+					transactions: unknown[]
+				}
+				expect(BigInt(latest.number)).toBeGreaterThan(BigInt(receipt.blockNumber))
+				expect(latest.transactions).toHaveLength(0)
+			},
+			{ timeout: 4_000, interval: 50 },
+		)
+
+		await rpc(url, "evm_setIntervalMining", [0])
+		const stoppedAt = await rpc(url, "eth_blockNumber")
+		// Wait several former intervals so a leaked timer would advance the height.
+		await new Promise<void>((done) => setTimeout(done, 500))
+		expect(await rpc(url, "eth_blockNumber")).toBe(stoppedAt)
+	} finally {
+		await node.stop()
+	}
+})
+
+it("anvil_reset restores the funded devnet and discards prior chain state", { timeout: 30_000 }, async () => {
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+	try {
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		const url = `http://127.0.0.1:${port}`
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+		const to = `0x${"a1".repeat(20)}`
+
+		const state = () =>
+			Promise.all([
+				rpc(url, "eth_accounts"),
+				rpc(url, "eth_blockNumber"),
+				rpc(url, "eth_getBalance", [from, "latest"]),
+				rpc(url, "eth_getTransactionCount", [from, "latest"]),
+				rpc(url, "eth_getBalance", [to, "latest"]),
+			])
+		const initial = [[from], "0x0", "0x21e19e0c9bab2400000", "0x0", "0x0"]
+		expect(await state()).toEqual(initial)
+
+		// The second pass proves that the reset account can send again and that reset is repeatable.
+		for (const value of ["0x1", "0x2"]) {
+			const hash = (await rpc(url, "eth_sendTransaction", [{ from, to, value }])) as string
+			const mined = (await rpc(url, "eth_getBlockByNumber", ["0x1", false])) as { hash: string }
+			const lookup = () =>
+				Promise.all([
+					rpc(url, "eth_getTransactionByHash", [hash]),
+					rpc(url, "eth_getTransactionReceipt", [hash]),
+					rpc(url, "eth_getBlockByNumber", ["0x1", false]),
+					rpc(url, "eth_getBlockByHash", [mined.hash, false]),
+				])
+			expect(await lookup()).toMatchObject([
+				{ hash },
+				{ transactionHash: hash, status: "0x1", blockNumber: "0x1", blockHash: mined.hash },
+				{ number: "0x1", transactions: [hash] },
+				{ number: "0x1", transactions: [hash] },
+			])
+			expect(await rpc(url, "eth_getBalance", [to, "latest"])).toBe(value)
+
+			// Taken after mining, so a snapshot that survived the reset would bring block 1 back.
+			const snapshot = await rpc(url, "evm_snapshot")
+			await rpc(url, "anvil_reset")
+
+			expect(await state()).toEqual(initial)
+			expect(await lookup()).toEqual([null, null, null, null])
+
+			const response = await fetch(url, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "evm_revert", params: [snapshot] }),
+			})
+			expect(response.ok).toBe(true)
+			expect(await response.json()).toMatchObject({ id: 2, error: { code: -32603 } })
+			expect(await state()).toEqual(initial)
+			expect(await lookup()).toEqual([null, null, null, null])
+		}
+	} finally {
+		await node.stop()
+	}
+})

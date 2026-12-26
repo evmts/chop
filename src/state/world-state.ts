@@ -203,7 +203,7 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 				Effect.sync(() => {
 					accounts.clear()
 					storage.clear()
-				}),
+				}).pipe(Effect.zipRight(journal.clear())),
 		} satisfies WorldStateApi
 	}),
 )
