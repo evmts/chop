@@ -475,3 +475,70 @@ describe("packaged abi-encode arrays", () => {
 		20_000,
 	)
 })
+
+it("evm_revert restores head, blocks, transactions and the pending pool", { timeout: 30_000 }, async () => {
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+	try {
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		const url = `http://127.0.0.1:${port}`
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+
+		const address = (byte: string) => `0x${byte.repeat(20)}`
+		// Separate recipients make the effects of nonce reuse visible in the final balances.
+		const send = (byte: string, value: string) =>
+			rpc(url, "eth_sendTransaction", [{ from, to: address(byte), value }]) as Promise<string>
+		const balance = (byte: string) => rpc(url, "eth_getBalance", [address(byte), "latest"])
+		const block = (tag: string) => rpc(url, "eth_getBlockByNumber", [tag, false]) as Promise<{ hash: string }>
+		const head = () => Promise.all([rpc(url, "eth_blockNumber"), block("latest")] as const)
+		const lookup = (hash: string) =>
+			Promise.all([rpc(url, "eth_getTransactionByHash", [hash]), rpc(url, "eth_getTransactionReceipt", [hash])])
+
+		// Automining: block 1 predates the snapshot, and the revert discards block 2.
+		const kept = await send("a1", "0x1")
+		const autoHead = await head()
+		const autoSnapshot = await rpc(url, "evm_snapshot")
+		const discarded = await send("b2", "0x2")
+
+		expect(await rpc(url, "evm_revert", [autoSnapshot])).toBe(true)
+		expect(await head()).toEqual(autoHead)
+		expect(await lookup(discarded)).toEqual([null, null])
+		expect(await lookup(kept)).toMatchObject([{ hash: kept }, { status: "0x1", blockNumber: "0x1" }])
+
+		// The replacement reuses the discarded nonce and block number on top of the restored head.
+		const replacement = await send("c3", "0x3")
+		expect((await lookup(replacement))[0]).toMatchObject({ to: address("c3") })
+		expect(await block("0x2")).toMatchObject({ parentHash: autoHead[1].hash, transactions: [replacement] })
+
+		// Manual mining: one transfer is pending at the snapshot. Afterwards it is mined with a second
+		// transfer, and a third stays in the pool, so the revert must undo both a block and a pool entry.
+		await rpc(url, "evm_setAutomine", [false])
+		const pending = await send("d4", "0x4")
+		const [pendingTransaction] = await lookup(pending)
+		const manualHead = await head()
+		const manualSnapshot = await rpc(url, "evm_snapshot")
+		const discardedMined = await send("e5", "0x5")
+		await rpc(url, "evm_mine")
+		const discardedPending = await send("f6", "0x6")
+
+		expect([await rpc(url, "evm_revert", [manualSnapshot]), await head()]).toEqual([true, manualHead])
+		expect(await lookup(pending)).toEqual([pendingTransaction, null])
+		expect([await lookup(discardedMined), await lookup(discardedPending)]).toEqual([
+			[null, null],
+			[null, null],
+		])
+
+		// Mining after the restore includes only the transfer that was pending at the snapshot.
+		await rpc(url, "evm_mine")
+		expect([await block("latest"), ...(await lookup(pending))]).toMatchObject([
+			{ number: "0x3", parentHash: manualHead[1].hash, transactions: [pending] },
+			{ hash: pending },
+			{ status: "0x1", blockNumber: "0x3" },
+		])
+		expect([
+			await rpc(url, "eth_getTransactionCount", [from, "latest"]),
+			...(await Promise.all(["a1", "b2", "c3", "d4", "e5", "f6"].map(balance))),
+		]).toEqual(["0x3", "0x1", "0x0", "0x3", "0x4", "0x0", "0x0"])
+	} finally {
+		await node.stop()
+	}
+})

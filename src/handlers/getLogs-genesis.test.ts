@@ -13,6 +13,7 @@ import { getLogsHandler } from "./getLogs.js"
 
 const makeGenesisErrorNode = (): TevmNodeShape => {
 	const blockchain: BlockchainApi = {
+		checkpoint: () => Effect.succeed(Effect.void),
 		initGenesis: () => Effect.void,
 		getHead: () => Effect.fail(new GenesisError({ message: "Chain not initialized" })),
 		getBlock: (hash) => Effect.fail(new BlockNotFoundError({ identifier: hash })),
@@ -26,6 +27,7 @@ const makeGenesisErrorNode = (): TevmNodeShape => {
 	return {
 		blockchain,
 		txPool: {
+			checkpoint: () => Effect.succeed(Effect.void),
 			addTransaction: () => Effect.void,
 			getTransaction: (hash: string) => Effect.fail(new TransactionNotFoundError({ hash })),
 			addReceipt: () => Effect.void,

@@ -137,7 +137,14 @@ const TevmNodeLive = (
 			)
 
 			// Create snapshot manager
-			const snapshotManager = makeSnapshotManager(hostAdapter)
+			const snapshotManager = makeSnapshotManager(
+				hostAdapter,
+				Effect.gen(function* () {
+					const restoreBlocks = yield* blockchain.checkpoint()
+					const restoreTransactions = yield* txPool.checkpoint()
+					return restoreBlocks.pipe(Effect.zipRight(restoreTransactions))
+				}),
+			)
 
 			// Create impersonation manager
 			const impersonationManager = makeImpersonationManager()

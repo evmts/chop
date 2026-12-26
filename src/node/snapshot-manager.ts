@@ -1,4 +1,4 @@
-// Snapshot manager — maps RPC-level auto-incrementing IDs to WorldState snapshots
+// Snapshot manager — maps RPC snapshot IDs to account and chain checkpoints
 // with invalidation semantics (reverting snapshot N invalidates all snapshots > N).
 
 import { Data, Effect } from "effect"
@@ -35,13 +35,16 @@ export interface SnapshotManagerApi {
 /**
  * Create a SnapshotManager backed by a HostAdapter.
  *
- * The manager maintains a counter and a map of snapshot IDs to WorldState snapshots.
+ * The node supplies a checkpoint for the chain and transaction indexes.
  * On revert, it restores the WorldState and invalidates all snapshots with IDs >= the
  * reverted one's ID.
  */
-export const makeSnapshotManager = (hostAdapter: HostAdapterShape): SnapshotManagerApi => {
+export const makeSnapshotManager = (
+	hostAdapter: HostAdapterShape,
+	checkpoint: Effect.Effect<Effect.Effect<void>> = Effect.succeed(Effect.void),
+): SnapshotManagerApi => {
 	let nextId = 1
-	const snapshots = new Map<number, WorldStateSnapshot>()
+	const snapshots = new Map<number, { world: WorldStateSnapshot; restore: Effect.Effect<void> }>()
 
 	return {
 		invalidate: () => Effect.sync(() => snapshots.clear()),
@@ -49,21 +52,23 @@ export const makeSnapshotManager = (hostAdapter: HostAdapterShape): SnapshotMana
 			Effect.gen(function* () {
 				const wsSnap = yield* hostAdapter.snapshot()
 				const id = nextId++
-				snapshots.set(id, wsSnap)
+				snapshots.set(id, { world: wsSnap, restore: yield* checkpoint })
 				return id
 			}),
 
 		revert: (snapshotId) =>
 			Effect.gen(function* () {
-				const wsSnap = snapshots.get(snapshotId)
-				if (wsSnap === undefined) {
+				const saved = snapshots.get(snapshotId)
+				if (saved === undefined) {
 					return yield* Effect.fail(new UnknownSnapshotError({ snapshotId }))
 				}
 
 				// Restore world state
 				yield* hostAdapter
-					.restore(wsSnap)
+					.restore(saved.world)
 					.pipe(Effect.catchTag("InvalidSnapshotError", () => Effect.fail(new UnknownSnapshotError({ snapshotId }))))
+
+				yield* saved.restore
 
 				// Invalidate this snapshot and all later ones
 				for (const id of [...snapshots.keys()]) {
