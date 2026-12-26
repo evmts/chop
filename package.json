@@ -58,7 +58,7 @@
 		"@modelcontextprotocol/sdk": "^1.32.3",
 		"@opentui/core": "0.9.18",
 		"@tevm/voltaire": "0.7.0",
-		"effect": "3.22.6",
+		"effect": "4.2.2",
 		"solc": "0.8.39",
 		"voltaire-effect": "0.3.0",
 		"zod": "4.6.7"
