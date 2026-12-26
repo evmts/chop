@@ -15,7 +15,7 @@ import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
 import { TevmNode, TevmNodeService } from "../node/index.js"
-import { InternalError } from "./errors.js"
+import { InvalidParamsError } from "./errors.js"
 import {
 	ethAccounts,
 	ethGetFilterChanges,
@@ -105,11 +105,11 @@ describe("ethNewFilter — filter creation", () => {
 // ---------------------------------------------------------------------------
 
 describe("ethGetFilterChanges — error and edge cases", () => {
-	it.effect("non-existent filter returns InternalError (wraps InvalidParamsError)", () =>
+	it.effect("non-existent filter returns InvalidParamsError", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const error = yield* ethGetFilterChanges(node)(["0xdeadbeef"]).pipe(Effect.flip)
-			expect(error).toBeInstanceOf(InternalError)
+			expect(error).toBeInstanceOf(InvalidParamsError)
 			expect(error.message).toContain("not found")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
@@ -258,7 +258,7 @@ describe("ethUninstallFilter", () => {
 			const filterId = yield* ethNewFilter(node)([{}])
 			yield* ethUninstallFilter(node)([filterId])
 			const error = yield* ethGetFilterChanges(node)([filterId]).pipe(Effect.flip)
-			expect(error).toBeInstanceOf(InternalError)
+			expect(error).toBeInstanceOf(InvalidParamsError)
 			expect(error.message).toContain("not found")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)

@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from "effect"
-import { bytesToHex, hexToBytes } from "../evm/conversions.js"
-import { type Account, EMPTY_ACCOUNT, EMPTY_CODE_HASH } from "./account.js"
+import { addressHex, byteData, bytesToHex, hexToBytes, slotBytes, unsigned } from "../evm/conversions.js"
+import { ConversionError } from "../evm/errors.js"
+import { type Account, EMPTY_ACCOUNT, codeHash } from "./account.js"
 import { type InvalidSnapshotError, MissingAccountError } from "./errors.js"
 import { type JournalEntry, JournalLive, JournalService } from "./journal.js"
 
@@ -60,6 +61,32 @@ export interface WorldStateApi {
 /** Context tag for WorldStateService. */
 export class WorldStateService extends Context.Tag("WorldState")<WorldStateService, WorldStateApi>() {}
 
+/** Validate the entire merge before touching either world. Journal through the ordinary setters. */
+export const mergeDump = (world: WorldStateApi, dump: WorldStateDump) =>
+	Effect.uninterruptible(
+		Effect.gen(function* () {
+			const requireRecord = (obj: unknown) => {
+				if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
+					throw new ConversionError({ message: "Invalid state dump" })
+				}
+			}
+			requireRecord(dump)
+			const updates = Object.entries(dump).map(([key, data]) => {
+				const address = addressHex(key)
+				requireRecord(data)
+				requireRecord(data.storage)
+				const code = hexToBytes(byteData(data.code))
+				const account = { code, codeHash: codeHash(code), nonce: unsigned(data.nonce), balance: unsigned(data.balance) }
+				const slots = Object.entries(data.storage).map(([k, v]) => [bytesToHex(slotBytes(k)), unsigned(v)] as const)
+				return { address, account, slots }
+			})
+			for (const { address, account, slots } of updates) {
+				yield* world.setAccount(address, account)
+				for (const [slot, value] of slots) yield* world.setStorage(address, slot, value).pipe(Effect.orDie)
+			}
+		}),
+	)
+
 // ---------------------------------------------------------------------------
 // Layer — depends on JournalService
 // ---------------------------------------------------------------------------
@@ -104,7 +131,7 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 				}
 			})
 
-		return {
+		const world: WorldStateApi = {
 			getAccount: (address) => Effect.sync(() => accounts.get(address) ?? EMPTY_ACCOUNT),
 
 			setAccount: (address, account) =>
@@ -178,33 +205,15 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 					return dump
 				}),
 
-			loadState: (dump) =>
-				Effect.sync(() => {
-					for (const [address, serialized] of Object.entries(dump)) {
-						const code = hexToBytes(serialized.code)
-						const account: Account = {
-							nonce: BigInt(serialized.nonce),
-							balance: BigInt(serialized.balance),
-							code,
-							codeHash: code.length === 0 ? EMPTY_CODE_HASH : EMPTY_CODE_HASH,
-						}
-						accounts.set(address, account)
-						if (serialized.storage && Object.keys(serialized.storage).length > 0) {
-							const addrStorage = storage.get(address) ?? new Map<string, bigint>()
-							for (const [slot, value] of Object.entries(serialized.storage)) {
-								addrStorage.set(slot, BigInt(value))
-							}
-							storage.set(address, addrStorage)
-						}
-					}
-				}),
+			loadState: (dump) => mergeDump(world, dump),
 
 			clearState: () =>
 				Effect.sync(() => {
 					accounts.clear()
 					storage.clear()
-				}),
-		} satisfies WorldStateApi
+				}).pipe(Effect.zipRight(journal.clear())),
+		}
+		return world
 	}),
 )
 

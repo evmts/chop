@@ -18,13 +18,8 @@ import { bigintToBytes32, bytesToBigint, bytesToHex, hexToBytes } from "./conver
 // ---------------------------------------------------------------------------
 
 describe("hexToBytes — boundary conditions", () => {
-	it("produces NaN bytes for invalid hex characters (gg)", () => {
-		// parseInt("gg", 16) returns NaN, Number.parseInt returns NaN → 0 via Uint8Array
-		const bytes = hexToBytes("0xgggg")
-		// Uint8Array will clamp NaN to 0
-		expect(bytes.length).toBe(2)
-		expect(bytes[0]).toBe(0) // NaN → 0
-		expect(bytes[1]).toBe(0) // NaN → 0
+	it.each(["0xgggg", "0x1g", "0xg1"])("rejects malformed bytes %s", (input) => {
+		expect(() => hexToBytes(input)).toThrow()
 	})
 
 	it("handles uppercase hex correctly", () => {

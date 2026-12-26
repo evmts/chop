@@ -10,6 +10,10 @@ import { TransactionNotFoundError } from "../handlers/errors.js"
 
 /** Minimal transaction representation stored in the pool. */
 export interface PoolTransaction {
+	readonly maxFeePerGas?: bigint
+	readonly maxPriorityFeePerGas?: bigint
+	readonly accessList?: readonly import("../evm/intrinsic-gas.js").AccessListEntry[]
+	readonly trace?: import("../evm/trace-types.js").TraceResult
 	/** Transaction hash (0x-prefixed). */
 	readonly hash: string
 	/** Sender address (0x-prefixed). */
@@ -32,13 +36,13 @@ export interface PoolTransaction {
 	readonly blockNumber?: bigint
 	/** Transaction index within the block. */
 	readonly transactionIndex?: number
-	/** Actual gas consumed by the tx (set during sendTransaction for mine() to use). */
+	/** Actual gas consumed by the tx (set at inclusion). */
 	readonly gasUsed?: bigint
 	/** Effective gas price after EIP-1559 calculation (for receipt creation during mining). */
 	readonly effectiveGasPrice?: bigint
 	/** Execution status: 1 for success, 0 for failure (for receipt creation during mining). */
 	readonly status?: number
-	/** Transaction type: 0 = legacy, 2 = EIP-1559 (for receipt creation during mining). */
+	/** Transaction type: 0 = legacy, 1 = access list, 2 = EIP-1559 (for receipt creation during mining). */
 	readonly type?: number
 	/** Address created by a successful contract-creation tx (for receipt creation during mining). */
 	readonly contractAddress?: string
@@ -72,7 +76,7 @@ export interface TransactionReceipt {
 	readonly status: number
 	/** Effective gas price (what was actually paid per gas unit). */
 	readonly effectiveGasPrice: bigint
-	/** Type of transaction (0 = legacy, 2 = EIP-1559). */
+	/** Type of transaction (0 = legacy, 1 = access list, 2 = EIP-1559). */
 	readonly type: number
 }
 
@@ -95,7 +99,8 @@ export interface ReceiptLog {
 
 /** Shape of the TxPool service API. */
 export interface TxPoolApi {
-	/** Add a pending (unmined) transaction to the pool. */
+	readonly checkpoint: () => Effect.Effect<Effect.Effect<void>>
+	/** Add a pending transaction. A hash already in the pool or associated with a receipt is rejected. */
 	readonly addTransaction: (tx: PoolTransaction) => Effect.Effect<void>
 	/** Get a transaction by hash. Fails with TransactionNotFoundError if missing. */
 	readonly getTransaction: (hash: string) => Effect.Effect<PoolTransaction, TransactionNotFoundError>
@@ -113,6 +118,7 @@ export interface TxPoolApi {
 		blockHash: string,
 		blockNumber: bigint,
 		transactionIndex: number,
+		executed?: PoolTransaction,
 	) => Effect.Effect<void, TransactionNotFoundError>
 	/** Remove a pending transaction by hash. Fails with TransactionNotFoundError if not pending. */
 	readonly dropTransaction: (hash: string) => Effect.Effect<boolean, TransactionNotFoundError>
@@ -135,15 +141,25 @@ export class TxPoolService extends Context.Tag("TxPool")<TxPoolService, TxPoolAp
 export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 	Layer.sync(TxPoolService, () => {
 		/** Transactions stored by hash. */
-		const transactions = new Map<string, PoolTransaction>()
+		let transactions = new Map<string, PoolTransaction>()
 		/** Receipts stored by transaction hash. */
-		const receipts = new Map<string, TransactionReceipt>()
+		let receipts = new Map<string, TransactionReceipt>()
 		/** Set of pending (unmined) transaction hashes. */
-		const pending = new Set<string>()
+		let pending = new Set<string>()
 
 		return {
+			checkpoint: () =>
+				Effect.sync(() => {
+					const saved = [new Map(transactions), new Map(receipts), new Set(pending)] as const
+					return Effect.sync(() => {
+						transactions = new Map(saved[0])
+						receipts = new Map(saved[1])
+						pending = new Set(saved[2])
+					})
+				}),
 			addTransaction: (tx) =>
 				Effect.sync(() => {
+					if (transactions.has(tx.hash) || receipts.has(tx.hash)) throw new Error("Duplicate transaction hash")
 					transactions.set(tx.hash, tx)
 					pending.add(tx.hash)
 				}),
@@ -157,6 +173,7 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 
 			addReceipt: (receipt) =>
 				Effect.sync(() => {
+					if (receipts.has(receipt.transactionHash)) throw new Error("Duplicate transaction receipt")
 					receipts.set(receipt.transactionHash, receipt)
 				}),
 
@@ -176,14 +193,14 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 						.filter((tx): tx is PoolTransaction => tx !== undefined),
 				),
 
-			markMined: (hash, blockHash, blockNumber, transactionIndex) =>
+			markMined: (hash, blockHash, blockNumber, transactionIndex, executed) =>
 				Effect.sync(() => transactions.get(hash)).pipe(
 					Effect.flatMap((tx) => {
-						if (tx === undefined) {
+						if (tx === undefined || !pending.has(hash) || (executed && executed.hash !== hash)) {
 							return Effect.fail(new TransactionNotFoundError({ hash }))
 						}
 						// Update the transaction with block info
-						const mined: PoolTransaction = { ...tx, blockHash, blockNumber, transactionIndex }
+						const mined: PoolTransaction = { ...(executed ?? tx), blockHash, blockNumber, transactionIndex }
 						transactions.set(hash, mined)
 						pending.delete(hash)
 						return Effect.void

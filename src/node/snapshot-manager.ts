@@ -39,17 +39,24 @@ export interface SnapshotManagerApi {
  * On revert, it restores the WorldState and invalidates all snapshots with IDs >= the
  * reverted one's ID.
  */
-export const makeSnapshotManager = (hostAdapter: HostAdapterShape): SnapshotManagerApi => {
+export const makeSnapshotManager = (
+	hostAdapter: HostAdapterShape,
+	checkpoint: () => Effect.Effect<Effect.Effect<void>> = () => Effect.succeed(Effect.void),
+): SnapshotManagerApi => {
 	let nextId = 1
-	const snapshots = new Map<number, WorldStateSnapshot>()
+	const snapshots = new Map<number, { state: WorldStateSnapshot; restore: Effect.Effect<void> }>()
 
 	return {
-		invalidate: () => Effect.sync(() => snapshots.clear()),
+		invalidate: () =>
+			Effect.gen(function* () {
+				for (const { state } of snapshots.values()) yield* hostAdapter.commit(state).pipe(Effect.orDie)
+				snapshots.clear()
+			}),
 		take: () =>
 			Effect.gen(function* () {
 				const wsSnap = yield* hostAdapter.snapshot()
 				const id = nextId++
-				snapshots.set(id, wsSnap)
+				snapshots.set(id, { state: wsSnap, restore: yield* checkpoint() })
 				return id
 			}),
 
@@ -62,10 +69,11 @@ export const makeSnapshotManager = (hostAdapter: HostAdapterShape): SnapshotMana
 
 				// Restore world state
 				yield* hostAdapter
-					.restore(wsSnap)
+					.restore(wsSnap.state)
 					.pipe(Effect.catchTag("InvalidSnapshotError", () => Effect.fail(new UnknownSnapshotError({ snapshotId }))))
 
 				// Invalidate this snapshot and all later ones
+				yield* wsSnap.restore
 				for (const id of [...snapshots.keys()]) {
 					if (id >= snapshotId) {
 						snapshots.delete(id)

@@ -197,7 +197,7 @@ describe("MiningService", () => {
 		}).pipe(Effect.provide(MiningTestLayer)),
 	)
 
-	it.effect("mine(1) with multiple pending txs orders by gasPrice desc", () =>
+	it.effect("mine(1) preserves nonce order despite reversed fee priority", () =>
 		Effect.gen(function* () {
 			const mining = yield* MiningService
 			const txPool = yield* TxPoolService
@@ -221,9 +221,9 @@ describe("MiningService", () => {
 
 			const blocks = yield* mining.mine(1)
 
-			// High fee tx should come first
-			expect(blocks[0]?.transactionHashes?.[0]).toBe(highFeeTx.hash)
-			expect(blocks[0]?.transactionHashes?.[1]).toBe(lowFeeTx.hash)
+			// Nonce zero must be included first
+			expect(blocks[0]?.transactionHashes?.[0]).toBe(lowFeeTx.hash)
+			expect(blocks[0]?.transactionHashes?.[1]).toBe(highFeeTx.hash)
 		}).pipe(Effect.provide(MiningTestLayer)),
 	)
 

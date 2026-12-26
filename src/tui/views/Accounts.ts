@@ -164,6 +164,7 @@ export interface AccountsHandle {
 	/** Get current view state (for testing/inspection). */
 	readonly getState: () => AccountsViewState
 	/** Set the node reference (for fund/impersonate side effects). */
+	readonly showError: (message: string) => void
 	readonly setNode: (node: unknown) => void
 }
 
@@ -444,7 +445,9 @@ export const createAccounts = (renderer: CliRenderer): AccountsHandle => {
 	}
 
 	const update = (accounts: readonly AccountDetail[]): void => {
-		viewState = { ...viewState, accounts, selectedIndex: 0 }
+		const impersonatedAddresses = new Set(accounts.filter((a) => a.impersonated).map((a) => a.address))
+		const selectedIndex = Math.max(0, Math.min(viewState.selectedIndex, accounts.length - 1))
+		viewState = { ...viewState, accounts, selectedIndex, impersonatedAddresses }
 		render()
 	}
 
@@ -457,5 +460,9 @@ export const createAccounts = (renderer: CliRenderer): AccountsHandle => {
 	// Initial render
 	render()
 
-	return { container, handleKey, update, getState, setNode }
+	const showError = (message: string) => {
+		statusLine.content = message
+		statusLine.fg = DRACULA.red
+	}
+	return { container, handleKey, update, getState, setNode, showError }
 }

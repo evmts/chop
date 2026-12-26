@@ -33,17 +33,19 @@ const anvilMethods: Record<string, { params: readonly unknown[]; expectedType: s
 	anvil_setBlockTimestampInterval: { params: [12], expectedType: "null" },
 	anvil_removeBlockTimestampInterval: { params: [], expectedType: "boolean" },
 	anvil_setChainId: { params: ["0x1"], expectedType: "null" },
-	anvil_setRpcUrl: { params: ["http://localhost:8545"], expectedType: "null" },
 	anvil_dropTransaction: { params: [`0x${"ab".repeat(32)}`], expectedType: "null" },
 	anvil_dropAllTransactions: { params: [], expectedType: "null" },
 	anvil_enableTraces: { params: [], expectedType: "null" },
 	anvil_nodeInfo: { params: [], expectedType: "object" },
 }
 
-const evmMethods: Record<string, { params: readonly unknown[]; expectedType: string; expectedValue?: string }> = {
+const evmMethods: Record<
+	string,
+	{ params: readonly unknown[]; expectedType: string; expectedValue?: string | boolean }
+> = {
 	evm_increaseTime: { params: [60], expectedType: "string" },
 	evm_setNextBlockTimestamp: { params: [2_000_000_000], expectedType: "string" },
-	evm_setAutomine: { params: [true], expectedType: "string", expectedValue: "true" },
+	evm_setAutomine: { params: [true], expectedType: "boolean", expectedValue: true },
 }
 
 describe("router — T3.7 anvil_* methods", () => {

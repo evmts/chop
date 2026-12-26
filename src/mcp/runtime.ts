@@ -72,7 +72,7 @@ export const createRuntime = (nodeLayer?: Layer.Layer<TevmNodeService, unknown>)
 			getRuntime().runPromise(
 				Effect.gen(function* () {
 					const node = yield* TevmNodeService
-					return yield* fn(node)
+					return yield* node.exclusive(fn(node))
 				}).pipe(Effect.catchAll((e) => Effect.fail(new Error(extractMessage(e))))),
 			),
 

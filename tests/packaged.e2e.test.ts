@@ -80,6 +80,17 @@ it("packs the CLI and MCP binaries and serves MCP over stdio", async () => {
 	try {
 		await client.connect(transport)
 		expect((await client.listTools()).tools.map(({ name }) => name)).toContain("keccak256")
+		const text = async (name: string, args: Record<string, unknown> = {}) => {
+			const reply = await client.callTool({ name, arguments: args })
+			expect(reply.isError).not.toBe(true)
+			return (reply.content as { text: string }[])[0]!.text
+		}
+		const [from] = JSON.parse(await text("eth_accounts"))
+		const hash = await text("eth_sendTransaction", { from, input: "0x60016000f3" })
+		const receipt = JSON.parse(await text("eth_getTransactionReceipt", { hash }))
+		expect(receipt).toMatchObject({ status: 1, transactionHash: hash })
+		expect(await text("eth_getCode", { address: receipt.contractAddress })).toBe("0x00")
+		expect(JSON.parse(await text("eth_getTransactionByHash", { hash }))).toMatchObject({ hash, from })
 	} finally {
 		await client.close()
 	}
@@ -92,6 +103,17 @@ it("runs the packaged local RPC server on a dynamic port", { timeout: 20_000 }, 
 		const url = `http://127.0.0.1:${port}`
 		expect(await rpc(url, "eth_chainId")).toBe("0x7a69")
 		expect(await rpc(url, "eth_accounts")).toHaveLength(1)
+		const target = `0x${"ab".repeat(20)}`
+		const args = [cli, "call", "--to", target, "--rpc-url", url]
+		for (const [prefix, result] of [
+			["60006000", "0x"],
+			["602a6000526001601f", "0x2a"],
+		]) {
+			await rpc(url, "anvil_setCode", [target, `0x${prefix}fd`])
+			expect(() => execFileSync(process.execPath, args, { stdio: "pipe" })).toThrow()
+			await rpc(url, "anvil_setCode", [target, `0x${prefix}f3`])
+			expect(execFileSync(process.execPath, args, { encoding: "utf8" }).trim()).toBe(result)
+		}
 		const blocked = await fetch(url, {
 			method: "POST",
 			headers: { Origin: "https://example.com" },

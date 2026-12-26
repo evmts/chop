@@ -12,6 +12,7 @@ import { Effect } from "effect"
 import { hexToBytes } from "../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { startRpcServer } from "../rpc/server.js"
+import { codeHash } from "../state/account.js"
 
 const main = Effect.gen(function* () {
 	const node = yield* TevmNodeService
@@ -22,7 +23,7 @@ const main = Effect.gen(function* () {
 	yield* node.hostAdapter.setAccount(hexToBytes(contractAddr), {
 		nonce: 0n,
 		balance: 0n,
-		codeHash: new Uint8Array(32),
+		codeHash: codeHash(contractCode),
 		code: contractCode,
 	})
 

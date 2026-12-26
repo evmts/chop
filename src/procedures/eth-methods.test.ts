@@ -154,7 +154,7 @@ describe("ethEstimateGas", () => {
 	it.effect("returns gas estimate for simple transfer", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const result = yield* ethEstimateGas(node)([{ to: "0x1234", from: "0x5678" }])
+			const result = yield* ethEstimateGas(node)([{ to: `0x${"12".repeat(20)}`, from: `0x${"56".repeat(20)}` }])
 			expect(typeof result).toBe("string")
 			expect((result as string).startsWith("0x")).toBe(true)
 			// Simple transfer = 21000 = 0x5208
@@ -210,15 +210,11 @@ describe("ethSign", () => {
 })
 
 describe("ethGetProof", () => {
-	it.effect("returns stub proof structure", () =>
+	it.effect("rejects unsupported proofs", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const result = yield* ethGetProof(node)(["0x1234", [], "latest"])
-			const proof = result as Record<string, unknown>
-			expect(proof.address).toBe("0x1234")
-			expect(proof.accountProof).toEqual([])
-			expect(proof.balance).toBe("0x0")
-			expect(proof.nonce).toBe("0x0")
+			const error = yield* Effect.flip(ethGetProof(node)([node.accounts[0]!.address, [], "latest"]))
+			expect(error.message).toContain("unsupported")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })
@@ -266,7 +262,7 @@ describe("ethGetFilterChanges", () => {
 			const node = yield* TevmNodeService
 			const result = yield* ethGetFilterChanges(node)(["0x99"]).pipe(
 				Effect.map(() => "success" as const),
-				Effect.catchTag("InternalError", (e) => Effect.succeed(e.message)),
+				Effect.catchTag("InvalidParamsError", (e) => Effect.succeed(e.message)),
 			)
 			expect(result).toContain("not found")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),

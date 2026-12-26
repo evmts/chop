@@ -3,11 +3,11 @@ Set Height 800
 Output demos/tui-navigation.gif
 
 # TUI Navigation
-# Start the node and navigate through tabs
+# Start the interactive TUI and navigate through tabs
 
 Sleep 500ms
 
-Type "chop node"
+Type "bun run bin/chop.ts"
 Enter
 Sleep 5s
 
@@ -29,5 +29,7 @@ Type "?"
 Sleep 3s
 
 # Dismiss help and quit
+Escape
+Sleep 500ms
 Type "q"
 Sleep 2s

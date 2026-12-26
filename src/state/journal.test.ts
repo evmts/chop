@@ -21,25 +21,25 @@ const makeEntry = (
 // ---------------------------------------------------------------------------
 
 describe("JournalService — basic operations", () => {
-	it.effect("append increases size", () =>
+	it.effect("append without active snapshots retains nothing", () =>
 		Effect.gen(function* () {
 			const journal = yield* JournalService
 			expect(yield* journal.size()).toBe(0)
 
 			yield* journal.append(makeEntry("a"))
-			expect(yield* journal.size()).toBe(1)
+			expect(yield* journal.size()).toBe(0)
 
 			yield* journal.append(makeEntry("b"))
-			expect(yield* journal.size()).toBe(2)
+			expect(yield* journal.size()).toBe(0)
 		}).pipe(Effect.provide(TestLayer)),
 	)
 
 	it.effect("clear resets everything", () =>
 		Effect.gen(function* () {
 			const journal = yield* JournalService
+			yield* journal.snapshot()
 			yield* journal.append(makeEntry("a"))
 			yield* journal.append(makeEntry("b"))
-			yield* journal.snapshot()
 			expect(yield* journal.size()).toBe(2)
 
 			yield* journal.clear()
@@ -53,7 +53,7 @@ describe("JournalService — basic operations", () => {
 // ---------------------------------------------------------------------------
 
 describe("JournalService — snapshot + restore", () => {
-	it.effect("snapshot returns current position", () =>
+	it.effect("snapshot returns distinct handles", () =>
 		Effect.gen(function* () {
 			const journal = yield* JournalService
 			const snap0 = yield* journal.snapshot()
@@ -62,7 +62,7 @@ describe("JournalService — snapshot + restore", () => {
 			yield* journal.append(makeEntry("a"))
 			yield* journal.append(makeEntry("b"))
 			const snap2 = yield* journal.snapshot()
-			expect(snap2).toBe(2)
+			expect(snap2).not.toBe(snap0)
 		}).pipe(Effect.provide(TestLayer)),
 	)
 
@@ -123,7 +123,7 @@ describe("JournalService — snapshot + restore", () => {
 // ---------------------------------------------------------------------------
 
 describe("JournalService — snapshot + commit", () => {
-	it.effect("commit keeps entries, removes snapshot marker", () =>
+	it.effect("commit releases obsolete entries", () =>
 		Effect.gen(function* () {
 			const journal = yield* JournalService
 			const snap = yield* journal.snapshot()
@@ -132,7 +132,7 @@ describe("JournalService — snapshot + commit", () => {
 
 			yield* journal.commit(snap)
 			// Entries are still there
-			expect(yield* journal.size()).toBe(2)
+			expect(yield* journal.size()).toBe(0)
 		}).pipe(Effect.provide(TestLayer)),
 	)
 

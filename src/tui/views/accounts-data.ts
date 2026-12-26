@@ -1,3 +1,5 @@
+import { toWeiHandler } from "../../cli/commands/convert.js"
+import { unsigned } from "../../evm/conversions.js"
 /**
  * Pure Effect functions that query TevmNodeShape for accounts view data.
  *
@@ -25,6 +27,7 @@ export interface AccountDetail {
 	readonly code: Uint8Array
 	/** Whether this is a contract (has code). */
 	readonly isContract: boolean
+	readonly impersonated?: boolean
 }
 
 /** Aggregated data for the accounts view. */
@@ -47,6 +50,7 @@ export const getAccountDetails = (node: TevmNodeShape): Effect.Effect<AccountsVi
 			const account = yield* node.hostAdapter.getAccount(addrBytes)
 			accounts.push({
 				address: testAccount.address,
+				impersonated: node.impersonationManager.isImpersonated(testAccount.address),
 				balance: account.balance,
 				nonce: account.nonce,
 				code: account.code,
@@ -69,15 +73,17 @@ export const getAccountDetails = (node: TevmNodeShape): Effect.Effect<AccountsVi
  * @param amountWei - Amount in wei to add to the current balance.
  */
 export const fundAccount = (node: TevmNodeShape, address: string, amountWei: bigint): Effect.Effect<true> =>
-	Effect.gen(function* () {
-		const addrBytes = hexToBytes(address)
-		const account = yield* node.hostAdapter.getAccount(addrBytes)
-		yield* node.hostAdapter.setAccount(addrBytes, {
-			...account,
-			balance: account.balance + amountWei,
-		})
-		return true as const
-	})
+	node.exclusive(
+		Effect.gen(function* () {
+			const addrBytes = hexToBytes(address)
+			const account = yield* node.hostAdapter.getAccount(addrBytes)
+			yield* node.hostAdapter.setAccount(addrBytes, {
+				...account,
+				balance: unsigned(account.balance + unsigned(amountWei)),
+			})
+			return true as const
+		}),
+	)
 
 /**
  * Impersonate an account (mark it for transactions without private key).
@@ -85,8 +91,19 @@ export const fundAccount = (node: TevmNodeShape, address: string, amountWei: big
  * @param node - The TevmNode facade.
  * @param address - 0x-prefixed hex address to impersonate.
  */
-export const impersonateAccount = (node: TevmNodeShape, address: string): Effect.Effect<true> =>
+export const impersonateAccount = (node: TevmNodeShape, address: string, enabled = true): Effect.Effect<true> =>
 	Effect.gen(function* () {
-		yield* node.impersonationManager.impersonate(address)
+		yield* node.exclusive(
+			enabled ? node.impersonationManager.impersonate(address) : node.impersonationManager.stopImpersonating(address),
+		)
 		return true as const
 	})
+
+export const fundEth = (node: TevmNodeShape, address: string, raw: string) =>
+	toWeiHandler(raw).pipe(
+		Effect.flatMap((amount) =>
+			BigInt(amount) > 0n
+				? fundAccount(node, address, BigInt(amount))
+				: Effect.fail(new Error("Enter a positive ETH amount")),
+		),
+	)

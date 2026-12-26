@@ -1,3 +1,4 @@
+import { UnsafeNumberError, parseCliJson } from "../json.js"
 /**
  * ABI encoding/decoding CLI commands.
  *
@@ -184,7 +185,7 @@ export const parseSignature = (sig: string): Effect.Effect<ParsedSignature, Inva
  *
  * - `address` → `Uint8Array` (20 bytes)
  * - `uint*` / `int*` → `bigint`
- * - `bool` → `boolean`
+ * - `bool` → `boolean` from true, false, 1 or 0
  * - `string` → pass-through
  * - `bytes*` → `Uint8Array`
  * - `T[]` / `T[N]` → parsed JSON array, with each element coerced
@@ -196,11 +197,13 @@ export const coerceArgValue = (type: string, raw: string): Effect.Effect<unknown
 		// biome-ignore lint/style/noNonNullAssertion: regex groups are guaranteed by match
 		const baseType = arrayMatch[1]!
 		return Effect.try({
-			try: () => JSON.parse(raw) as unknown[],
-			catch: () =>
-				new AbiError({
-					message: `Invalid array value for type ${type}: expected JSON array, got "${raw}"`,
-				}),
+			try: () => parseCliJson(raw),
+			catch: (cause) =>
+				cause instanceof UnsafeNumberError
+					? new AbiError({ message: cause.message })
+					: new AbiError({
+							message: `Invalid array value for type ${type}: expected JSON array, got "${raw}"`,
+						}),
 		}).pipe(
 			Effect.flatMap((arr) => {
 				if (!Array.isArray(arr)) {
@@ -210,7 +213,20 @@ export const coerceArgValue = (type: string, raw: string): Effect.Effect<unknown
 						}),
 					)
 				}
-				return Effect.all(arr.map((item) => coerceArgValue(baseType, String(item))))
+				const size = arrayMatch[2]?.slice(1, -1)
+				if (size && arr.length !== Number(size))
+					return Effect.fail(new AbiError({ message: `Expected ${size} array items` }))
+				const nested = baseType.endsWith("]")
+				return Effect.all(
+					arr.map((item) => {
+						// Older CLI inputs encode each inner array as JSON text. Validate it at the next level too.
+						if (nested && typeof item === "string") return coerceArgValue(baseType, item)
+						if (Array.isArray(item) !== nested) {
+							return Effect.fail(new AbiError({ message: "Incorrect array dimensions" }))
+						}
+						return coerceArgValue(baseType, Array.isArray(item) ? JSON.stringify(item) : String(item))
+					}),
+				)
 			}),
 		)
 	}
@@ -234,6 +250,7 @@ export const coerceArgValue = (type: string, raw: string): Effect.Effect<unknown
 		})
 	}
 	if (type === "bool") {
+		if (!["true", "false", "1", "0"].includes(raw)) return Effect.fail(new AbiError({ message: "Invalid boolean" }))
 		return Effect.succeed(raw === "true" || raw === "1")
 	}
 	if (type === "string") {

@@ -1,5 +1,5 @@
 import { describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Cause, Effect } from "effect"
 import { expect } from "vitest"
 import { type Block, BlockStoreLive, BlockStoreService } from "./block-store.js"
 
@@ -25,6 +25,16 @@ const makeBlock = (overrides: Partial<Block> = {}): Block => ({
 // ---------------------------------------------------------------------------
 
 describe("BlockStoreService — put/get", () => {
+	it.effect("refuses to overwrite another block at an existing hash", () =>
+		Effect.gen(function* () {
+			const store = yield* BlockStoreService
+			const block = makeBlock()
+			yield* store.putBlock(block)
+			expect((yield* Effect.exit(store.putBlock({ ...block, number: 1n })))._tag).toBe("Failure")
+			expect(yield* store.getBlock(block.hash)).toEqual(block)
+		}).pipe(Effect.provide(TestLayer)),
+	)
+
 	it.effect("put block → get by hash → matches", () =>
 		Effect.gen(function* () {
 			const store = yield* BlockStoreService
@@ -82,13 +92,17 @@ describe("BlockStoreService — put/get", () => {
 		}).pipe(Effect.provide(TestLayer)),
 	)
 
-	it.effect("putBlock overwrites existing block with same hash", () =>
+	it.effect("putBlock rejects changed gas usage under the same hash and preserves the canonical block", () =>
 		Effect.gen(function* () {
 			const store = yield* BlockStoreService
-			yield* store.putBlock(makeBlock({ hash: "0xdup", gasUsed: 100n }))
-			yield* store.putBlock(makeBlock({ hash: "0xdup", gasUsed: 200n }))
-			const block = yield* store.getBlock("0xdup")
-			expect(block.gasUsed).toBe(200n)
+			const block = makeBlock({ hash: "0xdup", gasUsed: 100n })
+			yield* store.putBlock(block)
+			yield* store.setCanonical(block.number, block.hash)
+			yield* store.putBlock(block)
+			const cause = yield* store.putBlock({ ...block, gasUsed: 200n }).pipe(Effect.sandbox, Effect.flip)
+			expect(Cause.pretty(cause)).toContain("Block hash already in use")
+			expect((yield* store.getBlock(block.hash)).gasUsed).toBe(100n)
+			expect(yield* store.getBlockByNumber(block.number)).toEqual(block)
 		}).pipe(Effect.provide(TestLayer)),
 	)
 })

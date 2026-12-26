@@ -18,6 +18,7 @@ import {
 	blockHandler,
 	findBlockHandler,
 	gasPriceHandler,
+	logEndpoint,
 	logsHandler,
 	parseBlockId,
 	receiptHandler,
@@ -564,3 +565,14 @@ describe("format functions — indirect coverage via handler return shapes", () 
 		}).pipe(Effect.provide(TevmNode.LocalTest()), Effect.provide(FetchHttpClient.layer)),
 	)
 })
+
+it.effect("encodes decimal log endpoints and preserves tags", () =>
+	Effect.sync(() => {
+		expect(["10", "20", "earliest", "latest"].map((value) => logEndpoint(value))).toEqual([
+			"0xa",
+			"0x14",
+			"earliest",
+			"latest",
+		])
+	}),
+)

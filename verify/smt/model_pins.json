@@ -11,8 +11,8 @@
     {
       "path": "src/evm/intrinsic-gas.ts",
       "start": "const TX_BASE_COST",
-      "end": "const AUTHORIZATION_GAS = 12500n",
-      "sha256": "31332d75e344c012c48c94eb50e31b1d78616ebcdee5ed0231a752d9e0e9be67"
+      "end": "const AUTHORIZATION_GAS = 25000n",
+      "sha256": "7b5b2a33d98515114b0d9c16a307ed4b8074f0d9dfb2afd5721a5f8fbaa2b2b8"
     },
     {
       "path": "src/evm/intrinsic-gas.ts",
@@ -39,30 +39,30 @@
   ],
   "transaction": [
     {
-      "path": "src/handlers/sendTransaction.ts",
-      "start": "const txNonce =",
-      "end": "// 3.",
-      "sha256": "04b515f9302567fd8b56664e5b446443bd040945412053f8c44f4b86289907ac"
+      "path": "src/node/mining.ts",
+      "start": "const account = yield* node.hostAdapter.getAccount",
+      "end": "yield* result.commit",
+      "sha256": "01eee75a43e9168408251b63ed677f55fe2eef805bba8982d7fd28a3f09579df"
     },
     {
-      "path": "src/handlers/sendTransaction.ts",
-      "start": "const actualCost =",
-      "end": "balance: senderAccount.balance - actualCost,\n\t\t\t})",
-      "sha256": "e735c3b414a58f131c3f0e615a088d08b6be91fe35dfd32771ea361627df3b70"
+      "path": "src/node/transaction.ts",
+      "start": "const commit = Effect.gen",
+      "end": "if (!success) return",
+      "sha256": "7591a17920943270b3f68c260b84f4f12f9701cef33a8b4c42a7605e95523169"
     }
   ],
   "execution": [
     {
       "path": "src/handlers/sendTransaction.ts",
-      "start": "const { standard, minimum }",
-      "end": "// 7.",
-      "sha256": "c22db06fc8d392fbd896b55bc51654095855931bf4eddf0f0ac3ee87ded80cd1"
+      "start": "if (gas < minimum)",
+      "end": "const required =",
+      "sha256": "09bf0476eed98c2d19606d253770a3368c66b7caee06d02fa91e8afaa3eea933"
     },
     {
-      "path": "src/handlers/sendTransaction.ts",
-      "start": "const execution = yield* executeTransaction",
-      "end": "const succeeded =",
-      "sha256": "6b4ecfe2f8aabbb163b51620ba75c888e80bf7b6ca365860b7562b88c50963e8"
+      "path": "src/node/transaction.ts",
+      "start": "const gas = tx.gas - standard",
+      "end": "const executed: PoolTransaction =",
+      "sha256": "23bd9acd73eb354d38865fedd747b4b5a228f8c377f330c3d6f94af41ce129c8"
     }
   ]
 }

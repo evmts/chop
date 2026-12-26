@@ -224,10 +224,10 @@ describe("coerceArgValue — boundary/edge cases", () => {
 		}),
 	)
 
-	it.effect("bool type with random string returns false (not 'true' or '1')", () =>
+	it.effect("bool rejects unrecognized literals", () =>
 		Effect.gen(function* () {
-			const result = yield* coerceArgValue("bool", "yes")
-			expect(result).toBe(false)
+			const result = yield* Effect.flip(coerceArgValue("bool", "yes"))
+			expect(result._tag).toBe("AbiError")
 		}),
 	)
 
@@ -1317,3 +1317,15 @@ describe("shared validateHexData — boundary cases", () => {
 		}),
 	)
 })
+
+it.effect("preserves quoted full-width integers and nested ABI array shape", () =>
+	Effect.gen(function* () {
+		const max = (1n << 256n) - 1n
+		const data = `[["9007199254740993","${max}"],[42]]`
+		expect(yield* coerceArgValue("uint256[][]", data)).toEqual([[9007199254740993n, max], [42n]])
+		const args = `["9007199254740993","${max}"]`
+		const encoded = yield* abiEncodeHandler("(uint256[])", [args], false)
+		expect(yield* abiDecodeHandler("(uint256[])", encoded)).toEqual([`[9007199254740993, ${max}]`])
+		expect((yield* Effect.flip(coerceArgValue("uint256[]", "[9007199254740993]"))).message).toContain("Quote")
+	}),
+)

@@ -799,10 +799,11 @@ describe("coerceArgValue — boundary conditions", () => {
 		}),
 	)
 
-	it.effect("coerces bool from arbitrary string as false", () =>
+	it.effect("rejects an unrecognized boolean literal", () =>
 		Effect.gen(function* () {
-			const result = yield* coerceArgValue("bool", "notbool")
-			expect(result).toBe(false)
+			const error = yield* Effect.flip(coerceArgValue("bool", "notbool"))
+			expect(error._tag).toBe("AbiError")
+			expect(error.message).toBe("Invalid boolean")
 		}),
 	)
 
@@ -1934,10 +1935,14 @@ describe("coerceArgValue — edge cases", () => {
 		}),
 	)
 
-	it.effect("bool type with anything_else → false (only true/1 are true)", () =>
+	it.effect("rejects anything_else as a boolean on its own and inside an array", () =>
 		Effect.gen(function* () {
-			const result = yield* coerceArgValue("bool", "anything_else")
-			expect(result).toBe(false)
+			const error = yield* Effect.flip(coerceArgValue("bool", "anything_else"))
+			expect(error._tag).toBe("AbiError")
+			expect(error.message).toBe("Invalid boolean")
+			const nested = yield* Effect.flip(coerceArgValue("bool[]", '[false,"anything_else"]'))
+			expect(nested._tag).toBe("AbiError")
+			expect(nested.message).toBe("Invalid boolean")
 		}),
 	)
 
@@ -2955,16 +2960,33 @@ describe("coerceArgValue — array types and fallthrough", () => {
 		}),
 	)
 
-	it.effect("coerces nested array uint256[][] recursively", () =>
+	it.effect("coerces both nested arrays and JSON-encoded rows recursively", () =>
 		Effect.gen(function* () {
-			// For uint256[][], the regex strips one [] layer, so baseType = "uint256[]"
-			// Each inner element gets String()-ified, so [1,2] becomes "1,2" which is not valid JSON.
-			// The correct input format for nested arrays is an array of JSON-stringified inner arrays.
-			const result = yield* coerceArgValue("uint256[][]", '["[1,2]","[3,4]"]')
-			expect(result).toEqual([
+			const expected = [
 				[1n, 2n],
 				[3n, 4n],
-			])
+			]
+			expect(yield* coerceArgValue("uint256[][]", '["[1,2]","[3,4]"]')).toEqual(expected)
+			expect(yield* coerceArgValue("uint256[][]", "[[1,2],[3,4]]")).toEqual(expected)
+			const rows = JSON.stringify(['["9007199254740993"]', "[]"])
+			expect(yield* coerceArgValue("uint256[][]", rows)).toEqual([[9007199254740993n], []])
+		}),
+	)
+
+	it.effect("validates dimensions, row lengths and integer precision in both array formats", () =>
+		Effect.gen(function* () {
+			for (const raw of ["[1,2]", '["1","2"]', "[[[1,2]]]"]) {
+				const error = yield* Effect.flip(coerceArgValue("uint256[][]", raw))
+				expect(error._tag).toBe("AbiError")
+			}
+			for (const raw of ["[[1]]", '["[1]"]']) {
+				const error = yield* Effect.flip(coerceArgValue("uint256[2][]", raw))
+				expect(error.message).toBe("Expected 2 array items")
+			}
+			for (const raw of ["[[9007199254740993]]", '["[9007199254740993]"]']) {
+				const error = yield* Effect.flip(coerceArgValue("uint256[][]", raw))
+				expect(error.message).toContain("Quote large integers")
+			}
 		}),
 	)
 

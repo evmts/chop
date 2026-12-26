@@ -2736,3 +2736,11 @@ describe("fromRlpHandler — BrandedRlp list type decoding", () => {
 		}),
 	)
 })
+
+it.effect("round trips signed hex output", () =>
+	Effect.gen(function* () {
+		for (const n of [-1n, -(1n << 255n), 0n, 42n]) {
+			expect(yield* toDecHandler(yield* toHexHandler(String(n)))).toBe(String(n))
+		}
+	}),
+)

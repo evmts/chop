@@ -1,3 +1,4 @@
+import { responseFor } from "./envelope.js"
 /**
  * RPC HTTP Client — makes JSON-RPC 2.0 calls to a remote Ethereum node.
  *
@@ -79,17 +80,10 @@ export const rpcCall = (
 			),
 		)
 
-		// Runtime validation: verify response has JSON-RPC 2.0 shape
-		if (typeof body !== "object" || body === null || !("jsonrpc" in body)) {
-			return yield* Effect.fail(
-				new RpcClientError({
-					message: `Malformed JSON-RPC response: expected object with 'jsonrpc' field, got ${typeof body}`,
-					cause: body,
-				}),
-			)
-		}
-
-		const json = body as JsonRpcResponseShape
+		const json = yield* Effect.try({
+			try: () => responseFor(body, 1),
+			catch: () => new RpcClientError({ message: "Malformed JSON-RPC response", cause: body }),
+		})
 
 		if (json.error) {
 			return yield* Effect.fail(

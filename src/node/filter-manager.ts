@@ -22,12 +22,16 @@ export interface Filter {
 	readonly id: string
 	readonly type: FilterType
 	readonly criteria?: LogFilterCriteria
+	/** Admissions since the last poll, independent of block production. */
+	readonly events?: string[]
 	/** Block number when this filter was last polled. */
 	lastPolledBlock: bigint
 }
 
 /** Shape of the FilterManager API. */
 export interface FilterManagerApi {
+	readonly checkpoint: () => () => void
+	readonly admitted: (hash: string) => void
 	/** Create a new log filter. Returns the hex filter ID. */
 	readonly newFilter: (criteria: LogFilterCriteria, currentBlock: bigint) => string
 	/** Create a new block filter. Returns the hex filter ID. */
@@ -53,7 +57,7 @@ export interface FilterManagerApi {
  * Each filter ID is a hex string (e.g. "0x1", "0x2").
  */
 export const makeFilterManager = (): FilterManagerApi => {
-	const filters = new Map<string, Filter>()
+	let filters = new Map<string, Filter>()
 	let nextId = 1
 
 	const allocateId = (): string => {
@@ -62,7 +66,23 @@ export const makeFilterManager = (): FilterManagerApi => {
 		return id
 	}
 
+	const copy = (source: Map<string, Filter>) =>
+		new Map(
+			Array.from(
+				source,
+				([id, filter]) => [id, { ...filter, ...(filter.events ? { events: [...filter.events] } : {}) }] as const,
+			),
+		)
 	return {
+		checkpoint: () => {
+			const saved = copy(filters)
+			return () => {
+				filters = copy(saved)
+			}
+		},
+		admitted: (hash) => {
+			for (const filter of filters.values()) filter.events?.push(hash)
+		},
 		newFilter: (criteria, currentBlock) => {
 			const id = allocateId()
 			filters.set(id, { id, type: "log", criteria, lastPolledBlock: currentBlock })
@@ -77,7 +97,7 @@ export const makeFilterManager = (): FilterManagerApi => {
 
 		newPendingTransactionFilter: (currentBlock) => {
 			const id = allocateId()
-			filters.set(id, { id, type: "pendingTransaction", lastPolledBlock: currentBlock })
+			filters.set(id, { id, type: "pendingTransaction", events: [], lastPolledBlock: currentBlock })
 			return id
 		},
 

@@ -80,9 +80,9 @@ export const startTui = (node?: TevmNodeShape, compilerRpcUrl?: string): Effect.
 							message: "TUI runtime error",
 							cause: e,
 						}),
-				})
+				}).pipe(Effect.ensuring(Effect.sync(app.dispose)))
 			}),
-			Effect.sync(() => renderer.destroy()),
+			Effect.sync(() => renderer.destroy()).pipe(Effect.zipRight(node ? Effect.void : resolvedNode.mining.close())),
 		)
 	})
 

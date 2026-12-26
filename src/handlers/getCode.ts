@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { hexToBytes } from "../evm/conversions.js"
+import { addressHex, hexToBytes } from "../evm/conversions.js"
 import type { TevmNodeShape } from "../node/index.js"
 
 /** Parameters for getCodeHandler. */
@@ -19,8 +19,10 @@ export interface GetCodeParams {
 export const getCodeHandler =
 	(node: TevmNodeShape) =>
 	(params: GetCodeParams): Effect.Effect<Uint8Array> =>
-		Effect.gen(function* () {
-			const addrBytes = hexToBytes(params.address)
-			const account = yield* node.hostAdapter.getAccount(addrBytes)
-			return account.code
-		})
+		node.exclusive(
+			Effect.gen(function* () {
+				const addrBytes = hexToBytes(addressHex(params.address))
+				const account = yield* node.hostAdapter.getAccount(addrBytes)
+				return account.code
+			}),
+		)

@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { expect } from "vitest"
+import { expect, vi } from "vitest"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import type { ReceiptLog, TransactionReceipt } from "../node/tx-pool.js"
 import { getLogsHandler } from "./getLogs.js"
@@ -25,7 +25,7 @@ const makeLog = (overrides: Partial<ReceiptLog> = {}): ReceiptLog => ({
 
 /**
  * Send a tx, inject custom logs into its receipt, and return the block hash.
- * Uses blockHash for all filtering tests to avoid range-iteration doubling.
+ * Only the fixture lookup is overridden. The mined record stays immutable.
  */
 const sendTxAndInjectLogs = (
 	node: { readonly accounts: readonly { readonly address: string }[] } & Parameters<typeof sendTransactionHandler>[0],
@@ -52,7 +52,10 @@ const sendTxAndInjectLogs = (
 				logIndex: idx,
 			})),
 		}
-		yield* node.txPool.addReceipt(receiptWithLogs)
+		const getReceipt = node.txPool.getReceipt
+		vi.spyOn(node.txPool, "getReceipt").mockImplementation((hash) =>
+			hash === result.hash ? Effect.succeed(receiptWithLogs) : getReceipt(hash),
+		)
 		// Get the block hash for use in blockHash queries
 		const head = yield* node.blockchain.getHead()
 		return { hash: result.hash, receipt: receiptWithLogs, blockHash: head.hash }

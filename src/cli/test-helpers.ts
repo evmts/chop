@@ -60,41 +60,40 @@ export interface TestServer {
 export function startTestServer(): Promise<TestServer> {
 	const timeout = Number(process.env.TEST_SERVER_TIMEOUT ?? 30_000)
 
+	const proc = spawn("bun", ["run", "src/cli/test-server.ts"], {
+		cwd: process.cwd(),
+		stdio: ["pipe", "pipe", "pipe"],
+		env: { ...process.env, NO_COLOR: "1" },
+	})
+	return awaitPort(proc, timeout)
+}
+
+export function awaitPort(proc: ChildProcess, timeout: number): Promise<TestServer> {
 	return new Promise((resolve, reject) => {
-		const proc: ChildProcess = spawn("bun", ["run", "src/cli/test-server.ts"], {
-			cwd: process.cwd(),
-			stdio: ["pipe", "pipe", "pipe"],
-			env: { ...process.env, NO_COLOR: "1" },
-		})
-
-		let started = false
-
-		proc.stdout?.on("data", (data: Buffer) => {
-			const match = data.toString().match(/PORT:(\d+)/)
-			if (match && !started) {
-				started = true
-				resolve({
-					port: Number(match[1]),
-					kill: () => proc.kill(),
-				})
-			}
-		})
-
-		proc.stderr?.on("data", (_data: Buffer) => {
-			// Ignore stderr noise during startup
-		})
-
-		proc.on("exit", (code) => {
-			if (!started) {
-				reject(new Error(`Test server exited with code ${code} before starting`))
-			}
-		})
-
-		setTimeout(() => {
-			if (!started) {
-				proc.kill()
-				reject(new Error(`Test server start timeout (${timeout}ms)`))
-			}
+		let settled = false
+		let buffer = ""
+		const finish = (result: Error | number) => {
+			if (settled) return
+			settled = true
+			clearTimeout(timer)
+			if (result instanceof Error) reject(result)
+			else resolve({ port: result, kill: () => proc.kill() })
+		}
+		const timer = setTimeout(() => {
+			finish(new Error(`Test server start timeout (${timeout}ms)`))
+			proc.kill()
 		}, timeout)
+		proc.on("error", finish)
+		proc.once("exit", (code) => finish(new Error(`Test server exited with code ${code} before starting`)))
+		proc.stderr?.resume()
+		proc.stdout?.on("data", (data: Buffer) => {
+			if (settled) return
+			const lines = (buffer + data.toString()).split(/\r?\n/)
+			buffer = lines.pop() ?? ""
+			for (const line of lines) {
+				const match = /^PORT:(\d+)$/.exec(line)
+				if (match && Number(match[1]) > 0 && Number(match[1]) <= 65535) finish(Number(match[1]))
+			}
+		})
 	})
 }

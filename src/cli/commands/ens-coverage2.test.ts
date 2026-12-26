@@ -277,7 +277,7 @@ describe("lookupAddressHandler — local devnet error paths", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest()), Effect.provide(FetchHttpClient.layer)),
 	)
 
-	it.effect("fails with 'No name found' when resolver returns empty/short data", () =>
+	it.effect("rejects a truncated resolver response", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const server = yield* startRpcServer({ port: 0 }, node)
@@ -293,7 +293,6 @@ describe("lookupAddressHandler — local devnet error paths", () => {
 			})
 
 			// Deploy resolver mock at 0x00...0042 that returns very short data (just 1 byte)
-			// This triggers the nameHex.length <= 2 check
 			// PUSH1 0x01, PUSH1 0x00, RETURN → returns 1 zero byte
 			const resolverAddr = `0x${"00".repeat(19)}42`
 			const resolverCode = new Uint8Array([0x60, 0x01, 0x60, 0x00, 0xf3])
@@ -311,7 +310,7 @@ describe("lookupAddressHandler — local devnet error paths", () => {
 				).pipe(Effect.flip)
 				expect(error._tag).toBe("EnsError")
 				// The short return data will either fail with "No name found" or "Failed to decode"
-				expect(error.message).toMatch(/No name found|Failed to decode/)
+				expect(error.message).toContain("Invalid ENS string")
 			} finally {
 				yield* server.close()
 			}
@@ -383,7 +382,7 @@ describe("lookupAddressHandler — local devnet error paths", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest()), Effect.provide(FetchHttpClient.layer)),
 	)
 
-	it.effect("fails with 'Failed to decode' when resolver returns malformed ABI data", () =>
+	it.effect("rejects an ABI string longer than its payload", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const server = yield* startRpcServer({ port: 0 }, node)
@@ -398,17 +397,14 @@ describe("lookupAddressHandler — local devnet error paths", () => {
 				code: registryCode,
 			})
 
-			// Deploy resolver mock that returns data long enough to pass the length check
-			// but with a corrupt/invalid ABI-encoded string (offset pointing beyond data).
-			// Returns 96 bytes: offset = 0xFFFF (way too large), rest zeros.
 			const resolverAddr = `0x${"00".repeat(19)}42`
 			// Return 96 bytes where the "length" field (bytes 32..63) has a huge value
 			// that would cause slice to go out of bounds
 			const resolverCode = new Uint8Array([
 				// mem[0..31] = offset = 0x20 (normal)
 				0x60, 0x20, 0x60, 0x00, 0x52,
-				// mem[32..63] = length = 0xFFFF (absurdly large, will cause decode failure)
-				0x61, 0xff, 0xff, 0x60, 0x20, 0x52,
+				// mem[32..63] = length = 0xFF (absurdly large, will cause decode failure)
+				0x60, 0xff, 0x60, 0x20, 0x52,
 				// RETURN 96 bytes
 				0x60, 0x60, 0x60, 0x00, 0xf3,
 			])
@@ -424,9 +420,7 @@ describe("lookupAddressHandler — local devnet error paths", () => {
 					`http://127.0.0.1:${server.port}`,
 					"0xaabbccddee00112233445566778899aabbccddee",
 				).pipe(Effect.catchTag("EnsError", (e) => Effect.succeed(`error:${e.message}`)))
-				// The result should either be an error message about decoding failure
-				// or a garbage string (since the data is malformed but may not throw)
-				expect(typeof result).toBe("string")
+				expect(result).toContain("error:Invalid ENS string")
 			} finally {
 				yield* server.close()
 			}

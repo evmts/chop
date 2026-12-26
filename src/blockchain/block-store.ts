@@ -15,12 +15,15 @@ export interface Block {
 	readonly gasUsed: bigint
 	readonly baseFeePerGas: bigint
 	/** Transaction hashes included in this block. Optional for backward compat with genesis blocks. */
+	readonly miner?: string
+	readonly logsBloom?: string
 	readonly transactionHashes?: readonly string[]
 }
 
 /** Shape of the BlockStore service API. */
 export interface BlockStoreApi {
-	/** Store a block by its hash. Overwrites if hash already present. */
+	readonly checkpoint: () => Effect.Effect<Effect.Effect<void>>
+	/** Store a block by hash. Repeating the same instance is safe. A different block cannot reuse its hash. */
 	readonly putBlock: (block: Block) => Effect.Effect<void>
 	/** Retrieve a block by hash. Fails with BlockNotFoundError if not present. */
 	readonly getBlock: (hash: string) => Effect.Effect<Block, BlockNotFoundError>
@@ -59,11 +62,11 @@ export class BlockStoreService extends Context.Tag("BlockStore")<BlockStoreServi
 export const BlockStoreLive = (): Layer.Layer<BlockStoreService> =>
 	Layer.sync(BlockStoreService, () => {
 		/** Blocks stored by hash. */
-		const blocks = new Map<string, Block>()
+		let blocks = new Map<string, Block>()
 		/** Canonical chain index: block number → hash. */
-		const canonicalIndex = new Map<bigint, string>()
+		let canonicalIndex = new Map<bigint, string>()
 		/** Set of orphan block hashes. */
-		const orphans = new Set<string>()
+		let orphans = new Set<string>()
 
 		const getBlock: BlockStoreApi["getBlock"] = (hash) =>
 			Effect.sync(() => blocks.get(hash)).pipe(
@@ -82,8 +85,19 @@ export const BlockStoreLive = (): Layer.Layer<BlockStoreService> =>
 			)
 
 		return {
+			checkpoint: () =>
+				Effect.sync(() => {
+					const saved = [new Map(blocks), new Map(canonicalIndex), new Set(orphans)] as const
+					return Effect.sync(() => {
+						blocks = new Map(saved[0])
+						canonicalIndex = new Map(saved[1])
+						orphans = new Set(saved[2])
+					})
+				}),
 			putBlock: (block) =>
 				Effect.sync(() => {
+					const existing = blocks.get(block.hash)
+					if (existing && existing !== block) throw new Error("Block hash already in use")
 					blocks.set(block.hash, block)
 				}),
 

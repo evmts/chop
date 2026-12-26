@@ -1,10 +1,12 @@
+import { unsigned } from "../evm/conversions.js"
+import { booleanParam } from "./params.js"
 // EVM-specific JSON-RPC procedures (evm_* methods).
 
 import { Effect, Ref } from "effect"
 import { mineHandler, setAutomineHandler, setIntervalMiningHandler } from "../handlers/mine.js"
 import { revertHandler, snapshotHandler } from "../handlers/snapshot.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { wrapErrors } from "./errors.js"
+import { InvalidParamsError, wrapErrors } from "./errors.js"
 import { type Procedure, bigintToHex } from "./eth.js"
 
 // ---------------------------------------------------------------------------
@@ -13,41 +15,16 @@ import { type Procedure, bigintToHex } from "./eth.js"
 
 /**
  * evm_mine → mine one block.
- * Reads nodeConfig overrides and passes them to the mining service.
  * Params: [timestamp?]
  * Returns: "0x0" on success (matches Anvil).
  */
 export const evmMine =
 	(node: TevmNodeShape): Procedure =>
-	(_params) =>
+	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				// Read nodeConfig overrides
-				const baseFeePerGas = yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)
-				const gasLimit = yield* Ref.get(node.nodeConfig.blockGasLimit)
-				const nextBlockTimestamp = yield* Ref.get(node.nodeConfig.nextBlockTimestamp)
-				const timeOffset = yield* Ref.get(node.nodeConfig.timeOffset)
-				const blockTimestampInterval = yield* Ref.get(node.nodeConfig.blockTimestampInterval)
-
-				yield* mineHandler(node)({
-					blockCount: 1,
-					options: {
-						...(baseFeePerGas !== undefined ? { baseFeePerGas } : {}),
-						...(gasLimit !== undefined ? { gasLimit } : {}),
-						...(nextBlockTimestamp !== undefined ? { nextBlockTimestamp } : {}),
-						...(timeOffset !== 0n ? { timeOffset } : {}),
-						...(blockTimestampInterval !== undefined ? { blockTimestampInterval } : {}),
-					},
-				})
-
-				// Consume one-shot overrides
-				if (baseFeePerGas !== undefined) {
-					yield* Ref.set(node.nodeConfig.nextBlockBaseFeePerGas, undefined)
-				}
-				if (nextBlockTimestamp !== undefined) {
-					yield* Ref.set(node.nodeConfig.nextBlockTimestamp, undefined)
-				}
-
+				const options = params[0] === undefined ? {} : { nextBlockTimestamp: unsigned(params[0]) }
+				yield* mineHandler(node)({ options })
 				return "0x0"
 			}),
 		)
@@ -62,9 +39,9 @@ export const evmSetAutomine =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const enabled = Boolean(params[0])
+				const enabled = booleanParam(params[0])
 				yield* setAutomineHandler(node)(enabled)
-				return "true"
+				return true
 			}),
 		)
 
@@ -78,9 +55,10 @@ export const evmSetIntervalMining =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const intervalMs = Number(params[0])
+				const intervalMs = Number(unsigned(params[0]))
+				if (intervalMs > 2_147_483_647) throw new InvalidParamsError({ message: "Interval too large" })
 				yield* setIntervalMiningHandler(node)(intervalMs)
-				return "true"
+				return true
 			}),
 		)
 
@@ -109,7 +87,8 @@ export const evmRevert =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const snapshotId = Number(params[0] as string)
+				const snapshotId = Number(unsigned(params[0]))
+				if (!Number.isSafeInteger(snapshotId)) throw new InvalidParamsError({ message: "Invalid snapshot ID" })
 				const result = yield* revertHandler(node)(snapshotId)
 				return result
 			}),
@@ -129,7 +108,7 @@ export const evmIncreaseTime =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const seconds = BigInt(Number(params[0]))
+				const seconds = unsigned(params[0])
 				const current = yield* Ref.get(node.nodeConfig.timeOffset)
 				const newOffset = current + seconds
 				yield* Ref.set(node.nodeConfig.timeOffset, newOffset)
@@ -147,7 +126,9 @@ export const evmSetNextBlockTimestamp =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const timestamp = BigInt(Number(params[0]))
+				const timestamp = unsigned(params[0])
+				const parent = yield* node.blockchain.getHead()
+				if (timestamp <= parent.timestamp) throw new InvalidParamsError({ message: "Timestamp must increase" })
 				yield* Ref.set(node.nodeConfig.nextBlockTimestamp, timestamp)
 				return bigintToHex(timestamp)
 			}),

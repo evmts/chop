@@ -132,12 +132,30 @@ describe("deployContract", () => {
 
 	it.each([
 		["an HTTP failure", () => new Response("busy", { status: 503 }), "RPC returned HTTP 503"],
-		["a node error", () => Response.json({ error: { code: -32000, message: "out of gas" } }), "out of gas"],
-		["a node error without a message", () => Response.json({ error: { code: -32000 } }), "RPC request failed"],
+		[
+			"a node error",
+			() => Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "out of gas" } }),
+			"out of gas",
+		],
+		[
+			"a node error with an empty message",
+			() => Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "" } }),
+			"RPC request failed",
+		],
 		["a null hash", () => result(null), "did not return a deployment transaction hash"],
 		["a truncated hash", () => result("0xcd"), "did not return a deployment transaction hash"],
 	])("reports %s from the deployment request", async (_label, reply, message) => {
 		stubRpc(result([account]), reply())
 		await expect(deployContract(url, contract())).rejects.toThrow(message)
+	})
+
+	it.each([
+		["an error without a response envelope", { error: { code: -32000, message: "out of gas" } }],
+		["a bare error code", { error: { code: -32000 } }],
+		["a missing error message", { jsonrpc: "2.0", id: 1, error: { code: -32000 } }],
+		["a mismatched response ID", { jsonrpc: "2.0", id: 2, error: { code: -32000, message: "out of gas" } }],
+	])("rejects %s before reporting a node error", async (_label, reply) => {
+		stubRpc(result([account]), Response.json(reply))
+		await expect(deployContract(url, contract())).rejects.toThrow("Malformed JSON-RPC response")
 	})
 })

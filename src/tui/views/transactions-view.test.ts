@@ -305,3 +305,13 @@ describe("Transactions view reducer", () => {
 		)
 	})
 })
+
+it.effect("Enter cannot reopen stale details and Escape clears a zero-match filter", () =>
+	Effect.sync(() => {
+		const state = stateWithTxs(1, { filterQuery: "no-such-record" })
+		expect(transactionsReduce(state, "return").viewMode).toBe("list")
+		const clear = transactionsReduce(state, "escape")
+		expect(clear.filterQuery).toBe("")
+		expect(transactionsReduce(clear, "return").viewMode).toBe("detail")
+	}),
+)

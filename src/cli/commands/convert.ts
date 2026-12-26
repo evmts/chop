@@ -281,7 +281,9 @@ export const toHexHandler = (decimal: string): Effect.Effect<string, InvalidNumb
  */
 export const toDecHandler = (hex: string): Effect.Effect<string, InvalidHexError> =>
 	Effect.gen(function* () {
-		if (!hex.startsWith("0x")) {
+		const sign = hex.startsWith("-") ? -1n : 1n
+		const magnitude = hex.replace(/^[+-]/, "")
+		if (!magnitude.startsWith("0x")) {
 			return yield* Effect.fail(
 				new InvalidHexError({
 					message: `Invalid hex: "${hex}". Must start with 0x prefix.`,
@@ -289,8 +291,8 @@ export const toDecHandler = (hex: string): Effect.Effect<string, InvalidHexError
 				}),
 			)
 		}
-		const clean = hex.slice(2)
-		if (clean === "") {
+		const clean = magnitude.slice(2)
+		if (clean === "" && magnitude === hex) {
 			return "0"
 		}
 		if (!/^[0-9a-fA-F]+$/.test(clean)) {
@@ -301,7 +303,7 @@ export const toDecHandler = (hex: string): Effect.Effect<string, InvalidHexError
 				}),
 			)
 		}
-		return BigInt(hex).toString(10)
+		return (sign * BigInt(magnitude)).toString(10)
 	})
 
 /**

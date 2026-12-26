@@ -1,8 +1,8 @@
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
-import { compileSolidity } from "./compile.js"
+import { compileSolidity, watchSolidity } from "./compile.js"
 import { localRpcUrl } from "./deploy.js"
 
 const options = { optimize: true, runs: 200, evmVersion: "cancun" }
@@ -59,3 +59,46 @@ it("validates optimizer settings and deployment URLs", async () => {
 	expect(() => localRpcUrl("https://example.com")).toThrow("loopback")
 	expect(() => localRpcUrl("http://user:password@localhost:8545")).toThrow("loopback")
 })
+
+for (const failure of ["entry", "import"]) {
+	it(`retries a transient ${failure} read after a failed poll and replacement`, async () => {
+		const root = await mkdtemp(join(tmpdir(), "chop-watch-"))
+		const path = join(root, "Entry.sol")
+		const unavailable = failure === "entry" ? path : join(root, "Base.sol")
+		const abort = new AbortController()
+		let attempts = 0
+		let polls = 0
+		try {
+			if (failure === "import") await writeFile(path, `${preamble} import "./Base.sol"; contract Entry is Base {}`)
+			await mkdir(unavailable)
+			await watchSolidity(
+				async (files) => {
+					attempts++
+					const result = compileSolidity({ path }, options, files)
+					if (attempts === 1) {
+						if (failure === "entry") await expect(result).rejects.toThrow()
+						else expect((await result).contracts).toEqual([])
+						expect(files.has(unavailable)).toBe(true)
+					} else {
+						expect((await result).contracts[0]?.name).toBe("Entry")
+						abort.abort()
+					}
+				},
+				abort.signal,
+				async () => {
+					polls++
+					if (polls === 1) return
+					expect(polls).toBe(2)
+					const replacement = join(root, "temp")
+					await writeFile(replacement, `${preamble} contract ${failure === "entry" ? "Entry" : "Base"} {}`)
+					await rm(unavailable, { recursive: true })
+					await rename(replacement, unavailable)
+				},
+			)
+			expect(attempts).toBe(2)
+			expect(polls).toBe(2)
+		} finally {
+			await rm(root, { recursive: true, force: true })
+		}
+	})
+}

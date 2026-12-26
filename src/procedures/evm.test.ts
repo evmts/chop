@@ -49,7 +49,7 @@ describe("evmSetAutomine procedure", () => {
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const result = yield* evmSetAutomine(node)([true])
-			expect(result).toBe("true")
+			expect(result).toBe(true)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })
@@ -80,7 +80,7 @@ describe("evmSetIntervalMining procedure", () => {
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const result = yield* evmSetIntervalMining(node)([1000])
-			expect(result).toBe("true")
+			expect(result).toBe(true)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })
@@ -134,18 +134,18 @@ describe("evmSetNextBlockTimestamp procedure", () => {
 	it.effect("sets next block timestamp and returns hex", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const result = yield* evmSetNextBlockTimestamp(node)([9999999])
-			expect(result).toBe("0x98967f") // 9999999 in hex
+			const result = yield* evmSetNextBlockTimestamp(node)([4000000000])
+			expect(result).toBe("0xee6b2800") // 4000000000 in hex
 			const ts = yield* Ref.get(node.nodeConfig.nextBlockTimestamp)
-			expect(ts).toBe(9999999n)
+			expect(ts).toBe(4000000000n)
 		}).pipe(Effect.provide(T37Layer)),
 	)
 
 	it.effect("timestamp is consumed after mining", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			yield* evmSetNextBlockTimestamp(node)([9999999])
-			expect(yield* Ref.get(node.nodeConfig.nextBlockTimestamp)).toBe(9999999n)
+			yield* evmSetNextBlockTimestamp(node)([4000000000])
+			expect(yield* Ref.get(node.nodeConfig.nextBlockTimestamp)).toBe(4000000000n)
 			yield* evmMine(node)([])
 			expect(yield* Ref.get(node.nodeConfig.nextBlockTimestamp)).toBeUndefined()
 		}).pipe(Effect.provide(T37Layer)),
@@ -154,10 +154,10 @@ describe("evmSetNextBlockTimestamp procedure", () => {
 	it.effect("mined block uses the set timestamp", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			yield* evmSetNextBlockTimestamp(node)([9999999])
+			yield* evmSetNextBlockTimestamp(node)([4000000000])
 			yield* evmMine(node)([])
 			const head = yield* node.blockchain.getHead()
-			expect(head.timestamp).toBe(9999999n)
+			expect(head.timestamp).toBe(4000000000n)
 		}).pipe(Effect.provide(T37Layer)),
 	)
 })

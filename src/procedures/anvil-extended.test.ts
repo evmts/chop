@@ -119,16 +119,14 @@ describe("anvilReset procedure", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
-	it.effect("accepts fork options with jsonRpcUrl", () =>
+	it.effect("rejects fork replacement", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 
-			const result = yield* anvilReset(node)([{ jsonRpcUrl: "http://localhost:8545" }])
-			expect(result).toBeNull()
-
-			// Check that rpcUrl was updated
-			const url = yield* Ref.get(node.nodeConfig.rpcUrl)
-			expect(url).toBe("http://localhost:8545")
+			expect((yield* Effect.flip(anvilReset(node)([{ jsonRpcUrl: "http://localhost:8545" }])))._tag).toBe(
+				"InvalidParamsError",
+			)
+			expect(yield* Ref.get(node.nodeConfig.rpcUrl)).toBeUndefined()
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })
@@ -273,15 +271,12 @@ describe("anvilSetChainId procedure", () => {
 // ---------------------------------------------------------------------------
 
 describe("anvilSetRpcUrl procedure", () => {
-	it.effect("sets RPC URL and returns null", () =>
+	it.effect("rejects changing the fork URL", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 
-			const result = yield* anvilSetRpcUrl(node)(["http://localhost:8545"])
-			expect(result).toBeNull()
-
-			const url = yield* Ref.get(node.nodeConfig.rpcUrl)
-			expect(url).toBe("http://localhost:8545")
+			expect((yield* Effect.flip(anvilSetRpcUrl(node)(["http://localhost:8545"])))._tag).toBe("InvalidParamsError")
+			expect(yield* Ref.get(node.nodeConfig.rpcUrl)).toBeUndefined()
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })

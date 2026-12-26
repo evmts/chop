@@ -40,3 +40,6 @@ export type {
 // Node (composition root)
 export type { TestAccount } from "./node/accounts.js"
 export { getTestAccounts, DEFAULT_BALANCE } from "./node/accounts.js"
+
+export { TevmNode, TevmNodeService } from "./node/index.js"
+export type { TevmNodeShape, NodeOptions, ForkNodeOptions } from "./node/index.js"

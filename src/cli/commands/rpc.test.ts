@@ -698,3 +698,11 @@ describe("CLI E2E — new RPC commands success", () => {
 		expect(result.stdout.trim()).toBe("0x0")
 	})
 })
+
+it.effect("rejects unsafe integer literals before issuing a generic RPC request", () =>
+	Effect.gen(function* () {
+		const error = yield* Effect.flip(rpcGenericHandler("http://127.0.0.1:1", "example", ['{"value":9007199254740993}']))
+		expect(error._tag).toBe("InvalidRpcParamsError")
+		expect(error.message).toContain("Quote")
+	}).pipe(Effect.provide(FetchHttpClient.layer)),
+)

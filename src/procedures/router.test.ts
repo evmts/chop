@@ -26,12 +26,11 @@ const t37Methods: Record<string, readonly unknown[]> = {
 	anvil_setBlockTimestampInterval: [12],
 	anvil_removeBlockTimestampInterval: [],
 	anvil_setChainId: ["0x2a"],
-	anvil_setRpcUrl: ["https://eth-mainnet.example.com"],
 	anvil_dropAllTransactions: [],
 	anvil_enableTraces: [],
 	anvil_nodeInfo: [],
 	evm_increaseTime: [60],
-	evm_setNextBlockTimestamp: [9999999],
+	evm_setNextBlockTimestamp: [4000000000],
 }
 
 describe("methodRouter", () => {
@@ -91,7 +90,7 @@ describe("methodRouter", () => {
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const result = yield* methodRouter(node)("evm_setAutomine", [true])
-			expect(result).toBe("true")
+			expect(result).toBe(true)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
@@ -99,7 +98,7 @@ describe("methodRouter", () => {
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const result = yield* methodRouter(node)("evm_setIntervalMining", [1000])
-			expect(result).toBe("true")
+			expect(result).toBe(true)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
@@ -249,8 +248,8 @@ describe("methodRouter", () => {
 	it.effect("routes evm_setNextBlockTimestamp → returns hex timestamp", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const result = yield* methodRouter(node)("evm_setNextBlockTimestamp", [9999999])
-			expect(result).toBe("0x98967f")
+			const result = yield* methodRouter(node)("evm_setNextBlockTimestamp", [4000000000])
+			expect(result).toBe("0xee6b2800")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })

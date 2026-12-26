@@ -26,7 +26,7 @@ import {
 	anvilStopImpersonatingAccount,
 } from "./anvil.js"
 import { debugTraceBlockByHash, debugTraceBlockByNumber, debugTraceCall, debugTraceTransaction } from "./debug.js"
-import { type InternalError, MethodNotFoundError } from "./errors.js"
+import { MethodNotFoundError, type ProcedureError } from "./errors.js"
 import {
 	type Procedure,
 	type ProcedureResult,
@@ -191,11 +191,14 @@ const resolveMethodAlias = (method: string): string => {
  */
 export const methodRouter =
 	(node: TevmNodeShape) =>
-	(method: string, params: readonly unknown[]): Effect.Effect<ProcedureResult, MethodNotFoundError | InternalError> => {
+	(
+		method: string,
+		params: readonly unknown[],
+	): Effect.Effect<ProcedureResult, MethodNotFoundError | ProcedureError> => {
 		const resolved = resolveMethodAlias(method)
 		const factory = methods[resolved]
 		if (!factory) {
 			return Effect.fail(new MethodNotFoundError({ method }))
 		}
-		return factory(node)(params)
+		return node.exclusive(Effect.suspend(() => factory(node)(params)))
 	}

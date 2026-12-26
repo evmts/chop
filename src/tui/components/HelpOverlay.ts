@@ -39,11 +39,10 @@ const HELP_TEXT = [
 	"",
 	"  m      Mine block",
 	"  f      Fund account",
-	"  i      Impersonate account",
+	"  i      Toggle impersonation",
 	"  e      Edit value",
-	"  d      Toggle detail view",
+	"  d      Deploy selected contract",
 	"  x      Toggle hex/decimal",
-	"  c      Copy to clipboard",
 	"",
 	"Press ? or Esc to close",
 ]

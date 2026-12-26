@@ -296,3 +296,13 @@ describe("CallHistory view reducer", () => {
 		)
 	})
 })
+
+it.effect("Enter cannot reopen stale details and Escape clears a zero-match filter", () =>
+	Effect.sync(() => {
+		const state = stateWithRecords(1, { filterQuery: "no-such-record" })
+		expect(callHistoryReduce(state, "return").viewMode).toBe("list")
+		const clear = callHistoryReduce(state, "escape")
+		expect(clear.filterQuery).toBe("")
+		expect(callHistoryReduce(clear, "return").viewMode).toBe("detail")
+	}),
+)

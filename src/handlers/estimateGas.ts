@@ -1,48 +1,45 @@
 import { Effect } from "effect"
-import { hexToBytes } from "../evm/conversions.js"
-import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
+import { addressHex, bytesToHex, hexToBytes } from "../evm/conversions.js"
+import type { AccessListEntry } from "../evm/intrinsic-gas.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { type CallParams, callHandler } from "./call.js"
+import { prepare, simulate } from "../node/transaction.js"
+import type { CallParams } from "./call.js"
 import { HandlerError } from "./errors.js"
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
+export type EstimateGasParams = CallParams & {
+	readonly accessList?: readonly AccessListEntry[]
+	readonly nonce?: bigint
+}
 
-/** Parameters for estimateGasHandler. Same as CallParams. */
-export type EstimateGasParams = CallParams
-
-// ---------------------------------------------------------------------------
-// Handler
-// ---------------------------------------------------------------------------
-
-/**
- * Handler for eth_estimateGas.
- *
- * Executes the call and returns the gas used.
- * If no data/to is provided, returns the intrinsic gas cost (21000).
- *
- * @param node - The TevmNode facade.
- * @returns A function that takes params and returns the estimated gas as bigint.
- */
 export const estimateGasHandler =
 	(node: TevmNodeShape) =>
 	(params: EstimateGasParams): Effect.Effect<bigint, HandlerError> =>
-		Effect.gen(function* () {
-			// Simple transfer with no data
-			if (!params.data && !params.to) {
-				return 21000n
-			}
-
-			const data = yield* Effect.try({
-				try: () => hexToBytes(params.data ?? "0x"),
-				catch: (cause) => new HandlerError({ message: "Invalid transaction calldata", cause }),
-			})
-			const isCreate = params.to === undefined
-			const { standard, minimum } = intrinsicGasCosts({ data, isCreate }, node.releaseSpec)
-			const result = yield* callHandler(node)(params)
-			if (!result.success) return yield* Effect.fail(new HandlerError({ message: "Gas estimation execution failed" }))
-			const deposit = isCreate ? 200n * BigInt(result.output.length) : 0n
-			const total = standard + result.gasUsed + deposit
-			return total < minimum ? minimum : total
-		})
+		node.exclusive(
+			Effect.gen(function* () {
+				const { data, gas, value, minimum, accessList } = yield* Effect.try({
+					try: () => prepare(node, params),
+					catch: (cause) => new HandlerError({ message: "Invalid transaction calldata", cause }),
+				})
+				if (gas < minimum) return yield* Effect.fail(new HandlerError({ message: "Intrinsic gas too low" }))
+				const from = addressHex(params.from ?? `0x${"00".repeat(20)}`)
+				const nonce = params.nonce ?? (yield* node.hostAdapter.getAccount(hexToBytes(from))).nonce
+				const result = yield* simulate(
+					node,
+					{
+						from,
+						nonce,
+						data: bytesToHex(data),
+						gas,
+						value,
+						gasPrice: 0n,
+						hash: "0x",
+						...(params.to ? { to: params.to.toLowerCase() } : {}),
+						...(accessList ? { accessList } : {}),
+					},
+					false,
+				)
+				if (!result.executed.status)
+					return yield* Effect.fail(new HandlerError({ message: "Gas estimation execution failed" }))
+				return result.gasUsed
+			}),
+		)

@@ -41,7 +41,6 @@ const anvilMethodParams: Record<string, readonly unknown[]> = {
 	anvil_setBlockTimestampInterval: [12],
 	anvil_removeBlockTimestampInterval: [],
 	anvil_setChainId: ["0x1"],
-	anvil_setRpcUrl: ["http://localhost:8545"],
 	anvil_dropTransaction: [`0x${"ab".repeat(32)}`],
 	anvil_dropAllTransactions: [],
 	anvil_enableTraces: [],

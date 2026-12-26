@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { hexToBytes } from "../evm/conversions.js"
+import { addressHex, hexToBytes, unsigned } from "../evm/conversions.js"
 import type { TevmNodeShape } from "../node/index.js"
 
 // ---------------------------------------------------------------------------
@@ -29,12 +29,14 @@ export interface SetBalanceParams {
 export const setBalanceHandler =
 	(node: TevmNodeShape) =>
 	(params: SetBalanceParams): Effect.Effect<true> =>
-		Effect.gen(function* () {
-			const addrBytes = hexToBytes(params.address)
-			const account = yield* node.hostAdapter.getAccount(addrBytes)
-			yield* node.hostAdapter.setAccount(addrBytes, {
-				...account,
-				balance: params.balance,
-			})
-			return true as const
-		})
+		node.exclusive(
+			Effect.gen(function* () {
+				const addrBytes = hexToBytes(addressHex(params.address))
+				const account = yield* node.hostAdapter.getAccount(addrBytes)
+				yield* node.hostAdapter.setAccount(addrBytes, {
+					...account,
+					balance: unsigned(params.balance),
+				})
+				return true as const
+			}),
+		)

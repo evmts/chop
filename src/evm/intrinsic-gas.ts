@@ -49,7 +49,7 @@ const INITCODE_WORD_SIZE = 32n
 const FLOOR_COST_MULTIPLIER = 10n
 
 /** Gas per authorization tuple (EIP-7702). */
-const AUTHORIZATION_GAS = 12500n
+const AUTHORIZATION_GAS = 25000n
 
 // ---------------------------------------------------------------------------
 // Types

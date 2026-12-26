@@ -1,3 +1,4 @@
+import { batchFor, responseFor } from "../../rpc/envelope.js"
 /**
  * HttpTransportService — sends JSON-RPC requests to a remote Ethereum node.
  *
@@ -124,15 +125,19 @@ const fetchWithTimeout = (
 // Internal — parse JSON-RPC response
 // ---------------------------------------------------------------------------
 
-const parseResponse = (text: string, method: string): Effect.Effect<JsonRpcResponse, ForkRpcError> =>
+const parseResponse = (text: string, method: string, id: number): Effect.Effect<JsonRpcResponse, ForkRpcError> =>
 	Effect.try({
-		try: () => JSON.parse(text) as JsonRpcResponse,
+		try: () => responseFor(JSON.parse(text), id),
 		catch: (e) => new ForkRpcError({ method, message: `Invalid JSON response: ${e}` }),
 	})
 
-const parseBatchResponse = (text: string): Effect.Effect<readonly JsonRpcResponse[], ForkRpcError> =>
+const parseBatchResponse = (
+	text: string,
+	baseId: number,
+	count: number,
+): Effect.Effect<readonly JsonRpcResponse[], ForkRpcError> =>
 	Effect.try({
-		try: () => JSON.parse(text) as JsonRpcResponse[],
+		try: () => batchFor(JSON.parse(text), baseId, count),
 		catch: (e) => new ForkRpcError({ method: "batch", message: `Invalid JSON batch response: ${e}` }),
 	})
 
@@ -168,7 +173,7 @@ export const HttpTransportLive = (config: HttpTransportConfig): Layer.Layer<Http
 								),
 							),
 						)
-						const response = yield* parseResponse(text, method)
+						const response = yield* parseResponse(text, method, id)
 						if (response.error) {
 							return yield* Effect.fail(
 								new ForkRpcError({
@@ -204,10 +209,7 @@ export const HttpTransportLive = (config: HttpTransportConfig): Layer.Layer<Http
 							),
 						)
 
-						const responses = yield* parseBatchResponse(text)
-
-						// Sort responses by id to match request order
-						const sorted = [...responses].sort((a, b) => a.id - b.id)
+						const sorted = yield* parseBatchResponse(text, baseId, calls.length)
 
 						// Check for errors in any response
 						for (const r of sorted) {

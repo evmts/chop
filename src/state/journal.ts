@@ -16,7 +16,7 @@ export interface JournalEntry<K, V> {
 	readonly tag: ChangeTag
 }
 
-/** Opaque snapshot handle — index into the journal entries array. */
+/** Opaque snapshot handle — unique even when two markers share a position. */
 export type JournalSnapshot = number
 
 /** Shape of the Journal service API. */
@@ -30,7 +30,7 @@ export interface JournalApi<K, V> {
 		snapshot: JournalSnapshot,
 		onRevert: (entry: JournalEntry<K, V>) => Effect.Effect<void>,
 	) => Effect.Effect<void, InvalidSnapshotError>
-	/** Keep entries but discard the snapshot marker. */
+	/** Discard the marker and release entries no surviving snapshot needs. */
 	readonly commit: (snapshot: JournalSnapshot) => Effect.Effect<void, InvalidSnapshotError>
 	/** Number of entries in the journal. */
 	readonly size: () => Effect.Effect<number>
@@ -53,24 +53,25 @@ export class JournalService extends Context.Tag("JournalService")<JournalService
 export const JournalLive = (): Layer.Layer<JournalService> =>
 	Layer.sync(JournalService, () => {
 		const entries: JournalEntry<string, unknown>[] = []
-		const snapshotStack: number[] = []
+		const snapshotStack: { id: number; position: number }[] = []
+		let nextId = 0
 
 		return {
 			append: (entry) =>
 				Effect.sync(() => {
-					entries.push(entry)
+					if (snapshotStack.length) entries.push(entry)
 				}),
 
 			snapshot: () =>
 				Effect.sync(() => {
-					const position = entries.length
-					snapshotStack.push(position)
-					return position
+					const id = nextId++
+					snapshotStack.push({ id, position: entries.length })
+					return id
 				}),
 
 			restore: (snapshot, onRevert) =>
 				Effect.gen(function* () {
-					const idx = snapshotStack.lastIndexOf(snapshot)
+					const idx = snapshotStack.findIndex((marker) => marker.id === snapshot)
 					if (idx === -1) {
 						return yield* Effect.fail(
 							new InvalidSnapshotError({
@@ -80,9 +81,10 @@ export const JournalLive = (): Layer.Layer<JournalService> =>
 						)
 					}
 					// Pop this and all later snapshots
+					const position = snapshotStack[idx]!.position
 					snapshotStack.splice(idx)
 					// Revert entries in reverse order
-					while (entries.length > snapshot) {
+					while (entries.length > position) {
 						const entry = entries.pop()
 						if (entry !== undefined) {
 							yield* onRevert(entry)
@@ -92,7 +94,7 @@ export const JournalLive = (): Layer.Layer<JournalService> =>
 
 			commit: (snapshot) =>
 				Effect.gen(function* () {
-					const idx = snapshotStack.lastIndexOf(snapshot)
+					const idx = snapshotStack.findIndex((marker) => marker.id === snapshot)
 					if (idx === -1) {
 						return yield* Effect.fail(
 							new InvalidSnapshotError({
@@ -101,8 +103,12 @@ export const JournalLive = (): Layer.Layer<JournalService> =>
 							}),
 						)
 					}
-					// Just remove the snapshot marker, keep entries
 					snapshotStack.splice(idx, 1)
+					if (idx === 0) {
+						const prefix = snapshotStack[0]?.position ?? entries.length
+						entries.splice(0, prefix)
+						for (const marker of snapshotStack) marker.position -= prefix
+					}
 				}),
 
 			size: () => Effect.sync(() => entries.length),

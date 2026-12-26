@@ -23,6 +23,7 @@ export const hexToBytes = (hex: string): Uint8Array => {
 	if (clean.length % 2 !== 0) {
 		throw new ConversionError({ message: `hexToBytes: odd-length hex string: ${hex}` })
 	}
+	if (!/^[0-9a-f]*$/i.test(clean)) throw new ConversionError({ message: "Invalid hex data" })
 	const bytes = new Uint8Array(clean.length / 2)
 	for (let i = 0; i < bytes.length; i++) {
 		bytes[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16)
@@ -54,3 +55,33 @@ export const bytesToBigint = (bytes: Uint8Array): bigint => {
 	}
 	return result
 }
+
+export const unsigned = (value: unknown): bigint => {
+	if (
+		typeof value !== "bigint" &&
+		!(typeof value === "number" && Number.isSafeInteger(value)) &&
+		!(typeof value === "string" && /^(0x[0-9a-fA-F]{1,64}|[0-9]{1,78})$/.test(value))
+	) {
+		throw new ConversionError({ message: "Expected an unsigned integer" })
+	}
+	const n = BigInt(value as string | number | bigint)
+	if (n < 0n || n >= 1n << 256n) throw new ConversionError({ message: "Quantity outside uint256 range" })
+	return n
+}
+
+export const addressHex = (value: unknown): string => {
+	if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) {
+		throw new ConversionError({ message: "Expected a 20-byte address" })
+	}
+	return value.toLowerCase()
+}
+
+export const byteData = (value: unknown): string => {
+	if (typeof value !== "string" || !value.startsWith("0x")) {
+		throw new ConversionError({ message: "Expected 0x-prefixed byte data" })
+	}
+	hexToBytes(value)
+	return value.toLowerCase()
+}
+
+export const slotBytes = (value: unknown): Uint8Array => bigintToBytes32(unsigned(value))

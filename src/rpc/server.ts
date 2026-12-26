@@ -1,11 +1,13 @@
 import * as http from "node:http"
-import { Effect } from "effect"
+import { Data, Effect } from "effect"
 import type { TevmNodeShape } from "../node/index.js"
 import { handleRequest } from "./handler.js"
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+
+export class RpcServerError extends Data.TaggedError("RpcServerError")<{ readonly message: string }> {}
 
 /** Configuration for the RPC HTTP server. */
 export interface RpcServerConfig {
@@ -37,8 +39,11 @@ export interface RpcServer {
  * @param node - The TevmNode facade for handling RPC requests.
  * @returns An Effect that resolves to the running server.
  */
-export const startRpcServer = (config: RpcServerConfig, node: TevmNodeShape): Effect.Effect<RpcServer> =>
-	Effect.async<RpcServer>((resume) => {
+export const startRpcServer = (
+	config: RpcServerConfig,
+	node: TevmNodeShape,
+): Effect.Effect<RpcServer, RpcServerError> =>
+	Effect.async<RpcServer, RpcServerError>((resume) => {
 		const server = http.createServer((req, res) => {
 			// Only accept POST requests
 			if (req.method !== "POST") {
@@ -85,6 +90,11 @@ export const startRpcServer = (config: RpcServerConfig, node: TevmNodeShape): Ef
 				const body = Buffer.concat(chunks).toString("utf8")
 				Effect.runPromise(handleRequest(node)(body)).then(
 					(result) => {
+						if (!result) {
+							res.writeHead(204)
+							res.end()
+							return
+						}
 						res.writeHead(200, { "Content-Type": "application/json" })
 						res.end(result)
 					},
@@ -105,20 +115,31 @@ export const startRpcServer = (config: RpcServerConfig, node: TevmNodeShape): Ef
 
 		const host = config.host ?? "127.0.0.1"
 
-		server.listen(config.port, host, () => {
-			const addr = server.address()
-			const actualPort = typeof addr === "object" && addr !== null ? addr.port : config.port
-
-			resume(
-				Effect.succeed({
-					port: actualPort,
-					close: () =>
-						Effect.async<void>((resumeClose) => {
-							server.close(() => {
-								resumeClose(Effect.succeed(undefined as void))
-							})
-						}),
-				}),
-			)
+		let cancelled = false
+		const close = () =>
+			Effect.async<void>((done) => {
+				server.close(() => done(Effect.void))
+			}).pipe(Effect.zipRight(node.mining.close()))
+		const failed = (error: Error) => {
+			if (!cancelled) resume(Effect.fail(new RpcServerError({ message: error.message })))
+		}
+		server.once("error", failed)
+		try {
+			server.listen(config.port, host, () => {
+				server.off("error", failed)
+				if (cancelled) {
+					server.close()
+					return
+				}
+				const addr = server.address()
+				const port = typeof addr === "object" && addr !== null ? addr.port : config.port
+				resume(Effect.succeed({ port, close }))
+			})
+		} catch (error) {
+			failed(error instanceof Error ? error : new Error(String(error)))
+		}
+		return Effect.sync(() => {
+			cancelled = true
+			if (server.listening) server.close()
 		})
 	})

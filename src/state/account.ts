@@ -1,3 +1,6 @@
+import { hashHex } from "@tevm/voltaire/Keccak256"
+import { bytesToHex } from "../evm/conversions.js"
+
 /**
  * Pure data type for EVM accounts.
  * No Effect services needed — just types, constants, and helpers.
@@ -13,8 +16,9 @@ export interface Account {
 	readonly code: Uint8Array
 }
 
-/** keccak256 of empty bytes — used as codeHash for EOAs / empty accounts. */
-export const EMPTY_CODE_HASH: Uint8Array = new Uint8Array(32)
+/** Derive the same code hash for local accounts, fork reads and state imports. */
+export const codeHash = (code: Uint8Array): Uint8Array => hashHex(bytesToHex(code) as `0x${string}`)
+export const EMPTY_CODE_HASH = codeHash(new Uint8Array(0))
 
 /** Canonical empty account — returned for non-existent addresses (EVM convention). */
 export const EMPTY_ACCOUNT: Account = {

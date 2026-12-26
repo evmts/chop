@@ -7,23 +7,25 @@ import { debugTraceBlockByHash, debugTraceBlockByNumber, debugTraceCall, debugTr
 import { methodRouter } from "./router.js"
 
 // ---------------------------------------------------------------------------
-// debugTraceCall — branch coverage for optional param spreads
+// debugTraceCall — transaction validation and optional fields
 // ---------------------------------------------------------------------------
 
 describe("debugTraceCall branch coverage", () => {
-	it.effect("empty params [] — exercises params[0] ?? {} fallback, handler rejects (no to/data)", () =>
+	it.effect("rejects missing transaction parameters before calling the handler", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
+			const error = yield* Effect.flip(debugTraceCall(node)([]))
+			expect(error._tag).toBe("InvalidParamsError")
+			expect(error.message).toBe("Expected transaction object")
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
 
-			// Call with empty params — code defaults callObj to {}
-			// All conditional spreads take the false branch (no fields present)
-			// Handler then rejects because neither 'to' nor 'data' is provided
-			const result = yield* debugTraceCall(node)([]).pipe(
-				Effect.catchTag("InternalError", (e) => Effect.succeed(`error: ${e.message}`)),
-			)
-			expect(typeof result).toBe("string")
-			expect((result as string).startsWith("error:")).toBe(true)
-			expect(result as string).toContain("traceCall requires either")
+	it.effect("an empty transaction reaches the handler and fails without to or data", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const error = yield* Effect.flip(debugTraceCall(node)([{}]))
+			expect(error._tag).toBe("InternalError")
+			expect(error.message).toContain("traceCall requires either 'to' or 'data'")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
@@ -75,27 +77,21 @@ describe("debugTraceCall branch coverage", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
-	it.effect("numeric 'to' and 'from' (not string) with valid 'data' — exercises typeof !== 'string' branches", () =>
+	it.effect("rejects numeric addresses even with valid data, value and gas", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
+			const call = { data: "0x00", value: "0x0", gas: "0xfffff" }
+			for (const addresses of [{ to: 12345, from: 67890 }, { to: 12345 }, { from: 67890 }]) {
+				const error = yield* Effect.flip(debugTraceCall(node)([{ ...call, ...addresses }]))
+				expect(error._tag).toBe("InvalidParamsError")
+				expect(error.message).toBe("Expected a 20-byte address")
+			}
 
-			// Pass numeric values for 'to' and 'from' so typeof !== 'string' branches are taken
-			// 'data' is a valid string so handler won't reject
-			// STOP opcode
-			const data = bytesToHex(new Uint8Array([0x00]))
-			const result = (yield* debugTraceCall(node)([
-				{
-					to: 12345, // not a string — should be skipped
-					from: 67890, // not a string — should be skipped
-					data, // valid string — included
-					value: "0x0", // value uses !== undefined check, so this is included
-					gas: "0xfffff", // gas uses !== undefined check, so this is included
-				},
-			])) as Record<string, unknown>
-
-			// Should succeed — to/from were skipped, data/value/gas included
-			expect(result.failed).toBe(false)
-			expect(typeof result.gas).toBe("string")
+			// With both addresses omitted, the same data is a valid standalone STOP instruction.
+			expect(yield* debugTraceCall(node)([call])).toMatchObject({
+				failed: false,
+				gas: expect.stringMatching(/^0x[0-9a-f]+$/),
+			})
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 

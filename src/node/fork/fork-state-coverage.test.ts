@@ -157,3 +157,31 @@ describe("ForkWorldStateTest — request fallback to 0x0", () => {
 		}).pipe(Effect.provide(ForkWorldStateTest({ blockNumber: 100n }))),
 	)
 })
+
+it.effect("storage-only overlays survive dump, reload, balance mutation and restore", () =>
+	Effect.gen(function* () {
+		const ws = yield* WorldStateService
+		yield* ws.setStorage(addr1, slot1, 42n)
+		const dump = yield* ws.dumpState()
+		const codeHash = (yield* ws.getAccount(addr1)).codeHash
+		const malformed = { ...dump[addr1]!, nonce: "-1" }
+		const other = `0x${"f0".repeat(20)}`
+		const failure = yield* Effect.exit(ws.loadState({ [other]: dump[addr1]!, [addr1]: malformed }))
+		expect(failure._tag).toBe("Failure")
+		expect(yield* ws.dumpState()).toEqual(dump)
+		expect(dump[addr1]?.storage[slot1]).toBe("0x2a")
+		expect(dump[addr1]?.code).toBe("0x00")
+		yield* ws.clearState()
+		const beforeImport = yield* ws.snapshot()
+		yield* ws.loadState(dump)
+		expect((yield* ws.getAccount(addr1)).codeHash).toEqual(codeHash)
+		yield* ws.restore(beforeImport)
+		expect(yield* ws.dumpState()).toEqual({})
+		yield* ws.loadState(dump)
+		const snap = yield* ws.snapshot()
+		yield* ws.setAccount(addr1, makeAccount())
+		yield* ws.restore(snap)
+		expect(yield* ws.getStorage(addr1, slot1)).toBe(42n)
+		expect(yield* ws.dumpState()).toEqual(dump)
+	}).pipe(Effect.provide(ForkWorldStateTest({ blockNumber: 100n }, { eth_getCode: "0x00" }))),
+)

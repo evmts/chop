@@ -12,11 +12,11 @@
  */
 
 import { Effect, Layer } from "effect"
-import { bytesToHex, hexToBytes } from "../../evm/conversions.js"
-import { type Account, EMPTY_ACCOUNT, EMPTY_CODE_HASH } from "../../state/account.js"
+import { byteData, bytesToHex, hexToBytes, unsigned } from "../../evm/conversions.js"
+import { type Account, EMPTY_ACCOUNT, codeHash } from "../../state/account.js"
 import { MissingAccountError } from "../../state/errors.js"
 import { type JournalEntry, JournalLive, JournalService } from "../../state/journal.js"
-import { type WorldStateApi, type WorldStateDump, WorldStateService } from "../../state/world-state.js"
+import { type WorldStateApi, type WorldStateDump, WorldStateService, mergeDump } from "../../state/world-state.js"
 import { ForkDataError } from "./errors.js"
 import { makeForkCache } from "./fork-cache.js"
 import { type HttpTransportApi, HttpTransportService } from "./http-transport.js"
@@ -61,32 +61,24 @@ const fetchRemoteAccount = (
 		const codeHex = results[2] as string
 
 		const balance = yield* Effect.try({
-			try: () => BigInt(balanceHex),
+			try: () => unsigned(balanceHex),
 			catch: (e) => new ForkDataError({ message: `Invalid balance hex: ${e}` }),
 		})
 
 		const nonce = yield* Effect.try({
-			try: () => BigInt(nonceHex),
+			try: () => unsigned(nonceHex),
 			catch: (e) => new ForkDataError({ message: `Invalid nonce hex: ${e}` }),
 		})
 
 		const code = yield* Effect.try({
-			try: () => {
-				const clean = codeHex.startsWith("0x") ? codeHex.slice(2) : codeHex
-				if (clean.length === 0) return new Uint8Array(0)
-				const bytes = new Uint8Array(clean.length / 2)
-				for (let i = 0; i < bytes.length; i++) {
-					bytes[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16)
-				}
-				return bytes
-			},
+			try: () => hexToBytes(byteData(codeHex)),
 			catch: (e) => new ForkDataError({ message: `Invalid code hex: ${e}` }),
 		})
 
 		return {
 			nonce,
 			balance,
-			codeHash: code.length > 0 ? new Uint8Array(32) : EMPTY_CODE_HASH,
+			codeHash: codeHash(code),
 			code,
 		}
 	})
@@ -110,7 +102,7 @@ const fetchRemoteStorage = (
 			)
 
 		return yield* Effect.try({
-			try: () => BigInt(result as string),
+			try: () => unsigned(result),
 			catch: (e) => new ForkDataError({ message: `Invalid storage hex: ${e}` }),
 		})
 	})
@@ -133,7 +125,7 @@ export const ForkWorldStateLive = (
 		Effect.gen(function* () {
 			const transport = yield* HttpTransportService
 			const journal = yield* JournalService
-			const cache = makeForkCache()
+			let cache = makeForkCache()
 			const blockTag = hexBlockNumber(options.blockNumber)
 
 			// Local state overlays
@@ -201,19 +193,20 @@ export const ForkWorldStateLive = (
 				})
 
 			// --- Journal revert helpers (extracted to reduce cognitive complexity) ---
+			const priorOverlay = (addr: string) => ({
+				account: localAccounts.get(addr),
+				slots: localStorage.get(addr),
+				deleted: localDeleted.has(addr),
+			})
+
 			const revertAccountEntry = (addr: string, entry: JournalEntry<string, unknown>): void => {
-				if (entry.previousValue === null) {
-					localAccounts.delete(addr)
-					localStorage.delete(addr)
-					localDeleted.delete(addr)
-				} else if (entry.tag === "Delete") {
-					localDeleted.delete(addr)
-					if (entry.previousValue !== undefined) {
-						localAccounts.set(addr, entry.previousValue as Account)
-					}
-				} else {
-					localAccounts.set(addr, entry.previousValue as Account)
-				}
+				const prior = entry.previousValue as ReturnType<typeof priorOverlay>
+				if (prior.account) localAccounts.set(addr, prior.account)
+				else localAccounts.delete(addr)
+				if (prior.slots) localStorage.set(addr, prior.slots)
+				else localStorage.delete(addr)
+				if (prior.deleted) localDeleted.add(addr)
+				else localDeleted.delete(addr)
 			}
 
 			const revertStorageEntry = (rest: string, entry: JournalEntry<string, unknown>): void => {
@@ -229,70 +222,40 @@ export const ForkWorldStateLive = (
 				}
 			}
 
-			const revertDeletedEntry = (addr: string, entry: JournalEntry<string, unknown>): void => {
-				if (entry.previousValue === null) {
-					localDeleted.delete(addr)
-				} else {
-					localDeleted.add(addr)
-				}
-			}
-
 			const revertEntry = (entry: JournalEntry<string, unknown>): Effect.Effect<void> =>
 				Effect.sync(() => {
 					if (entry.key.startsWith("account:")) {
 						revertAccountEntry(entry.key.slice(8), entry)
 					} else if (entry.key.startsWith("storage:")) {
 						revertStorageEntry(entry.key.slice(8), entry)
-					} else if (entry.key.startsWith("deleted:")) {
-						revertDeletedEntry(entry.key.slice(8), entry)
 					}
 				})
 
-			return {
-				getAccount: (address) => resolveAccount(address),
+			const world: WorldStateApi = {
+				getAccount: resolveAccount,
 
 				setAccount: (address, account) =>
 					Effect.gen(function* () {
-						const previous = localAccounts.get(address) ?? null
 						yield* journal.append({
 							key: `account:${address}`,
-							previousValue: previous,
-							tag: previous === null ? "Create" : "Update",
+							previousValue: priorOverlay(address),
+							tag: localAccounts.has(address) ? "Update" : "Create",
 						})
-						// If it was deleted, record undeletion
-						if (localDeleted.has(address)) {
-							yield* journal.append({
-								key: `deleted:${address}`,
-								previousValue: true,
-								tag: "Delete",
-							})
-							localDeleted.delete(address)
-						}
+						localDeleted.delete(address)
 						localAccounts.set(address, account)
 					}),
 
 				deleteAccount: (address) =>
 					Effect.gen(function* () {
-						const previous = localAccounts.get(address) ?? null
-						if (previous !== null || cache.hasAccount(address) || !localDeleted.has(address)) {
-							yield* journal.append({
-								key: `account:${address}`,
-								previousValue: previous,
-								tag: "Delete",
-							})
-							// Track deletion in journal
-							const wasPreviouslyDeleted = localDeleted.has(address)
-							if (!wasPreviouslyDeleted) {
-								yield* journal.append({
-									key: `deleted:${address}`,
-									previousValue: null,
-									tag: "Create",
-								})
-							}
-							localAccounts.delete(address)
-							localStorage.delete(address)
-							localDeleted.add(address)
-						}
+						if (localDeleted.has(address)) return
+						yield* journal.append({
+							key: `account:${address}`,
+							previousValue: priorOverlay(address),
+							tag: "Delete",
+						})
+						localAccounts.delete(address)
+						localStorage.delete(address)
+						localDeleted.add(address)
 					}),
 
 				getStorage: (address, slot) => resolveStorage(address, slot),
@@ -310,6 +273,7 @@ export const ForkWorldStateLive = (
 							return yield* Effect.fail(new MissingAccountError({ address }))
 						}
 
+						if (!localAccounts.has(address)) yield* world.setAccount(address, account)
 						const addrStorage = localStorage.get(address) ?? new Map<string, bigint>()
 						const previous = addrStorage.get(slot) ?? null
 						yield* journal.append({
@@ -349,35 +313,17 @@ export const ForkWorldStateLive = (
 						return dump
 					}),
 
-				loadState: (dump) =>
-					Effect.sync(() => {
-						for (const [address, serialized] of Object.entries(dump)) {
-							const code = hexToBytes(serialized.code)
-							const account: Account = {
-								nonce: BigInt(serialized.nonce),
-								balance: BigInt(serialized.balance),
-								code,
-								codeHash: code.length === 0 ? EMPTY_CODE_HASH : EMPTY_CODE_HASH,
-							}
-							localAccounts.set(address, account)
-							localDeleted.delete(address)
-							if (serialized.storage && Object.keys(serialized.storage).length > 0) {
-								const addrStorage = localStorage.get(address) ?? new Map<string, bigint>()
-								for (const [slot, value] of Object.entries(serialized.storage)) {
-									addrStorage.set(slot, BigInt(value))
-								}
-								localStorage.set(address, addrStorage)
-							}
-						}
-					}),
+				loadState: (dump) => mergeDump(world, dump),
 
 				clearState: () =>
 					Effect.sync(() => {
 						localAccounts.clear()
 						localStorage.clear()
 						localDeleted.clear()
-					}),
-			} satisfies WorldStateApi
+						cache = makeForkCache()
+					}).pipe(Effect.zipRight(journal.clear())),
+			}
+			return world
 		}),
 	)
 
@@ -409,7 +355,7 @@ export const ForkWorldStateTest = (
 					Effect.succeed(
 						calls.map((c) => {
 							const key = `${c.method}:${JSON.stringify(c.params)}`
-							return mockResponses[key] ?? mockResponses[c.method] ?? "0x0"
+							return mockResponses[key] ?? mockResponses[c.method] ?? (c.method === "eth_getCode" ? "0x" : "0x0")
 						}),
 					) as Effect.Effect<readonly unknown[], never>,
 			}),

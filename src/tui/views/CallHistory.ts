@@ -100,21 +100,21 @@ export const callHistoryReduce = (state: CallHistoryViewState, key: string): Cal
 		return state
 	}
 
-	// List mode
+	const visible = state.filterQuery ? filterCallRecords(state.records, state.filterQuery) : state.records
 	switch (key) {
 		case "j": {
-			const maxIndex = Math.max(0, state.records.length - 1)
+			const maxIndex = Math.max(0, visible.length - 1)
 			return { ...state, selectedIndex: Math.min(state.selectedIndex + 1, maxIndex) }
 		}
 		case "k":
 			return { ...state, selectedIndex: Math.max(0, state.selectedIndex - 1) }
 		case "return":
-			if (state.records.length === 0) return state
+			if (!visible[state.selectedIndex]) return state
 			return { ...state, viewMode: "detail" }
 		case "/":
 			return { ...state, filterActive: true }
 		case "escape":
-			return state
+			return state.filterQuery ? { ...state, filterQuery: "", selectedIndex: 0 } : state
 		default:
 			return state
 	}
@@ -351,7 +351,11 @@ export const createCallHistory = (renderer: CliRenderer): CallHistoryHandle => {
 	const renderDetail = (): void => {
 		const records = getFilteredRecords()
 		const record = records[viewState.selectedIndex]
-		if (!record) return
+		if (!record) {
+			for (const line of detailLines) line.content = ""
+			detailTitle.content = "No matching record"
+			return
+		}
 
 		const ct = formatCallType(record.type)
 		const status = formatStatus(record.success)
@@ -433,7 +437,7 @@ export const createCallHistory = (renderer: CliRenderer): CallHistoryHandle => {
 	}
 
 	const update = (records: readonly CallRecord[]): void => {
-		viewState = { ...viewState, records, selectedIndex: 0 }
+		viewState = { ...viewState, records, selectedIndex: 0, viewMode: "list" }
 		render()
 	}
 

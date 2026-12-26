@@ -73,12 +73,53 @@ describe("contract events in the in-process devnet", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
+	it.effect("intersects the poll cursor with fixed and moving log ranges", () =>
+		Effect.gen(function* () {
+			const { rpc, send, receiptOf, getLogs } = yield* setup
+			yield* send({ input: INIT })
+			const bounded = yield* rpc("eth_newFilter", [{ fromBlock: "earliest", toBlock: "0x2" }])
+			const future = yield* rpc("eth_newFilter", [{ fromBlock: "0x3", toBlock: "latest" }])
+			const poll = (id: unknown) => rpc("eth_getFilterChanges", [id])
+			yield* send({ to: EMITTER })
+			expect(yield* poll(bounded)).toHaveLength(2)
+			expect(yield* poll(future)).toEqual([])
+			yield* send({ to: EMITTER })
+			expect(yield* poll(bounded)).toEqual([])
+			expect(yield* poll(future)).toHaveLength(2)
+			expect(yield* getLogs({ fromBlock: "earliest", toBlock: "0xffff" })).toHaveLength(4)
+			expect(yield* getLogs({ fromBlock: 0, toBlock: 1 })).toEqual([])
+			expect(yield* getLogs({ fromBlock: 2, toBlock: 2 })).toMatchObject([
+				{ blockNumber: "0x2" },
+				{ blockNumber: "0x2" },
+			])
+			expect((yield* Effect.flip(getLogs({ toBlock: -1 })))._tag).toBe("InvalidParamsError")
+			for (const field of ["data", "input"]) {
+				const tx = { to: EMITTER, [field]: "0x01" }
+				expect((yield* Effect.flip(rpc("eth_call", [tx])))._tag).toBe("RevertError")
+				yield* Effect.flip(rpc("eth_estimateGas", [tx]))
+				expect(yield* rpc("debug_traceCall", [tx])).toMatchObject({ failed: true })
+				const receipt = yield* receiptOf(yield* send(tx))
+				expect(receipt).toMatchObject({ status: "0x0", logs: [], logsBloom: `0x${"00".repeat(256)}` })
+			}
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
 	it.effect("records constructor events at the created address", () =>
 		Effect.gen(function* () {
-			const { send, receiptOf } = yield* setup
+			const { rpc, send, receiptOf, getLogs } = yield* setup
+			const genesis = (yield* rpc("eth_getBlockByNumber", ["earliest"])) as Json
 			// PUSH1 9 PUSH1 0 PUSH1 0 LOG1 STOP
 			const receipt = yield* receiptOf(yield* send({ data: "0x600960006000a100" }))
 			expect(receipt.logs).toMatchObject([{ address: EMITTER, topics: [word(9)], data: "0x" }])
+			expect(yield* rpc("eth_getBlockByNumber", ["0x0"])).toEqual(genesis)
+			expect(yield* rpc("eth_getBlockByHash", [genesis.hash])).toEqual(genesis)
+			expect(receipt.blockHash).not.toBe(genesis.hash)
+			expect(receipt.logsBloom).not.toBe(genesis.logsBloom)
+			expect(yield* rpc("eth_getBlockByNumber", ["latest"])).toMatchObject({
+				parentHash: genesis.hash,
+				logsBloom: receipt.logsBloom,
+			})
+			expect(yield* getLogs({ fromBlock: "earliest", toBlock: "0xffffffffffff" })).toEqual(receipt.logs)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
@@ -125,6 +166,11 @@ describe("contract events in the in-process devnet", () => {
 			const snapshot = yield* rpc("evm_snapshot", [])
 			const before = yield* send({ to: EMITTER })
 			yield* rpc("evm_revert", [snapshot])
+			expect(yield* rpc("eth_blockNumber", [])).toBe("0x1")
+			expect(yield* rpc("eth_getBlockByNumber", ["0x2"])).toBeNull()
+			expect(yield* rpc("eth_getTransactionByHash", [before])).toBeNull()
+			expect(yield* receiptOf(before)).toBeNull()
+			expect(yield* getLogs({ fromBlock: "earliest" })).toEqual([])
 			const after = yield* send({ to: EMITTER })
 			expect(after).toBe(before)
 

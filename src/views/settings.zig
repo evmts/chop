@@ -46,20 +46,14 @@ pub const SettingsView = struct {
                         switch (option) {
                             .reset_state => {
                                 if (self.blockchain) |blockchain| {
-                                    blockchain.reset() catch {
-                                        self.feedback_message = "Reset failed";
-                                    };
-                                    self.feedback_message = "Blockchain state reset";
+                                    self.feedback_message = actionFeedback(blockchain.reset(), "Blockchain state reset", "Reset failed");
                                 } else {
                                     self.feedback_message = "No blockchain connection";
                                 }
                             },
                             .regenerate_accounts => {
                                 if (self.blockchain) |blockchain| {
-                                    blockchain.regenerateAccounts() catch {
-                                        self.feedback_message = "Account regeneration failed";
-                                    };
-                                    self.feedback_message = "Accounts regenerated with new keys";
+                                    self.feedback_message = actionFeedback(blockchain.regenerateAccounts(), "Accounts regenerated with new keys", "Account regeneration failed");
                                 } else {
                                     self.feedback_message = "No blockchain connection";
                                 }
@@ -295,4 +289,14 @@ fn drawLine(surface: *vxfw.Surface, row: u16, width: u16, style: vaxis.Style) !v
             .style = style,
         });
     }
+}
+
+fn actionFeedback(result: anyerror!void, success: []const u8, failure: []const u8) []const u8 {
+    result catch return failure;
+    return success;
+}
+
+test "settings preserve action failures" {
+    try std.testing.expectEqualStrings("Reset failed", actionFeedback(error.Failed, "Reset", "Reset failed"));
+    try std.testing.expectEqualStrings("Account regeneration failed", actionFeedback(error.Failed, "Regenerated", "Account regeneration failed"));
 }

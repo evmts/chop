@@ -103,6 +103,22 @@ describe("TxPool", () => {
 		}).pipe(Effect.provide(TxPoolLive())),
 	)
 
+	it.effect("does not replace mined transactions or receipts", () =>
+		Effect.gen(function* () {
+			const pool = yield* TxPoolService
+			const tx = makeTx()
+			const receipt = { ...makeReceipt(), transactionHash: tx.hash }
+			yield* pool.addTransaction(tx)
+			yield* pool.markMined(tx.hash, receipt.blockHash, receipt.blockNumber, 0)
+			yield* pool.addReceipt(receipt)
+			expect((yield* Effect.exit(pool.addTransaction({ ...tx, value: tx.value + 1n })))._tag).toBe("Failure")
+			expect((yield* Effect.exit(pool.addReceipt({ ...receipt, blockNumber: 99n })))._tag).toBe("Failure")
+			yield* Effect.flip(pool.markMined(tx.hash, "0xother", 99n, 0))
+			expect(yield* pool.getReceipt(tx.hash)).toEqual(receipt)
+			expect(yield* pool.getTransaction(tx.hash)).toMatchObject({ value: tx.value, blockHash: receipt.blockHash })
+		}).pipe(Effect.provide(TxPoolLive())),
+	)
+
 	it.effect("getReceipt fails with TransactionNotFoundError for unknown hash", () =>
 		Effect.gen(function* () {
 			const pool = yield* TxPoolService

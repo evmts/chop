@@ -391,11 +391,8 @@ pub const Blockchain = struct {
             .last_block_time = std.time.timestamp(),
         };
 
-        // Reset account balances
-        for (self.accounts.items) |*account| {
-            account.balance = 10_000_000_000_000_000_000_000; // 10,000 ETH
-            account.nonce = 0;
-        }
+        // Rebuild the account list and database together.
+        self.accounts.clearRetainingCapacity();
 
         // Reset EVM database (create new one)
         self.db.deinit();
@@ -535,3 +532,19 @@ pub const Blockchain = struct {
         return self.transactions.items[start..];
     }
 };
+
+test "repeated reset rebuilds exactly ten unique funded accounts" {
+    const chain = try Blockchain.init(std.testing.allocator);
+    defer chain.deinit();
+    for (0..2) |_| {
+        try chain.reset();
+        try std.testing.expectEqual(@as(usize, 10), chain.accounts.items.len);
+        try std.testing.expect(chain.stats.total_accounts == chain.accounts.items.len);
+        for (chain.accounts.items, 0..) |account, i| {
+            try std.testing.expect(account.balance == 10_000_000_000_000_000_000_000);
+            for (chain.accounts.items[0..i]) |other| {
+                try std.testing.expect(!std.mem.eql(u8, account.address, other.address));
+            }
+        }
+    }
+}

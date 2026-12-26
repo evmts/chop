@@ -193,14 +193,7 @@ describe("ethGetTransactionReceipt — receipt fields", () => {
 			const accounts = (yield* ethAccounts(node)([])) as string[]
 			const sender = accounts[0]!
 
-			// Send a real transaction to get it mined and stored
-			const txHash = (yield* ethSendTransaction(node)([
-				{
-					from: sender,
-					to: `0x${"22".repeat(20)}`,
-					value: "0x0",
-				},
-			])) as string
+			const txHash = `0x${"ab".repeat(32)}`
 
 			// Now inject a receipt with logs directly to cover the log serialization path
 			const receiptWithLogs: TransactionReceipt = {
@@ -242,7 +235,7 @@ describe("ethGetTransactionReceipt — receipt fields", () => {
 				type: 2,
 			}
 
-			// Directly add receipt to tx pool to override the auto-mined one
+			// Add a separate fixture receipt
 			yield* node.txPool.addReceipt(receiptWithLogs)
 
 			// Now get receipt via the procedure (exercises lines 170-178)

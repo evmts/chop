@@ -69,6 +69,7 @@ export async function compileSolidity(
 	const path = "path" in source ? resolve(source.path) : undefined
 	const entry = path ? basename(path) : "Input.sol"
 	const root = path ? dirname(path) : undefined
+	if (path) files.set(path, undefined)
 	const contents = "inline" in source ? source.inline : readSource(resolve(source.path))
 	if (path) files.set(path, contents)
 	if (contents === undefined) throw new SolidityCompileError(`Source file not found: ${path}`)
@@ -89,9 +90,13 @@ export async function compileSolidity(
 				if (!root || isAbsolute(name)) return { error: "Only relative file imports are supported" }
 				const imported = resolve(root, name)
 				if (!within(root, imported)) return { error: "Import is outside the source directory" }
+				files.set(imported, undefined)
 				try {
 					const target = realpathSync(imported)
-					if (!within(realpathSync(root), target)) return { error: "Import is outside the source directory" }
+					if (!within(realpathSync(root), target)) {
+						files.delete(imported)
+						return { error: "Import is outside the source directory" }
+					}
 					const contents = readSource(imported)
 					files.set(imported, contents)
 					return contents === undefined ? { error: "Import file not found" } : { contents }
@@ -118,17 +123,28 @@ export async function compileSolidity(
 export async function watchSolidity(
 	compile: (files: Map<string, string | undefined>) => Promise<void>,
 	signal: AbortSignal,
+	waitForPoll: () => Promise<void> = () => setTimeout(300, undefined, { signal }),
 ): Promise<void> {
 	const files = new Map<string, string | undefined>()
 	await compile(files)
 	while (!signal.aborted) {
 		try {
-			await setTimeout(300, undefined, { signal })
+			await waitForPoll()
 		} catch (error) {
 			if (signal.aborted) return
 			throw error
 		}
-		if ([...files].some(([path, content]) => readSource(path) !== content)) {
+		if (
+			[...files].some(([path, content]) => {
+				try {
+					return readSource(path) !== content
+				} catch {
+					// An atomic replacement or a transient I/O failure can make the path unreadable.
+					files.set(path, undefined)
+					return false
+				}
+			})
+		) {
 			files.clear()
 			await compile(files)
 		}

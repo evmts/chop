@@ -40,17 +40,14 @@ describe("resolveNameHandler", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest()), Effect.provide(FetchHttpClient.layer)),
 	)
 
-	it.effect("returns empty result when ENS registry is not deployed at all", () =>
+	it.effect("rejects a missing ENS registry", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const server = yield* startRpcServer({ port: 0 }, node)
 			const url = `http://127.0.0.1:${server.port}`
 			try {
-				// No ENS registry deployed → eth_call returns "0x" → passes zero-address check
-				const result = yield* resolveNameHandler(url, "test.eth").pipe(
-					Effect.catchTag("EnsError", (e) => Effect.succeed(`error:${e.message}`)),
-				)
-				expect(typeof result).toBe("string")
+				const error = yield* Effect.flip(resolveNameHandler(url, "test.eth"))
+				expect(error).toBeInstanceOf(EnsError)
 			} finally {
 				yield* server.close()
 			}
@@ -103,10 +100,7 @@ describe("lookupAddressHandler", () => {
 				const error = yield* lookupAddressHandler(url, `0x${"00".repeat(20)}`).pipe(
 					Effect.catchTag("EnsError", (e) => Effect.succeed(e)),
 				)
-				// When no registry, eth_call returns "0x", which is not a zero address.
-				// It falls through and tries to call the resolver. That also returns "0x".
-				// nameHex = "0x" → length <= 2 → "No name found" error path.
-				expect(typeof error).toBe("object")
+				expect(error).toBeInstanceOf(EnsError)
 			} finally {
 				yield* server.close()
 			}

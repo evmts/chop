@@ -268,3 +268,26 @@ describe("devnet tools", () => {
 		expect(revertText).toContain("Reverted:")
 	})
 })
+
+it("submits and reverts transactions within one MCP session", async () => {
+	const { client, server, runtime } = await setupClient()
+	const text = async (method: string, args = {}) => getText(await callTool(client, method, args))
+	try {
+		const [from] = JSON.parse(await text("eth_accounts"))
+		const id = (await text("evm_snapshot")).split(": ")[1]
+		const hash = await text("eth_sendTransaction", { from, data: "0x60016000f3" })
+		const receipt = JSON.parse(await text("eth_getTransactionReceipt", { hash }))
+		expect(receipt.status).toBe(1)
+		const address = receipt.contractAddress
+		await text("anvil_setStorageAt", { address, slot: "0x0", value: "0x2a" })
+		expect(await text("eth_getStorageAt", { address, slot: "0x00" })).toBe("0x2a")
+		await text("anvil_mine", { blocks: 2 })
+		await text("evm_revert", { id })
+		expect(await text("eth_blockNumber")).toBe("0x0")
+		expect(await text("eth_getTransactionReceipt", { hash })).toBe("null")
+	} finally {
+		await client.close()
+		await server.close()
+		await runtime.dispose()
+	}
+})

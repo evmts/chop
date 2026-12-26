@@ -7,7 +7,7 @@ export interface JsonRpcRequest {
 	readonly jsonrpc: string
 	readonly method: string
 	readonly params?: readonly unknown[]
-	readonly id: number | string | null
+	readonly id?: number | string | null
 }
 
 /** A successful JSON-RPC 2.0 response. */

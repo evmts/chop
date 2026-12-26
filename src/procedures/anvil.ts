@@ -1,3 +1,5 @@
+import { addressHex, unsigned } from "../evm/conversions.js"
+import { booleanParam } from "./params.js"
 // Anvil-specific JSON-RPC procedures (anvil_* methods).
 
 import { Effect, Ref } from "effect"
@@ -12,7 +14,7 @@ import { setCodeHandler } from "../handlers/setCode.js"
 import { setNonceHandler } from "../handlers/setNonce.js"
 import { setStorageAtHandler } from "../handlers/setStorageAt.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { wrapErrors } from "./errors.js"
+import { InvalidParamsError, wrapErrors } from "./errors.js"
 import { type Procedure, bigintToHex } from "./eth.js"
 
 // ---------------------------------------------------------------------------
@@ -21,8 +23,6 @@ import { type Procedure, bigintToHex } from "./eth.js"
 
 /**
  * anvil_mine → mine N blocks (default 1).
- * Reads nodeConfig overrides (baseFee, gasLimit, timestamp, timeOffset, interval)
- * and passes them to the mining service.
  * Params: [blockCount?, timestampDelta?]
  * Returns: null on success.
  */
@@ -31,34 +31,14 @@ export const anvilMine =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const blockCount = params[0] !== undefined ? Number(params[0]) : 1
-
-				// Read nodeConfig overrides
-				const baseFeePerGas = yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)
-				const gasLimit = yield* Ref.get(node.nodeConfig.blockGasLimit)
-				const nextBlockTimestamp = yield* Ref.get(node.nodeConfig.nextBlockTimestamp)
-				const timeOffset = yield* Ref.get(node.nodeConfig.timeOffset)
-				const blockTimestampInterval = yield* Ref.get(node.nodeConfig.blockTimestampInterval)
-
+				const blockCount = params[0] === undefined ? 1 : Number(unsigned(params[0]))
+				if (!Number.isSafeInteger(blockCount)) throw new InvalidParamsError({ message: "Invalid block count" })
+				const spacing = params[1] === undefined ? undefined : unsigned(params[1])
+				if (spacing === 0n) throw new InvalidParamsError({ message: "Interval must be positive" })
 				yield* mineHandler(node)({
 					blockCount,
-					options: {
-						...(baseFeePerGas !== undefined ? { baseFeePerGas } : {}),
-						...(gasLimit !== undefined ? { gasLimit } : {}),
-						...(nextBlockTimestamp !== undefined ? { nextBlockTimestamp } : {}),
-						...(timeOffset !== 0n ? { timeOffset } : {}),
-						...(blockTimestampInterval !== undefined ? { blockTimestampInterval } : {}),
-					},
+					...(spacing !== undefined ? { options: { blockTimestampInterval: spacing } } : {}),
 				})
-
-				// Consume one-shot overrides
-				if (baseFeePerGas !== undefined) {
-					yield* Ref.set(node.nodeConfig.nextBlockBaseFeePerGas, undefined)
-				}
-				if (nextBlockTimestamp !== undefined) {
-					yield* Ref.set(node.nodeConfig.nextBlockTimestamp, undefined)
-				}
-
 				return null
 			}),
 		)
@@ -73,8 +53,8 @@ export const anvilSetBalance =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const address = params[0] as string
-				const balance = BigInt(params[1] as string)
+				const address = addressHex(params[0])
+				const balance = unsigned(params[1])
 				yield* setBalanceHandler(node)({ address, balance })
 				return null
 			}),
@@ -90,7 +70,7 @@ export const anvilSetCode =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const address = params[0] as string
+				const address = addressHex(params[0])
 				const code = params[1] as string
 				yield* setCodeHandler(node)({ address, code })
 				return null
@@ -107,8 +87,8 @@ export const anvilSetNonce =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const address = params[0] as string
-				const nonce = BigInt(params[1] as string)
+				const address = addressHex(params[0])
+				const nonce = unsigned(params[1])
 				yield* setNonceHandler(node)({ address, nonce })
 				return null
 			}),
@@ -124,7 +104,7 @@ export const anvilSetStorageAt =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const address = params[0] as string
+				const address = addressHex(params[0])
 				const slot = params[1] as string
 				const value = params[2] as string
 				yield* setStorageAtHandler(node)({ address, slot, value })
@@ -142,7 +122,7 @@ export const anvilImpersonateAccount =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const address = params[0] as string
+				const address = addressHex(params[0])
 				yield* impersonateAccountHandler(node)(address)
 				return null
 			}),
@@ -158,7 +138,7 @@ export const anvilStopImpersonatingAccount =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const address = params[0] as string
+				const address = addressHex(params[0])
 				yield* stopImpersonatingAccountHandler(node)(address)
 				return null
 			}),
@@ -174,7 +154,7 @@ export const anvilAutoImpersonateAccount =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const enabled = Boolean(params[0])
+				const enabled = booleanParam(params[0])
 				yield* autoImpersonateAccountHandler(node)(enabled)
 				return null
 			}),
@@ -217,7 +197,7 @@ export const anvilLoadState =
 
 /**
  * anvil_reset → reset node to initial state.
- * Params: [forking?: { jsonRpcUrl?: string, blockNumber?: hex }]
+ * Params: [] (the original fork, if any, remains pinned)
  * Returns: null on success.
  */
 export const anvilReset =
@@ -226,16 +206,12 @@ export const anvilReset =
 		wrapErrors(
 			Effect.gen(function* () {
 				// Clear all world state
-				yield* node.hostAdapter.clearState()
-				// Clear pending transactions
-				yield* node.txPool.dropAllTransactions()
-
-				// If forking params provided, update the RPC URL
-				const forkOpts = params[0] as { jsonRpcUrl?: string; blockNumber?: string } | undefined
-				if (forkOpts?.jsonRpcUrl) {
-					yield* Ref.set(node.nodeConfig.rpcUrl, forkOpts.jsonRpcUrl)
+				if (params.length !== 0) {
+					return yield* Effect.fail(
+						new InvalidParamsError({ message: "Reset accepts no parameters. Start a new node to change forks." }),
+					)
 				}
-
+				yield* node.reset()
 				return null
 			}),
 		)
@@ -254,7 +230,7 @@ export const anvilSetMinGasPrice =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const gasPrice = BigInt(params[0] as string)
+				const gasPrice = unsigned(params[0])
 				yield* Ref.set(node.nodeConfig.minGasPrice, gasPrice)
 				return null
 			}),
@@ -270,7 +246,7 @@ export const anvilSetNextBlockBaseFeePerGas =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const baseFee = BigInt(params[0] as string)
+				const baseFee = unsigned(params[0])
 				yield* Ref.set(node.nodeConfig.nextBlockBaseFeePerGas, baseFee)
 				return null
 			}),
@@ -290,7 +266,7 @@ export const anvilSetCoinbase =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const address = params[0] as string
+				const address = addressHex(params[0])
 				yield* Ref.set(node.nodeConfig.coinbase, address)
 				return null
 			}),
@@ -306,7 +282,7 @@ export const anvilSetBlockGasLimit =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const gasLimit = BigInt(params[0] as string)
+				const gasLimit = unsigned(params[0])
 				yield* Ref.set(node.nodeConfig.blockGasLimit, gasLimit)
 				return true
 			}),
@@ -322,7 +298,8 @@ export const anvilSetBlockTimestampInterval =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const seconds = BigInt(Number(params[0]))
+				const seconds = unsigned(params[0])
+				if (!seconds) throw new InvalidParamsError({ message: "Interval must be positive" })
 				yield* Ref.set(node.nodeConfig.blockTimestampInterval, seconds)
 				return null
 			}),
@@ -353,37 +330,18 @@ export const anvilSetChainId =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const chainId = BigInt(params[0] as string)
+				const chainId = unsigned(params[0])
 				yield* Ref.set(node.nodeConfig.chainId, chainId)
 				return null
 			}),
 		)
 
-/**
- * anvil_setRpcUrl → set the fork RPC URL.
- * Params: [url: string]
- * Returns: null on success.
- */
+/** Changing the active fork transport requires a new node. */
 export const anvilSetRpcUrl =
-	(node: TevmNodeShape): Procedure =>
-	(params) =>
-		wrapErrors(
-			Effect.gen(function* () {
-				const url = params[0] as string
-				yield* Ref.set(node.nodeConfig.rpcUrl, url)
-				return null
-			}),
-		)
+	(_node: TevmNodeShape): Procedure =>
+	() =>
+		Effect.fail(new InvalidParamsError({ message: "Start a new node to change forks" }))
 
-// ---------------------------------------------------------------------------
-// Transaction management
-// ---------------------------------------------------------------------------
-
-/**
- * anvil_dropTransaction → remove a pending transaction.
- * Params: [txHash: hex string]
- * Returns: true if found and removed, null otherwise.
- */
 export const anvilDropTransaction =
 	(node: TevmNodeShape): Procedure =>
 	(params) =>
@@ -451,7 +409,7 @@ export const anvilNodeInfo =
 					currentBlockTimestamp: bigintToHex(headBlock.timestamp),
 					currentBlockHash: headBlock.hash,
 					chainId: bigintToHex(chainId),
-					hardFork: "prague",
+					hardFork: node.releaseSpec.hardfork,
 					network: Number(chainId),
 					forkConfig: rpcUrl ? { forkUrl: rpcUrl } : {},
 					miningMode: mode,

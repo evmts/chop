@@ -65,3 +65,23 @@ export const makeNodeConfig = (options: {
 			tracesEnabled,
 		} satisfies NodeConfig
 	})
+
+export const checkpointConfig = (config: NodeConfig) =>
+	Effect.gen(function* () {
+		const restore: Effect.Effect<void>[] = []
+		const capture = <T>(ref: Ref.Ref<T>) =>
+			Effect.gen(function* () {
+				restore.push(Ref.set(ref, yield* Ref.get(ref)))
+			})
+		yield* capture(config.minGasPrice)
+		yield* capture(config.nextBlockBaseFeePerGas)
+		yield* capture(config.coinbase)
+		yield* capture(config.blockGasLimit)
+		yield* capture(config.blockTimestampInterval)
+		yield* capture(config.nextBlockTimestamp)
+		yield* capture(config.timeOffset)
+		yield* capture(config.chainId)
+		yield* capture(config.rpcUrl)
+		yield* capture(config.tracesEnabled)
+		return Effect.all(restore, { discard: true })
+	})

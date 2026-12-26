@@ -1,3 +1,5 @@
+import { ens_normalize } from "@adraffy/ens-normalize"
+import { decodeParameters } from "@tevm/voltaire/Abi"
 /**
  * ENS CLI commands — name resolution and hashing.
  *
@@ -15,14 +17,10 @@ import { FetchHttpClient, type HttpClient } from "@effect/platform"
 import { hashHex, hashString } from "@tevm/voltaire/Keccak256"
 import { Console, Data, Effect } from "effect"
 import { Hex } from "voltaire-effect"
-import { hexToBytes } from "../../evm/conversions.js"
+import { byteData, bytesToBigint, bytesToHex, hexToBytes } from "../../evm/conversions.js"
 import { type RpcClientError, rpcCall } from "../../rpc/client.js"
 import { handleCommandErrors, jsonOption, rpcUrlOption } from "../shared.js"
-
-declare class TextDecoder {
-	constructor(label?: string)
-	decode(input?: ArrayBufferView | ArrayBuffer): string
-}
+import { toParams } from "./abi.js"
 
 // ============================================================================
 // Error Types
@@ -86,7 +84,7 @@ export const namehashHandler = (name: string): Effect.Effect<string, EnsError> =
 				return `0x${"00".repeat(32)}`
 			}
 
-			const labels = name.split(".")
+			const labels = ens_normalize(name).split(".")
 			let node = new Uint8Array(32) // start with bytes32(0)
 
 			// Process from right to left
@@ -103,6 +101,30 @@ export const namehashHandler = (name: string): Effect.Effect<string, EnsError> =
 				message: `Namehash computation failed: ${e instanceof Error ? e.message : String(e)}`,
 				cause: e,
 			}),
+	})
+
+/** Validate the complete ABI word layout before decoding a registry or resolver result. */
+export const decodeEns = (raw: unknown, type: "address" | "string") =>
+	Effect.try({
+		try: () => {
+			const data = hexToBytes(byteData(raw))
+			if (type === "address") {
+				if (data.length !== 32 || data.subarray(0, 12).some(Boolean)) throw new Error("Invalid address word")
+				const value: unknown = decodeParameters(toParams([{ type: "address" }]), data)[0]
+				if (value instanceof Uint8Array && value.length === 20) return bytesToHex(value)
+				if (typeof value === "string" && /^0x[0-9a-f]{40}$/i.test(value)) return value.toLowerCase()
+				throw new Error("Missing address")
+			}
+			if (data.length < 96 || bytesToBigint(data.subarray(0, 32)) !== 32n) throw new Error("Invalid offset")
+			const length = Number(bytesToBigint(data.subarray(32, 64)))
+			if (!length || data.length !== 64 + Math.ceil(length / 32) * 32 || data.subarray(64 + length).some(Boolean)) {
+				throw new Error("Invalid string length or padding")
+			}
+			const name: unknown = decodeParameters(toParams([{ type: "string" }]), data)[0]
+			if (typeof name !== "string" || !name) throw new Error("Missing name")
+			return name
+		},
+		catch: () => new EnsError({ message: `Invalid ENS ${type} response` }),
 	})
 
 /**
@@ -127,9 +149,7 @@ export const resolveNameHandler = (
 			"latest",
 		]).pipe(Effect.mapError((e) => new EnsError({ message: `ENS registry call failed: ${e.message}`, cause: e })))
 
-		const resolverHex = String(resolverResult)
-		// Extract address from 32-byte return (last 20 bytes of 32-byte word)
-		const resolverAddr = `0x${resolverHex.slice(26)}`
+		const resolverAddr = yield* decodeEns(resolverResult, "address")
 
 		if (resolverAddr === `0x${"00".repeat(20)}`) {
 			return yield* Effect.fail(new EnsError({ message: `No resolver found for name: ${name}` }))
@@ -141,8 +161,7 @@ export const resolveNameHandler = (
 			Effect.mapError((e) => new EnsError({ message: `ENS resolver call failed: ${e.message}`, cause: e })),
 		)
 
-		const addrHex = String(addrResult)
-		const address = `0x${addrHex.slice(26)}`
+		const address = yield* decodeEns(addrResult, "address")
 
 		if (address === `0x${"00".repeat(20)}`) {
 			return yield* Effect.fail(new EnsError({ message: `Name not resolved: ${name}` }))
@@ -177,8 +196,7 @@ export const lookupAddressHandler = (
 			"latest",
 		]).pipe(Effect.mapError((e) => new EnsError({ message: `ENS registry call failed: ${e.message}`, cause: e })))
 
-		const resolverHex = String(resolverResult)
-		const resolverAddr = `0x${resolverHex.slice(26)}`
+		const resolverAddr = yield* decodeEns(resolverResult, "address")
 
 		if (resolverAddr === `0x${"00".repeat(20)}`) {
 			return yield* Effect.fail(new EnsError({ message: `No resolver found for address: ${address}` }))
@@ -195,16 +213,7 @@ export const lookupAddressHandler = (
 			return yield* Effect.fail(new EnsError({ message: `No name found for address: ${address}` }))
 		}
 
-		// Decode ABI-encoded string (offset + length + data)
-		try {
-			const data = hexToBytes(nameHex.slice(2))
-			// Skip first 32 bytes (offset), read next 32 bytes as length
-			const length = Number(BigInt(`0x${nameHex.slice(66, 130)}`))
-			const nameBytes = data.slice(64, 64 + length)
-			return new TextDecoder().decode(nameBytes)
-		} catch {
-			return yield* Effect.fail(new EnsError({ message: `Failed to decode name for address: ${address}` }))
-		}
+		return yield* decodeEns(nameHex, "string")
 	})
 
 // ============================================================================

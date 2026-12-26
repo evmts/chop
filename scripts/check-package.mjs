@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 
 const directory = mkdtempSync(join(tmpdir(), "chop-package-"))
 const command = (file, args) => execFileSync(file, args, { cwd: directory, stdio: "inherit" })
@@ -24,6 +25,18 @@ try {
 			throw new Error(`Invalid bundled dependency: ${owner} must use ${dependency}@${expected}`)
 		}
 	}
+	writeFileSync(join(directory, "consumer.mts"), `
+import { TevmNode, TevmNodeService, blockNumberHandler, getAccountsHandler, type TevmNodeShape } from "@tevm/chop"
+import { Effect } from "effect"
+const node: TevmNodeShape = await Effect.runPromise(Effect.provide(TevmNodeService, TevmNode.LocalTest()))
+const height = await Effect.runPromise(blockNumberHandler(node)())
+const accounts = await Effect.runPromise(getAccountsHandler(node)())
+if (height !== 0n || accounts.length !== 10) throw new Error("Installed node failed initialization")
+`)
+	const compiler = new URL("../node_modules/typescript/bin/tsc", import.meta.url)
+	command(process.execPath, [fileURLToPath(compiler), "--strict", "--skipLibCheck", "--module", "nodenext",
+		"--target", "es2022", "consumer.mts"])
+	command(process.execPath, ["consumer.mjs"])
 	const bin = join(directory, "node_modules", "@tevm", "chop", "dist", "bin", "chop.js")
 	command(process.execPath, [bin, "--version"])
 	const bytecode = execFileSync(process.execPath, [

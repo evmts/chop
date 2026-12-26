@@ -352,10 +352,14 @@ describe("anvilLoadState", () => {
 	it.effect("round-trips state correctly (dump -> load -> dump matches)", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
+			// Include state that reset will not recreate from genesis.
+			yield* anvilSetBalance(node)([TEST_ADDR, "0x42"])
 			const dump1 = (yield* anvilDumpState(node)([])) as WorldStateDump
 			yield* anvilReset(node)([])
+			expect(yield* anvilDumpState(node)([])).not.toHaveProperty(TEST_ADDR)
 			yield* anvilLoadState(node)([dump1])
 			const dump2 = (yield* anvilDumpState(node)([])) as WorldStateDump
+			expect(dump2[TEST_ADDR]?.balance).toBe("0x42")
 			const addr1 = Object.keys(dump1)
 			const addr2 = Object.keys(dump2)
 
@@ -385,15 +389,35 @@ describe("anvilReset", () => {
 		}).pipe(Effect.provide(T37Layer)),
 	)
 
-	it.effect("clears world state", () =>
+	it.effect("clears new accounts and restores the original funded world state", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const dumpBefore = (yield* anvilDumpState(node)([])) as WorldStateDump
-			expect(Object.keys(dumpBefore).length).toBeGreaterThan(0)
+			const initial = yield* anvilDumpState(node)([])
+			const funded = node.accounts[0]?.address
+			const balance = yield* ethGetBalance(node)([funded])
+			expect(balance).toMatch(/^0x[1-9a-f][0-9a-f]*$/)
+			for (const { address } of node.accounts) expect(initial).toHaveProperty(address.toLowerCase())
+			expect(initial).not.toHaveProperty(TEST_ADDR)
+			yield* anvilSetBalance(node)([funded, "0x0"])
+			yield* anvilSetBalance(node)([TEST_ADDR, "0x42"])
+			expect(yield* ethGetBalance(node)([funded])).toBe("0x0")
+			expect(yield* ethGetBalance(node)([TEST_ADDR])).toBe("0x42")
+
 			yield* anvilReset(node)([])
-			const dumpAfter = (yield* anvilDumpState(node)([])) as WorldStateDump
-			expect(Object.keys(dumpAfter).length).toBe(0)
+			expect(yield* anvilDumpState(node)([])).toEqual(initial)
+			expect(yield* ethGetBalance(node)([funded])).toBe(balance)
+			expect(yield* ethGetBalance(node)([TEST_ADDR])).toBe("0x0")
 		}).pipe(Effect.provide(T37Layer)),
+	)
+
+	it.effect("clears all world state when genesis has no accounts", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			yield* anvilSetBalance(node)([TEST_ADDR, "0x42"])
+			expect(yield* anvilDumpState(node)([])).toHaveProperty(TEST_ADDR)
+			yield* anvilReset(node)([])
+			expect(yield* anvilDumpState(node)([])).toEqual({})
+		}).pipe(Effect.provide(TevmNode.LocalTest({ accounts: 0 }))),
 	)
 
 	it.effect("clears pending transactions", () =>
@@ -415,12 +439,14 @@ describe("anvilReset", () => {
 		}).pipe(Effect.provide(T37Layer)),
 	)
 
-	it.effect("updates rpcUrl when forking params provided", () =>
+	it.effect("rejects fork replacement", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			expect(yield* Ref.get(node.nodeConfig.rpcUrl)).toBeUndefined()
-			yield* anvilReset(node)([{ jsonRpcUrl: "https://eth-mainnet.example.com" }])
-			expect(yield* Ref.get(node.nodeConfig.rpcUrl)).toBe("https://eth-mainnet.example.com")
+			expect((yield* Effect.flip(anvilReset(node)([{ jsonRpcUrl: "https://eth-mainnet.example.com" }])))._tag).toBe(
+				"InvalidParamsError",
+			)
+			expect(yield* Ref.get(node.nodeConfig.rpcUrl)).toBeUndefined()
 		}).pipe(Effect.provide(T37Layer)),
 	)
 })
@@ -539,12 +565,12 @@ describe("anvilSetChainId", () => {
 // ---------------------------------------------------------------------------
 
 describe("anvilSetRpcUrl", () => {
-	it.effect("sets RPC URL and returns null", () =>
+	it.effect("rejects changing the fork URL", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const url = "https://eth-mainnet.alchemyapi.io/v2/test"
-			expect(yield* anvilSetRpcUrl(node)([url])).toBeNull()
-			expect(yield* Ref.get(node.nodeConfig.rpcUrl)).toBe(url)
+			expect((yield* Effect.flip(anvilSetRpcUrl(node)([url])))._tag).toBe("InvalidParamsError")
+			expect(yield* Ref.get(node.nodeConfig.rpcUrl)).toBeUndefined()
 		}).pipe(Effect.provide(T37Layer)),
 	)
 })
@@ -681,7 +707,7 @@ describe("anvilMine with nodeConfig overrides", () => {
 	it.effect("mines with timestamp override then clears it", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			yield* Ref.set(node.nodeConfig.nextBlockTimestamp, 9999999n)
+			yield* Ref.set(node.nodeConfig.nextBlockTimestamp, 4000000000n)
 			yield* anvilMine(node)([1])
 			expect(yield* Ref.get(node.nodeConfig.nextBlockTimestamp)).toBeUndefined()
 		}).pipe(Effect.provide(T37Layer)),

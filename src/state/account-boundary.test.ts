@@ -25,10 +25,10 @@ describe("EMPTY_ACCOUNT — shape validation", () => {
 		expect(EMPTY_ACCOUNT.balance).toBe(0n)
 	})
 
-	it("has 32-byte zero codeHash", () => {
+	it("has 32-byte empty codeHash", () => {
 		expect(EMPTY_ACCOUNT.codeHash).toBeInstanceOf(Uint8Array)
 		expect(EMPTY_ACCOUNT.codeHash.length).toBe(32)
-		expect(EMPTY_ACCOUNT.codeHash.every((b) => b === 0)).toBe(true)
+		expect(EMPTY_ACCOUNT.codeHash[0]).toBe(0xc5)
 	})
 
 	it("has empty code", () => {

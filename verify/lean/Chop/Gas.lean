@@ -4,7 +4,7 @@ namespace Chop
 
 def standardGas (z n create addresses keys auth : Nat) : Nat :=
   21000 + 4*z + 16*n + 32000*create + 2*create*((z+n+31)/32) +
-    2400*addresses + 1900*keys + 12500*auth
+    2400*addresses + 1900*keys + 25000*auth
 
 def floorGas (z n : Nat) : Nat := 21000 + 10*(z + 4*n)
 

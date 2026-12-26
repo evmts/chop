@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { hexToBytes } from "../evm/conversions.js"
+import { addressHex, hexToBytes, slotBytes, unsigned } from "../evm/conversions.js"
 import type { TevmNodeShape } from "../node/index.js"
 import type { MissingAccountError } from "../state/errors.js"
 
@@ -33,17 +33,17 @@ export interface SetStorageAtParams {
 export const setStorageAtHandler =
 	(node: TevmNodeShape) =>
 	(params: SetStorageAtParams): Effect.Effect<true, MissingAccountError> =>
-		Effect.gen(function* () {
-			const addrBytes = hexToBytes(params.address)
-			const slotBytes = hexToBytes(params.slot)
+		node.exclusive(
+			Effect.gen(function* () {
+				const addrBytes = hexToBytes(addressHex(params.address))
+				const slot = slotBytes(params.slot)
 
-			// Ensure account exists — setStorage requires the account to exist
-			const account = yield* node.hostAdapter.getAccount(addrBytes)
-			yield* node.hostAdapter.setAccount(addrBytes, account)
+				// Ensure account exists — setStorage requires the account to exist
+				const valueBigint = unsigned(params.value)
+				const account = yield* node.hostAdapter.getAccount(addrBytes)
+				yield* node.hostAdapter.setAccount(addrBytes, account)
 
-			// Parse hex value to bigint
-			const valueBigint = BigInt(params.value)
-
-			yield* node.hostAdapter.setStorage(addrBytes, slotBytes, valueBigint)
-			return true as const
-		})
+				yield* node.hostAdapter.setStorage(addrBytes, slot, valueBigint)
+				return true as const
+			}),
+		)

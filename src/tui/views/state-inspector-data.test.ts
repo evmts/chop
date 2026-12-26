@@ -75,7 +75,7 @@ describe("state-inspector-data", () => {
 				const addr = node.accounts[0]!.address
 
 				// Write a storage value
-				const slot = `0x${"00".repeat(32)}`
+				const slot = "0x0"
 				yield* setStorageValue(node, addr, slot, 42n)
 
 				// Read back via dumpState
@@ -85,7 +85,7 @@ describe("state-inspector-data", () => {
 				expect(account!.storage.length).toBeGreaterThanOrEqual(1)
 				// Find slot 0
 				const slotEntry = account!.storage.find((s) => BigInt(s.slot) === 0n)
-				expect(slotEntry).toBeDefined()
+				expect(slotEntry?.slot).toBe(`0x${"00".repeat(32)}`)
 				expect(BigInt(slotEntry!.value)).toBe(42n)
 			}).pipe(Effect.provide(TevmNode.LocalTest())),
 		)

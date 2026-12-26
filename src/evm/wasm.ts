@@ -444,6 +444,10 @@ const bigintToAddress = (n: bigint): Uint8Array => {
 /** Format a bigint as a 64-char zero-padded hex string (no 0x prefix). */
 const formatStackEntry = (n: bigint): string => n.toString(16).padStart(64, "0")
 
+const copyCost = (size: bigint) => 3n + 3n * ((size + 31n) / 32n)
+const inMemory = (memory: Uint8Array, offset: bigint, size: bigint) =>
+	size === 0n || offset + size <= BigInt(memory.length)
+
 /**
  * CODECOPY: pop destOffset, offset, size; copy bytecode[offset..offset+size)
  * into memory, zero-padding past the end of code. Returns the gas charged,
@@ -456,9 +460,10 @@ const codeCopy = (stack: bigint[], memory: Uint8Array, bytecode: Uint8Array): bi
 	if (destOffset === undefined || offset === undefined || size === undefined) {
 		return "CODECOPY: stack underflow"
 	}
-	if (destOffset + size > BigInt(memory.length)) {
+	if (!inMemory(memory, destOffset, size)) {
 		return "CODECOPY: memory out of range"
 	}
+	if (!size) return copyCost(size)
 	const dest = Number(destOffset)
 	const length = Number(size)
 	memory.fill(0, dest, dest + length)
@@ -466,7 +471,7 @@ const codeCopy = (stack: bigint[], memory: Uint8Array, bytecode: Uint8Array): bi
 		const start = Number(offset)
 		memory.set(bytecode.subarray(start, Math.min(start + length, bytecode.length)), dest)
 	}
-	return 3n + 3n * ((size + 31n) / 32n)
+	return copyCost(size)
 }
 
 // Both the interpreter and trace charge the topic-dependent base plus emitted data.
@@ -490,7 +495,7 @@ const emitLog = (
 	if (offset === undefined || size === undefined || stack.length < topicCount) {
 		return `LOG${topicCount}: stack underflow`
 	}
-	if (size > 0n && offset + size > BigInt(memory.length)) {
+	if (!inMemory(memory, offset, size)) {
 		return `LOG${topicCount}: memory out of range`
 	}
 	const topics = stack
@@ -631,6 +636,9 @@ const runMiniEvm = (
 					if (mloadOffset === undefined) {
 						return yield* Effect.fail(new WasmExecutionError({ message: "MLOAD: stack underflow" }))
 					}
+					if (!inMemory(memory, mloadOffset, 32n)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "MLOAD: memory out of range" }))
+					}
 					const off = Number(mloadOffset)
 					const word = new Uint8Array(memory.buffer.slice(off, off + 32))
 					stack.push(bytesToBigint(word))
@@ -645,6 +653,9 @@ const runMiniEvm = (
 					const mstoreValue = stack.pop()
 					if (mstoreOffset === undefined || mstoreValue === undefined) {
 						return yield* Effect.fail(new WasmExecutionError({ message: "MSTORE: stack underflow" }))
+					}
+					if (!inMemory(memory, mstoreOffset, 32n)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "MSTORE: memory out of range" }))
 					}
 					const valueBytes = bigintToBytes32(mstoreValue)
 					memory.set(valueBytes, Number(mstoreOffset))
@@ -769,6 +780,9 @@ const runMiniEvm = (
 					if (retOffset === undefined || retSize === undefined) {
 						return yield* Effect.fail(new WasmExecutionError({ message: "RETURN: stack underflow" }))
 					}
+					if (!inMemory(memory, retOffset, retSize)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "RETURN: memory out of range" }))
+					}
 					const start = Number(retOffset)
 					const end = start + Number(retSize)
 					const output = new Uint8Array(memory.buffer.slice(start, end))
@@ -781,6 +795,9 @@ const runMiniEvm = (
 					const revSize = stack.pop()
 					if (revOffset === undefined || revSize === undefined) {
 						return yield* Effect.fail(new WasmExecutionError({ message: "REVERT: stack underflow" }))
+					}
+					if (!inMemory(memory, revOffset, revSize)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "REVERT: memory out of range" }))
 					}
 					const revStart = Number(revOffset)
 					const revEnd = revStart + Number(revSize)
@@ -841,7 +858,11 @@ const runMiniEvmWithTrace = (
 		const recordLog = (opcode: number): void => {
 			// LOG pops the offset first, then the size.
 			const gasCost =
-				opcode >= 0xa0 && opcode <= 0xa4 ? logGasCost(opcode, stack.at(-2) ?? 0n) : (OPCODE_GAS_COSTS[opcode] ?? 0n)
+				opcode === 0x39
+					? copyCost(stack.at(-3) ?? 0n)
+					: opcode >= 0xa0 && opcode <= 0xa4
+						? logGasCost(opcode, stack.at(-2) ?? 0n)
+						: (OPCODE_GAS_COSTS[opcode] ?? 0n)
 			structLogs.push({
 				pc,
 				op: OPCODE_NAMES[opcode] ?? `UNKNOWN(0x${opcode.toString(16)})`,
@@ -910,6 +931,9 @@ const runMiniEvmWithTrace = (
 					if (mloadOffset === undefined) {
 						return yield* Effect.fail(new WasmExecutionError({ message: "MLOAD: stack underflow" }))
 					}
+					if (!inMemory(memory, mloadOffset, 32n)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "MLOAD: memory out of range" }))
+					}
 					const off = Number(mloadOffset)
 					const word = new Uint8Array(memory.buffer.slice(off, off + 32))
 					stack.push(bytesToBigint(word))
@@ -924,6 +948,9 @@ const runMiniEvmWithTrace = (
 					const mstoreValue = stack.pop()
 					if (mstoreOffset === undefined || mstoreValue === undefined) {
 						return yield* Effect.fail(new WasmExecutionError({ message: "MSTORE: stack underflow" }))
+					}
+					if (!inMemory(memory, mstoreOffset, 32n)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "MSTORE: memory out of range" }))
 					}
 					const valueBytes = bigintToBytes32(mstoreValue)
 					memory.set(valueBytes, Number(mstoreOffset))
@@ -1048,6 +1075,9 @@ const runMiniEvmWithTrace = (
 					if (retOffset === undefined || retSize === undefined) {
 						return yield* Effect.fail(new WasmExecutionError({ message: "RETURN: stack underflow" }))
 					}
+					if (!inMemory(memory, retOffset, retSize)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "RETURN: memory out of range" }))
+					}
 					const start = Number(retOffset)
 					const end = start + Number(retSize)
 					const output = new Uint8Array(memory.buffer.slice(start, end))
@@ -1067,6 +1097,9 @@ const runMiniEvmWithTrace = (
 					const revSize = stack.pop()
 					if (revOffset === undefined || revSize === undefined) {
 						return yield* Effect.fail(new WasmExecutionError({ message: "REVERT: stack underflow" }))
+					}
+					if (!inMemory(memory, revOffset, revSize)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "REVERT: memory out of range" }))
 					}
 					const revStart = Number(revOffset)
 					const revEnd = revStart + Number(revSize)

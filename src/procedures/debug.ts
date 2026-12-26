@@ -9,6 +9,7 @@ import type { TevmNodeShape } from "../node/index.js"
 import { wrapErrors } from "./errors.js"
 import type { Procedure } from "./eth.js"
 import { bigintToHex } from "./eth.js"
+import { requireCurrent, transactionParams } from "./params.js"
 
 // ---------------------------------------------------------------------------
 // Serialization helpers
@@ -50,14 +51,8 @@ export const debugTraceCall =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const callObj = (params[0] ?? {}) as Record<string, unknown>
-				const result = yield* traceCallHandler(node)({
-					...(typeof callObj.to === "string" ? { to: callObj.to } : {}),
-					...(typeof callObj.from === "string" ? { from: callObj.from } : {}),
-					...(typeof callObj.data === "string" ? { data: callObj.data } : {}),
-					...(callObj.value !== undefined ? { value: BigInt(callObj.value as string) } : {}),
-					...(callObj.gas !== undefined ? { gas: BigInt(callObj.gas as string) } : {}),
-				})
+				yield* requireCurrent(node, params[1])
+				const result = yield* traceCallHandler(node)(transactionParams(params[0]))
 				return serializeTraceResult(result)
 			}),
 		)

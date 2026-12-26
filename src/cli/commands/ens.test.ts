@@ -6,7 +6,7 @@ import { hexToBytes } from "../../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
 import { runCli } from "../test-helpers.js"
-import { lookupAddressHandler, namehashHandler, resolveNameHandler } from "./ens.js"
+import { decodeEns, lookupAddressHandler, namehashHandler, resolveNameHandler } from "./ens.js"
 
 // ============================================================================
 // Handler tests — namehashHandler (pure computation)
@@ -220,3 +220,15 @@ describe("CLI E2E — ENS RPC commands error handling", () => {
 		expect(result.exitCode).not.toBe(0)
 	})
 })
+
+it.effect("normalizes labels and rejects invalid ABI return data", () =>
+	Effect.gen(function* () {
+		expect(yield* namehashHandler("Alice.eth")).toBe(yield* namehashHandler("alice.eth"))
+		for (const raw of ["0x", "0x1234", `0x${"ff".repeat(32)}`]) {
+			expect((yield* Effect.flip(decodeEns(raw, "address")))._tag).toBe("EnsError")
+		}
+		const offset = "20".padStart(64, "0")
+		const length = "08".padStart(64, "0")
+		expect((yield* Effect.flip(decodeEns(`0x${offset}${length}61`, "string")))._tag).toBe("EnsError")
+	}),
+)

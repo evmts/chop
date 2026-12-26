@@ -6,7 +6,7 @@
  */
 
 import { Effect } from "effect"
-import { hexToBytes } from "../../evm/conversions.js"
+import { setStorageAtHandler } from "../../handlers/setStorageAt.js"
 import type { TevmNodeShape } from "../../node/index.js"
 
 // ---------------------------------------------------------------------------
@@ -100,10 +100,4 @@ export const setStorageValue = (
 	address: string,
 	slot: string,
 	value: bigint,
-): Effect.Effect<true> =>
-	Effect.gen(function* () {
-		const addrBytes = hexToBytes(address)
-		const slotBytes = hexToBytes(slot)
-		yield* node.hostAdapter.setStorage(addrBytes, slotBytes, value).pipe(Effect.catchAll(() => Effect.void))
-		return true as const
-	})
+): Effect.Effect<true> => setStorageAtHandler(node)({ address, slot, value: value.toString() }).pipe(Effect.orDie)

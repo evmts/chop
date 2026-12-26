@@ -13,10 +13,12 @@ import type { TevmNodeShape } from "../node/index.js"
 export const impersonateAccountHandler =
 	(node: TevmNodeShape) =>
 	(address: string): Effect.Effect<true> =>
-		Effect.gen(function* () {
-			yield* node.impersonationManager.impersonate(address)
-			return true as const
-		})
+		node.exclusive(
+			Effect.gen(function* () {
+				yield* node.impersonationManager.impersonate(address)
+				return true as const
+			}),
+		)
 
 /**
  * Handler for anvil_stopImpersonatingAccount.
@@ -25,10 +27,12 @@ export const impersonateAccountHandler =
 export const stopImpersonatingAccountHandler =
 	(node: TevmNodeShape) =>
 	(address: string): Effect.Effect<true> =>
-		Effect.gen(function* () {
-			yield* node.impersonationManager.stopImpersonating(address)
-			return true as const
-		})
+		node.exclusive(
+			Effect.gen(function* () {
+				yield* node.impersonationManager.stopImpersonating(address)
+				return true as const
+			}),
+		)
 
 /**
  * Handler for anvil_autoImpersonateAccount.
@@ -38,7 +42,9 @@ export const stopImpersonatingAccountHandler =
 export const autoImpersonateAccountHandler =
 	(node: TevmNodeShape) =>
 	(enabled: boolean): Effect.Effect<true> =>
-		Effect.gen(function* () {
-			yield* node.impersonationManager.setAutoImpersonate(enabled)
-			return true as const
-		})
+		node.exclusive(
+			Effect.gen(function* () {
+				yield* node.impersonationManager.setAutoImpersonate(enabled)
+				return true as const
+			}),
+		)

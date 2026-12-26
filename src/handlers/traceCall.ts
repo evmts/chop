@@ -3,6 +3,7 @@ import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { TraceResult, TracerConfig } from "../evm/trace-types.js"
 import type { ExecuteParams } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
+import { valueCallbacks } from "../node/transaction.js"
 import { HandlerError } from "./errors.js"
 
 // ---------------------------------------------------------------------------
@@ -59,47 +60,51 @@ const buildExecuteParams = (base: { bytecode: Uint8Array }, extras: TraceCallPar
 export const traceCallHandler =
 	(node: TevmNodeShape) =>
 	(params: TraceCallParams): Effect.Effect<TraceResult, HandlerError> =>
-		Effect.gen(function* () {
-			// Resolve bytecode: from deployed contract or raw data
-			let bytecode: Uint8Array
+		node.exclusive(
+			Effect.gen(function* () {
+				// Resolve bytecode: from deployed contract or raw data
+				let bytecode: Uint8Array
 
-			if (params.to) {
-				// Contract call: look up code at `to`, use `data` as calldata
-				const toBytes = hexToBytes(params.to)
-				const account = yield* node.hostAdapter.getAccount(toBytes)
+				if (params.to) {
+					// Contract call: look up code at `to`, use `data` as calldata
+					const toBytes = hexToBytes(params.to)
+					const account = yield* node.hostAdapter.getAccount(toBytes)
 
-				if (account.code.length === 0) {
-					// No code at address — return empty trace (like a transfer)
-					return {
-						gas: 0n,
-						failed: false,
-						returnValue: "0x",
-						structLogs: [],
-					} satisfies TraceResult
+					if (account.code.length === 0) {
+						// No code at address — return empty trace (like a transfer)
+						return {
+							gas: 0n,
+							failed: false,
+							returnValue: "0x",
+							structLogs: [],
+						} satisfies TraceResult
+					}
+
+					bytecode = account.code
+				} else {
+					// No `to` — treat `data` as raw bytecode
+					if (!params.data) {
+						return yield* Effect.fail(new HandlerError({ message: "traceCall requires either 'to' or 'data'" }))
+					}
+
+					bytecode = hexToBytes(params.data)
 				}
 
-				bytecode = account.code
-			} else {
-				// No `to` — treat `data` as raw bytecode
-				if (!params.data) {
-					return yield* Effect.fail(new HandlerError({ message: "traceCall requires either 'to' or 'data'" }))
-				}
+				// Execute with tracing
+				const executeParams = buildExecuteParams({ bytecode }, params)
+				const result = yield* node.evm
+					.executeWithTrace(executeParams, valueCallbacks(node, params.from, params.to, params.value))
+					.pipe(
+						Effect.catchTag("WasmExecutionError", (e) =>
+							Effect.fail(new HandlerError({ message: e.message, cause: e })),
+						),
+					)
 
-				bytecode = hexToBytes(params.data)
-			}
-
-			// Execute with tracing
-			const executeParams = buildExecuteParams({ bytecode }, params)
-			const result = yield* node.evm
-				.executeWithTrace(executeParams, node.hostAdapter.hostCallbacks)
-				.pipe(
-					Effect.catchTag("WasmExecutionError", (e) => Effect.fail(new HandlerError({ message: e.message, cause: e }))),
-				)
-
-			return {
-				gas: result.gasUsed,
-				failed: !result.success,
-				returnValue: bytesToHex(result.output),
-				structLogs: result.structLogs,
-			} satisfies TraceResult
-		})
+				return {
+					gas: result.gasUsed,
+					failed: !result.success,
+					returnValue: bytesToHex(result.output),
+					structLogs: result.structLogs,
+				} satisfies TraceResult
+			}),
+		)

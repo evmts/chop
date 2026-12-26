@@ -153,7 +153,7 @@ describe("ACCEPTANCE: evm_setAutomine", () => {
 
 			// Disable automine
 			const result = yield* methodRouter(node)("evm_setAutomine", [false])
-			expect(result).toBe("true")
+			expect(result).toBe(true)
 
 			const mode = yield* node.mining.getMode()
 			expect(mode).toBe("manual")

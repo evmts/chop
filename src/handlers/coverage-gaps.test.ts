@@ -56,6 +56,7 @@ describe("getLogsHandler — receipt not found for tx in block (line 126)", () =
 			})
 
 			const blockchain: BlockchainApi = {
+				checkpoint: () => Effect.succeed(Effect.void),
 				initGenesis: () => Effect.void,
 				getHead: () => Effect.succeed(blockWithTx),
 				getBlock: (hash) => Effect.fail(new BlockNotFoundError({ identifier: hash })),
@@ -98,6 +99,7 @@ describe("getLogsHandler — receipt not found for tx in block (line 126)", () =
 			})
 
 			const blockchain: BlockchainApi = {
+				checkpoint: () => Effect.succeed(Effect.void),
 				initGenesis: () => Effect.void,
 				getHead: () => Effect.succeed(blockWithTxs),
 				getBlock: (hash) => Effect.fail(new BlockNotFoundError({ identifier: hash })),
@@ -148,6 +150,7 @@ describe("traceBlockByNumberHandler — TransactionNotFoundError catch (line 50)
 			})
 
 			const blockchain: BlockchainApi = {
+				checkpoint: () => Effect.succeed(Effect.void),
 				initGenesis: () => Effect.void,
 				getHead: () => Effect.succeed(blockWithTx),
 				getBlock: (hash) => Effect.fail(new BlockNotFoundError({ identifier: hash })),

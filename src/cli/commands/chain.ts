@@ -216,6 +216,9 @@ export const receiptHandler = (
 /**
  * Get logs matching a filter.
  */
+export const logEndpoint = (value = "latest") =>
+	/^(?:[0-9]+|0x[0-9a-fA-F]+)$/.test(value) ? `0x${BigInt(value).toString(16)}` : value
+
 export const logsHandler = (
 	rpcUrl: string,
 	opts: {
@@ -227,8 +230,8 @@ export const logsHandler = (
 ): Effect.Effect<readonly Record<string, unknown>[], RpcClientError, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const filter: Record<string, unknown> = {
-			fromBlock: opts.fromBlock ?? "latest",
-			toBlock: opts.toBlock ?? "latest",
+			fromBlock: logEndpoint(opts.fromBlock),
+			toBlock: logEndpoint(opts.toBlock),
 		}
 		if (opts.address) filter.address = opts.address
 		if (opts.topics && opts.topics.length > 0) filter.topics = [...opts.topics]
@@ -384,7 +387,7 @@ export const logsCommand = Command.make(
 		topic: Options.text("topic").pipe(
 			Options.withAlias("t"),
 			Options.withDescription("Event topic to filter (can be repeated)"),
-			Options.optional,
+			Options.repeated,
 		),
 		fromBlock: Options.text("from-block").pipe(
 			Options.withDescription("Start block (number or tag, default: latest)"),
@@ -406,7 +409,7 @@ export const logsCommand = Command.make(
 				toBlock?: string
 			} = {}
 			if (address._tag === "Some") opts.address = address.value
-			if (topic._tag === "Some") opts.topics = [topic.value]
+			if (topic.length) opts.topics = topic
 			if (fromBlock._tag === "Some") opts.fromBlock = fromBlock.value
 			if (toBlock._tag === "Some") opts.toBlock = toBlock.value
 			const result = yield* logsHandler(rpcUrl, opts)

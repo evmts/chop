@@ -2,6 +2,7 @@ import { Effect } from "effect"
 import { bigintToBytes32, hexToBytes } from "../evm/conversions.js"
 import type { ExecuteParams } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
+import { valueCallbacks } from "../node/transaction.js"
 import { HandlerError } from "./errors.js"
 
 // ---------------------------------------------------------------------------
@@ -66,41 +67,45 @@ const buildExecuteParams = (base: { bytecode: Uint8Array }, extras: CallParams):
 export const callHandler =
 	(node: TevmNodeShape) =>
 	(params: CallParams): Effect.Effect<CallResult, HandlerError> =>
-		Effect.gen(function* () {
-			// Resolve bytecode: from deployed contract or raw data
-			let bytecode: Uint8Array
+		node.exclusive(
+			Effect.gen(function* () {
+				// Resolve bytecode: from deployed contract or raw data
+				let bytecode: Uint8Array
 
-			if (params.to) {
-				// Contract call: look up code at `to`, use `data` as calldata
-				const toBytes = hexToBytes(params.to)
-				const account = yield* node.hostAdapter.getAccount(toBytes)
+				if (params.to) {
+					// Contract call: look up code at `to`, use `data` as calldata
+					const toBytes = hexToBytes(params.to)
+					const account = yield* node.hostAdapter.getAccount(toBytes)
 
-				if (account.code.length === 0) {
-					// No code at address — return success with empty output (like a transfer)
-					return { success: true, output: new Uint8Array(0), gasUsed: 0n } satisfies CallResult
+					if (account.code.length === 0) {
+						// No code at address — return success with empty output (like a transfer)
+						return { success: true, output: new Uint8Array(0), gasUsed: 0n } satisfies CallResult
+					}
+
+					bytecode = account.code
+				} else {
+					// No `to` — treat `data` as raw bytecode
+					if (!params.data) {
+						return yield* Effect.fail(new HandlerError({ message: "call requires either 'to' or 'data'" }))
+					}
+
+					bytecode = hexToBytes(params.data)
 				}
 
-				bytecode = account.code
-			} else {
-				// No `to` — treat `data` as raw bytecode
-				if (!params.data) {
-					return yield* Effect.fail(new HandlerError({ message: "call requires either 'to' or 'data'" }))
-				}
+				// Execute once with resolved bytecode
+				const executeParams = buildExecuteParams({ bytecode }, params)
+				const result = yield* node.evm
+					.executeAsync(executeParams, valueCallbacks(node, params.from, params.to, params.value))
+					.pipe(
+						Effect.catchTag("WasmExecutionError", (e) =>
+							Effect.fail(new HandlerError({ message: e.message, cause: e })),
+						),
+					)
 
-				bytecode = hexToBytes(params.data)
-			}
-
-			// Execute once with resolved bytecode
-			const executeParams = buildExecuteParams({ bytecode }, params)
-			const result = yield* node.evm
-				.executeAsync(executeParams, node.hostAdapter.hostCallbacks)
-				.pipe(
-					Effect.catchTag("WasmExecutionError", (e) => Effect.fail(new HandlerError({ message: e.message, cause: e }))),
-				)
-
-			return {
-				success: result.success,
-				output: result.output,
-				gasUsed: result.gasUsed,
-			} satisfies CallResult
-		})
+				return {
+					success: result.success,
+					output: result.output,
+					gasUsed: result.gasUsed,
+				} satisfies CallResult
+			}),
+		)

@@ -35,6 +35,7 @@ const makeFailingNode = (): TevmNodeShape => {
 	return new Proxy({} as TevmNodeShape, {
 		get: (_target, prop) => {
 			// Return valid properties for some basic fields that are accessed during setup
+			if (prop === "mining") return { close: () => Effect.void }
 			if (prop === "accounts") return []
 			if (prop === "config") return { chainId: 31337n }
 			// For anything else (like method routing), throw to trigger error path

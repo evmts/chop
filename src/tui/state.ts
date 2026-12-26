@@ -94,12 +94,15 @@ const VIEW_KEYS = new Set([
  * **all** keys are forwarded as ViewKey — overriding Quit, ToggleHelp, and
  * SetTab so the view can receive typed characters, backspace, etc.
  */
-export const keyToAction = (keyName: string, inputMode = false): TuiAction | null => {
+export const keyToAction = (keyName: string, inputMode = false, helpVisible = false): TuiAction | null => {
+	if (helpVisible) return keyName === "escape" || keyName === "?" ? { _tag: "ToggleHelp" } : null
 	// Input mode: forward all keys to the active view
 	if (inputMode) {
 		return { _tag: "ViewKey", key: keyName }
 	}
 
+	const arrows: Record<string, string> = { up: "k", down: "j", left: "h", right: "l" }
+	if (Object.hasOwn(arrows, keyName)) return { _tag: "ViewKey", key: arrows[keyName]! }
 	if (keyName === "?") return { _tag: "ToggleHelp" }
 	if (keyName === "q") return { _tag: "Quit" }
 

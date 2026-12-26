@@ -1,6 +1,6 @@
 // Node module — composition root for local-mode and fork-mode EVM devnet
 
-import { Context, Data, Effect, Layer } from "effect"
+import { Context, Data, Effect, FiberRef, Layer, Ref } from "effect"
 import type { Block } from "../blockchain/block-store.js"
 import { BlockStoreLive, BlockchainLive, BlockchainService } from "../blockchain/index.js"
 import type { BlockchainApi } from "../blockchain/index.js"
@@ -21,10 +21,10 @@ import { resolveForkConfig } from "./fork/fork-config.js"
 import { ForkWorldStateLive } from "./fork/fork-state.js"
 import { HttpTransportLive, HttpTransportService } from "./fork/http-transport.js"
 import { type ImpersonationManagerApi, makeImpersonationManager } from "./impersonation-manager.js"
-import { MiningService, MiningServiceLive } from "./mining.js"
+import { makeMining } from "./mining.js"
 import type { MiningServiceApi } from "./mining.js"
 import type { NodeConfig } from "./node-config.js"
-import { makeNodeConfig } from "./node-config.js"
+import { checkpointConfig, makeNodeConfig } from "./node-config.js"
 import { type SnapshotManagerApi, makeSnapshotManager } from "./snapshot-manager.js"
 import { TxPoolLive, TxPoolService } from "./tx-pool.js"
 import type { TxPoolApi } from "./tx-pool.js"
@@ -35,6 +35,8 @@ import type { TxPoolApi } from "./tx-pool.js"
 
 /** Shape of the TevmNode service — single facade for all sub-services. */
 export interface TevmNodeShape {
+	readonly exclusive: <A, E>(op: Effect.Effect<A, E>) => Effect.Effect<A, E>
+	readonly reset: () => Effect.Effect<void>
 	/** EVM execution engine (WASM or test mini-interpreter). */
 	readonly evm: EvmWasmShape
 	/** Host adapter bridging EVM to WorldState (accounts, storage, snapshots). */
@@ -105,12 +107,13 @@ export class TevmNodeService extends Context.Tag("TevmNode")<TevmNodeService, Te
 const TevmNodeLive = (
 	options: NodeOptions = {},
 	isFork = false,
+	rpcUrl?: string,
 ): Layer.Layer<
 	TevmNodeService,
 	never,
-	EvmWasmService | HostAdapterService | BlockchainService | ReleaseSpecService | TxPoolService | MiningService
+	EvmWasmService | HostAdapterService | BlockchainService | ReleaseSpecService | TxPoolService
 > =>
-	Layer.effect(
+	Layer.scoped(
 		TevmNodeService,
 		Effect.gen(function* () {
 			const evm = yield* EvmWasmService
@@ -118,7 +121,6 @@ const TevmNodeLive = (
 			const blockchain = yield* BlockchainService
 			const releaseSpec = yield* ReleaseSpecService
 			const txPool = yield* TxPoolService
-			const mining = yield* MiningService
 			const chainId = options.chainId ?? 31337n
 
 			// Initialize genesis block
@@ -136,9 +138,6 @@ const TevmNodeLive = (
 				Effect.catchTag("GenesisError", (e) => Effect.die(e)), // Should never fail on fresh node
 			)
 
-			// Create snapshot manager
-			const snapshotManager = makeSnapshotManager(hostAdapter)
-
 			// Create impersonation manager
 			const impersonationManager = makeImpersonationManager()
 
@@ -146,15 +145,64 @@ const TevmNodeLive = (
 			const filterManager = makeFilterManager()
 
 			// Create mutable node configuration
-			const nodeConfig = yield* makeNodeConfig({ chainId })
+			const nodeConfig = yield* makeNodeConfig({ chainId, ...(rpcUrl ? { rpcUrl } : {}) })
 
 			// Create and fund deterministic test accounts
 			let accounts = getTestAccounts(options.accounts ?? 10)
 			yield* fundAccounts(hostAdapter, accounts)
-			const accountLock = yield* Effect.makeSemaphore(1)
+			const gate = yield* Effect.makeSemaphore(1)
+			// Nested handler calls share the permit in this fiber only.
+			const held = FiberRef.unsafeMake(false, { fork: () => false })
+			const exclusive: TevmNodeShape["exclusive"] = (op) =>
+				FiberRef.get(held).pipe(
+					Effect.flatMap((locked) =>
+						locked ? op : gate.withPermits(1)(Effect.locally(Effect.uninterruptible(op), held, true)),
+					),
+				)
+			const mining = makeMining(blockchain, txPool, { evm, hostAdapter, releaseSpec, nodeConfig, exclusive })
+			yield* Effect.addFinalizer(() =>
+				mining.getMode().pipe(Effect.flatMap((mode) => (mode === "interval" ? mining.close() : Effect.void))),
+			)
+			const checkpoint = () =>
+				Effect.gen(function* () {
+					const chain = yield* blockchain.checkpoint()
+					const pool = yield* txPool.checkpoint()
+					const config = yield* checkpointConfig(nodeConfig)
+					const filters = filterManager.checkpoint()
+					const impersonations = impersonationManager.checkpoint()
+					const mode = yield* mining.getMode()
+					const interval = yield* mining.getInterval()
+					return Effect.gen(function* () {
+						yield* chain
+						yield* pool
+						yield* config
+						filters()
+						impersonations()
+						if (mode === "interval") yield* mining.setIntervalMining(interval)
+						else yield* mining.setAutomine(mode === "auto")
+					})
+				})
+			const manager = makeSnapshotManager(hostAdapter, checkpoint)
+			const snapshotManager: SnapshotManagerApi = {
+				take: () => exclusive(manager.take()),
+				revert: (id) => exclusive(manager.revert(id)),
+				invalidate: () => exclusive(manager.invalidate()),
+			}
+			const initial = yield* checkpoint()
+			const initialAccounts = accounts
+			const reset = () =>
+				exclusive(
+					Effect.gen(function* () {
+						yield* snapshotManager.invalidate()
+						yield* hostAdapter.clearState()
+						yield* initial
+						accounts = initialAccounts
+						yield* fundAccounts(hostAdapter, accounts)
+					}),
+				)
 
 			const regenerateAccounts = () =>
-				accountLock.withPermits(1)(
+				exclusive(
 					Effect.uninterruptible(
 						Effect.gen(function* () {
 							if (isFork) {
@@ -189,7 +237,11 @@ const TevmNodeLive = (
 				snapshotManager,
 				impersonationManager,
 				filterManager,
-				chainId,
+				exclusive,
+				reset,
+				get chainId() {
+					return Effect.runSync(Ref.get(nodeConfig.chainId))
+				},
 				get accounts() {
 					return accounts
 				},
@@ -210,10 +262,7 @@ const sharedSubLayers = (options: NodeOptions = {}) => {
 		ReleaseSpecLive(options.hardfork ?? "prague"),
 		TxPoolLive(),
 	)
-	// MiningServiceLive needs BlockchainService + TxPoolService from base.
-	// Layer.provide feeds base's output into MiningServiceLive's requirements.
-	// Layer.mergeAll merges both outputs; Effect memoizes the shared `base` reference.
-	return Layer.mergeAll(base, MiningServiceLive.pipe(Layer.provide(base)))
+	return base
 }
 
 // ---------------------------------------------------------------------------
@@ -233,7 +282,7 @@ const forkSharedSubLayers = (options: NodeOptions, forkBlockNumber: bigint) => {
 		ReleaseSpecLive(options.hardfork ?? "prague"),
 		TxPoolLive(),
 	)
-	return Layer.mergeAll(base, MiningServiceLive.pipe(Layer.provide(base)))
+	return base
 }
 
 // ---------------------------------------------------------------------------
@@ -290,7 +339,7 @@ export const TevmNode = {
 				...(options.wasmPath !== undefined ? { wasmPath: options.wasmPath } : {}),
 			}
 
-			return TevmNodeLive(nodeOpts, true).pipe(
+			return TevmNodeLive(nodeOpts, true, new URL(options.forkUrl).origin).pipe(
 				Layer.provide(forkSharedSubLayers(nodeOpts, config.blockNumber)),
 				Layer.provide(transportLayer),
 				Layer.provide(EvmWasmLive(options.wasmPath, options.hardfork)),
@@ -327,7 +376,7 @@ export const TevmNode = {
 				...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
 			}
 
-			return TevmNodeLive(nodeOpts, true).pipe(
+			return TevmNodeLive(nodeOpts, true, new URL(options.forkUrl).origin).pipe(
 				Layer.provide(forkSharedSubLayers(nodeOpts, config.blockNumber)),
 				Layer.provide(transportLayer),
 				Layer.provide(EvmWasmTest),

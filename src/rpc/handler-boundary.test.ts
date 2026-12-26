@@ -5,11 +5,11 @@
  * - handleRequest with null body
  * - handleRequest with numeric JSON (not object)
  * - handleRequest with array body (not object)
- * - Request with missing id field (defaults to null)
+ * - Request with missing id field (notification)
  * - Large batch request
  * - Batch with all invalid items
  * - Request with extra fields (ignored)
- * - Request with non-string params (defaults to [])
+ * - Request with non-array params (invalid parameters)
  */
 
 import { describe, it } from "@effect/vitest"
@@ -75,14 +75,12 @@ describe("handleRequest — parse edge cases", () => {
 // ---------------------------------------------------------------------------
 
 describe("handleRequest — request structure edge cases", () => {
-	it.effect("handles request without id (defaults to null)", () =>
+	it.effect("suppresses notification responses", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const body = JSON.stringify({ jsonrpc: "2.0", method: "eth_chainId" })
 			const raw = yield* handleRequest(node)(body)
-			const res = JSON.parse(raw) as { result: string; id: null }
-			expect(res.result).toBe("0x7a69")
-			expect(res.id).toBeNull()
+			expect(raw).toBe("")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
@@ -104,7 +102,7 @@ describe("handleRequest — request structure edge cases", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
-	it.effect("handles request with non-array params (defaults to [])", () =>
+	it.effect("rejects non-array params", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const body = JSON.stringify({
@@ -114,8 +112,7 @@ describe("handleRequest — request structure edge cases", () => {
 				id: 1,
 			})
 			const raw = yield* handleRequest(node)(body)
-			const res = JSON.parse(raw) as { result: string }
-			expect(res.result).toBe("0x7a69")
+			expect(JSON.parse(raw)).toMatchObject({ id: 1, error: { code: -32602 } })
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 

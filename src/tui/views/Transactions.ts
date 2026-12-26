@@ -101,21 +101,21 @@ export const transactionsReduce = (state: TransactionsViewState, key: string): T
 		return state
 	}
 
-	// List mode
+	const visible = state.filterQuery ? filterTransactions(state.transactions, state.filterQuery) : state.transactions
 	switch (key) {
 		case "j": {
-			const maxIndex = Math.max(0, state.transactions.length - 1)
+			const maxIndex = Math.max(0, visible.length - 1)
 			return { ...state, selectedIndex: Math.min(state.selectedIndex + 1, maxIndex) }
 		}
 		case "k":
 			return { ...state, selectedIndex: Math.max(0, state.selectedIndex - 1) }
 		case "return":
-			if (state.transactions.length === 0) return state
+			if (!visible[state.selectedIndex]) return state
 			return { ...state, viewMode: "detail" }
 		case "/":
 			return { ...state, filterActive: true }
 		case "escape":
-			return state
+			return state.filterQuery ? { ...state, filterQuery: "", selectedIndex: 0 } : state
 		default:
 			return state
 	}
@@ -351,7 +351,11 @@ export const createTransactions = (renderer: CliRenderer): TransactionsHandle =>
 	const renderDetail = (): void => {
 		const txs = getFilteredTransactions()
 		const tx = txs[viewState.selectedIndex]
-		if (!tx) return
+		if (!tx) {
+			for (const line of detailLines) line.content = ""
+			detailTitle.content = "No matching record"
+			return
+		}
 
 		const status = formatStatus(tx.status)
 
@@ -446,7 +450,7 @@ export const createTransactions = (renderer: CliRenderer): TransactionsHandle =>
 	}
 
 	const update = (transactions: readonly TransactionDetail[]): void => {
-		viewState = { ...viewState, transactions, selectedIndex: 0 }
+		viewState = { ...viewState, transactions, selectedIndex: 0, viewMode: "list" }
 		render()
 	}
 

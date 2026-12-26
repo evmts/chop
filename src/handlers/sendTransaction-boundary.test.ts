@@ -239,12 +239,12 @@ describe("sendTransactionHandler — effective gas price", () => {
 				gas: 21000n,
 				// maxFeePerGas < baseFee + priorityFee, but maxFeePerGas >= baseFee
 				maxFeePerGas: 1_000_000_000n, // 1 gwei (= baseFee)
-				maxPriorityFeePerGas: 5_000_000_000n, // 5 gwei
+				maxPriorityFeePerGas: 500_000_000n, // 0.5 gwei
 			})
 
 			const balanceAfter = (yield* node.hostAdapter.getAccount(hexToBytes(sender.address))).balance
 			const gasCost = balanceBefore - balanceAfter
-			// effective = min(1 gwei, 1 gwei + 5 gwei) = 1 gwei
+			// effective = min(1 gwei, 1 gwei + 0.5 gwei) = 1 gwei
 			// cost = 21000 * 1 gwei = 21_000_000_000_000
 			expect(gasCost).toBe(21000n * 1_000_000_000n)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),

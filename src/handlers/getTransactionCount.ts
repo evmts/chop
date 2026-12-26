@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { hexToBytes } from "../evm/conversions.js"
+import { addressHex, hexToBytes } from "../evm/conversions.js"
 import type { TevmNodeShape } from "../node/index.js"
 
 /** Parameters for getTransactionCountHandler. */
@@ -19,8 +19,10 @@ export interface GetTransactionCountParams {
 export const getTransactionCountHandler =
 	(node: TevmNodeShape) =>
 	(params: GetTransactionCountParams): Effect.Effect<bigint> =>
-		Effect.gen(function* () {
-			const addrBytes = hexToBytes(params.address)
-			const account = yield* node.hostAdapter.getAccount(addrBytes)
-			return account.nonce
-		})
+		node.exclusive(
+			Effect.gen(function* () {
+				const addrBytes = hexToBytes(addressHex(params.address))
+				const account = yield* node.hostAdapter.getAccount(addrBytes)
+				return account.nonce
+			}),
+		)

@@ -15,11 +15,11 @@ describe("estimateGasHandler", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
-	it.effect("returns 21000 when no to and no data", () =>
+	it.effect("charges empty creation when no to and no data", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const gas = yield* estimateGasHandler(node)({})
-			expect(gas).toBe(21000n)
+			expect(gas).toBe(53000n)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 

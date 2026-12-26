@@ -66,6 +66,14 @@ def check_tui(directory):
             (b"9", b"Counter.sol"),
             # The bytecode pane is newly drawn. Status lines are incremental.
             (b"\r", b"0x60806040"),
+            (b"j", b"Stop.hex"),
+            (b"\r", b"0x60016000f3"),
+            (b"d", b"Confirm"),
+            (b"\r", b"Deployment submitted"),
+            (b"6", b"Transactions (1)"),
+            (b"\r", b"Success (1)"),
+            (b"3", b"Contracts (1)"),
+            (b"2", b"CREATE"),
         ]:
             os.write(master, key)
             expect(master, text, child)
@@ -94,5 +102,6 @@ with tempfile.TemporaryDirectory(prefix="chop-tui-") as directory:
         "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.0; contract Counter {}",
         encoding="utf-8",
     )
+    (Path(directory) / "Stop.hex").write_text("0x60016000f3", encoding="utf-8")
     check_tui(directory)
 print("PASS: packaged TUI account regeneration and Solidity compilation")

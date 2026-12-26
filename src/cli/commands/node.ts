@@ -12,8 +12,7 @@ import { Console, Effect } from "effect"
 import { DEFAULT_BALANCE, type TestAccount } from "../../node/accounts.js"
 import type { ForkDataError } from "../../node/fork/errors.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
-import type { RpcServer } from "../../rpc/server.js"
-import { startRpcServer } from "../../rpc/server.js"
+import { type RpcServer, type RpcServerError, startRpcServer } from "../../rpc/server.js"
 
 // ---------------------------------------------------------------------------
 // Options
@@ -27,7 +26,7 @@ const portOption = Options.integer("port").pipe(
 
 const chainIdOption = Options.integer("chain-id").pipe(
 	Options.withDescription("Chain ID for the local devnet"),
-	Options.withDefault(31337),
+	Options.optional,
 )
 
 const accountsOption = Options.integer("accounts").pipe(
@@ -138,7 +137,7 @@ export const startNodeServer = (
 		readonly close: () => Effect.Effect<void>
 		readonly forkBlockNumber?: bigint
 	},
-	ForkDataError
+	ForkDataError | RpcServerError
 > =>
 	Effect.gen(function* () {
 		if (options.forkUrl !== undefined) {
@@ -202,27 +201,23 @@ export const nodeCommand = Command.make(
 			const forkUrlValue = forkUrl._tag === "Some" ? forkUrl.value : undefined
 			const forkBlockValue = forkBlockNumber._tag === "Some" ? BigInt(forkBlockNumber.value) : undefined
 
-			const { server, accounts } = yield* startNodeServer({
-				port,
-				chainId: BigInt(chainId),
-				accounts: accountsCount,
-				...(forkUrlValue !== undefined ? { forkUrl: forkUrlValue } : {}),
-				...(forkBlockValue !== undefined ? { forkBlockNumber: forkBlockValue } : {}),
-			})
+			const { server, accounts } = yield* Effect.acquireRelease(
+				startNodeServer({
+					port,
+					...(chainId._tag === "Some" ? { chainId: BigInt(chainId.value) } : {}),
+					accounts: accountsCount,
+					...(forkUrlValue !== undefined ? { forkUrl: forkUrlValue } : {}),
+					...(forkBlockValue !== undefined ? { forkBlockNumber: forkBlockValue } : {}),
+				}),
+				(running) => running.close(),
+			)
 
 			// Print startup banner
 			yield* Console.log(formatBanner(server.port, accounts, forkUrlValue, forkBlockValue))
 
 			// Block until interrupted (Ctrl+C)
-			yield* Effect.never.pipe(
-				Effect.onInterrupt(() =>
-					Effect.gen(function* () {
-						yield* server.close()
-						yield* Console.log("\n  Shutting down...")
-					}),
-				),
-			)
-		}),
+			yield* Effect.never
+		}).pipe(Effect.scoped),
 ).pipe(Command.withDescription("Start a local Ethereum devnet"))
 
 // ---------------------------------------------------------------------------

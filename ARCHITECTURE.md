@@ -1,6 +1,6 @@
 # Chop Architecture
 
-This document describes the historical Zig/Go implementation. See the [README](./README.md#development) for the current TypeScript package.
+This document describes the historical Zig/Go implementation. The root Zig build is retired. Its local libvaxis and guillotine inputs are absent from source releases. See the [README](./README.md#development) for the current TypeScript package.
 
 This document provides a comprehensive overview of Chop's architecture, design decisions, and implementation details.
 

@@ -741,3 +741,45 @@ describe("EvmWasmService — executeAsync edge cases", () => {
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
 })
+
+describe("mini EVM memory and tracing", () => {
+	it.effect("charges the traced CODECOPY cost including partial words", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			for (const size of [0, 1, 32, 33]) {
+				const bytecode = new Uint8Array([0x60, size, 0x60, 0, 0x60, 0, 0x39, 0])
+				const { structLogs } = yield* evm.executeWithTrace({ bytecode }, {})
+				const copy = structLogs[3]!
+				expect(copy.gasCost).toBe(3n + BigInt(Math.ceil(size / 32)) * 3n)
+				expect(copy.gas - structLogs[4]!.gas).toBe(copy.gasCost)
+			}
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+
+	it.effect("rejects crossing the 4096-byte boundary with an execution error in both modes", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			for (const offset of [4064, 4080, 4112]) {
+				// The mini EVM supports PUSH1. Sum sixteen bytes and a remainder.
+				const part = Math.min(offset / 16, 255)
+				const pushOffset = [
+					...Array.from({ length: 16 }, () => [0x60, part]).flat(),
+					...Array<number>(15).fill(0x01),
+					0x60,
+					offset - part * 16,
+					0x01,
+				]
+				for (const op of [0x51, 0x52, 0xf3, 0xfd]) {
+					const bytecode = new Uint8Array([...(op === 0x51 ? [] : [0x60, 32]), ...pushOffset, op, 0])
+					const ordinary = yield* Effect.either(evm.executeAsync({ bytecode }, {}))
+					const traced = yield* Effect.either(evm.executeWithTrace({ bytecode }, {}))
+					for (const result of [ordinary, traced]) {
+						expect(result._tag).toBe(offset === 4064 ? "Right" : "Left")
+						if (result._tag === "Left") expect(result.left.message).toContain("memory out of range")
+						else if (op === 0xf3 || op === 0xfd) expect(result.right.output).toHaveLength(32)
+					}
+				}
+			}
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+})

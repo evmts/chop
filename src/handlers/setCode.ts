@@ -1,6 +1,7 @@
 import { Effect } from "effect"
-import { hexToBytes } from "../evm/conversions.js"
+import { addressHex, byteData, hexToBytes } from "../evm/conversions.js"
 import type { TevmNodeShape } from "../node/index.js"
+import { codeHash } from "../state/account.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -29,15 +30,16 @@ export interface SetCodeParams {
 export const setCodeHandler =
 	(node: TevmNodeShape) =>
 	(params: SetCodeParams): Effect.Effect<true> =>
-		Effect.gen(function* () {
-			const addrBytes = hexToBytes(params.address)
-			const codeBytes = hexToBytes(params.code)
-			const account = yield* node.hostAdapter.getAccount(addrBytes)
-			yield* node.hostAdapter.setAccount(addrBytes, {
-				...account,
-				code: codeBytes,
-				// Update codeHash to indicate non-empty code
-				codeHash: codeBytes.length > 0 ? new Uint8Array(32).fill(1) : new Uint8Array(32),
-			})
-			return true as const
-		})
+		node.exclusive(
+			Effect.gen(function* () {
+				const addrBytes = hexToBytes(addressHex(params.address))
+				const codeBytes = hexToBytes(byteData(params.code))
+				const account = yield* node.hostAdapter.getAccount(addrBytes)
+				yield* node.hostAdapter.setAccount(addrBytes, {
+					...account,
+					code: codeBytes,
+					codeHash: codeHash(codeBytes),
+				})
+				return true as const
+			}),
+		)

@@ -1,5 +1,5 @@
 import { describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Cause, Effect } from "effect"
 import { expect } from "vitest"
 import { type PoolTransaction, TxPoolLive, TxPoolService } from "./tx-pool.js"
 
@@ -67,34 +67,31 @@ describe("TxPool — getPendingTransactions", () => {
 // ---------------------------------------------------------------------------
 
 describe("TxPool — duplicate transactions", () => {
-	it.effect("adding same hash twice overwrites the transaction", () =>
+	it.effect("rejects a different value under an existing pending hash", () =>
 		Effect.gen(function* () {
 			const pool = yield* TxPoolService
 			const tx1 = makeTx({ hash: `0x${"ab".repeat(32)}`, value: 100n })
 			const tx2 = makeTx({ hash: `0x${"ab".repeat(32)}`, value: 200n })
 
 			yield* pool.addTransaction(tx1)
-			yield* pool.addTransaction(tx2)
-
-			const result = yield* pool.getTransaction(tx1.hash)
-			expect(result.value).toBe(200n)
+			const cause = yield* pool.addTransaction(tx2).pipe(Effect.sandbox, Effect.flip)
+			expect(Cause.pretty(cause)).toContain("Duplicate transaction hash")
+			expect((yield* pool.getTransaction(tx1.hash)).value).toBe(100n)
+			expect(yield* pool.getPendingHashes()).toEqual([tx1.hash])
+			expect(yield* pool.getPendingTransactions()).toEqual([tx1])
 		}).pipe(Effect.provide(TxPoolLive())),
 	)
 
-	it.effect("duplicate hash doesn't create duplicate pending entries", () =>
+	it.effect("rejects a repeated transaction and leaves exactly one pending entry", () =>
 		Effect.gen(function* () {
 			const pool = yield* TxPoolService
 			const tx = makeTx()
 
 			yield* pool.addTransaction(tx)
-			yield* pool.addTransaction(tx)
-
-			yield* pool.getPendingHashes()
-			// Should have 2 entries since it pushes to pendingHashes each time,
-			// but getPendingTransactions filters correctly
-			const pendingTxs = yield* pool.getPendingTransactions()
-			// Even if pendingHashes has duplicates, the txs map has only one entry
-			expect(pendingTxs.length).toBeGreaterThanOrEqual(1)
+			const cause = yield* pool.addTransaction(tx).pipe(Effect.sandbox, Effect.flip)
+			expect(Cause.pretty(cause)).toContain("Duplicate transaction hash")
+			expect(yield* pool.getPendingHashes()).toEqual([tx.hash])
+			expect(yield* pool.getPendingTransactions()).toEqual([tx])
 		}).pipe(Effect.provide(TxPoolLive())),
 	)
 })

@@ -201,7 +201,9 @@ Run `bun dist/bin/chop.js` in a source checkout or `bun run --bun "$(command -v 
 8. **State Inspector** -- Tree browser for account storage with edit support
 9. **Compiler** -- Select a Solidity file in the current directory, compile it, and inspect diagnostics, ABI, and bytecode
 
-Press `1`–`9` to switch tabs, `?` for help, and `q` to quit. In Settings, press `g`, then `y`, to replace the ten funded test accounts and invalidate saved snapshots. Press `4` to see the new address list. In Compiler, use `j/k` to select a file and Enter to compile. Supply `--rpc-url http://127.0.0.1:8545` at TUI startup to enable `d` followed by Enter to submit the selected contract from the first unlocked account.
+Press `1`–`9` to switch tabs, `?` for help, and `q` to quit. In Settings, press `g`, then `y`, to replace the ten funded test accounts and invalidate saved snapshots. Press `4` to see the new address list. In Compiler, use `j/k` to select a file and Enter to compile. Press `d` and confirm with Enter to submit the selected contract to the in-process node. For a small example supported by its limited interpreter, save `0x60016000f3` in `Stop.hex` in the current directory and select it in Compiler. This creation program installs a single STOP instruction. Inspect the deployment in Transactions, Contracts, and Call History. Starting the TUI with `--rpc-url http://127.0.0.1:8545` directs Solidity deployments to that separate loopback node. The inspection tabs still show in-process transactions.
+
+The MCP server also has its own node. Use `eth_accounts`, then `eth_sendTransaction` with a funded `from` address and creation `input`, and pass the returned hash to `eth_getTransactionReceipt` in the same session.
 
 ## MCP Server
 

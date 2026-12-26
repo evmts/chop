@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import { unsigned } from "../evm/conversions.js"
 import type { TevmNodeShape } from "../node/index.js"
 import type { ReceiptLog } from "../node/tx-pool.js"
 
@@ -98,21 +99,21 @@ export const getLogsHandler =
 						? head.number
 						: params.fromBlock === "earliest"
 							? 0n
-							: BigInt(params.fromBlock)
+							: unsigned(params.fromBlock)
 					: head.number
 				toBlockNum = params.toBlock
 					? params.toBlock === "latest" || params.toBlock === "pending"
 						? head.number
 						: params.toBlock === "earliest"
 							? 0n
-							: BigInt(params.toBlock)
+							: unsigned(params.toBlock)
 					: head.number
 			}
 
 			// Collect logs from blocks in range
 			const allLogs: ReceiptLog[] = []
 
-			for (let blockNum = fromBlockNum; blockNum <= toBlockNum; blockNum++) {
+			for (let blockNum = fromBlockNum; blockNum <= toBlockNum && blockNum <= head.number; blockNum++) {
 				const block = yield* node.blockchain
 					.getBlockByNumber(blockNum)
 					.pipe(Effect.catchTag("BlockNotFoundError", () => Effect.succeed(null)))
@@ -123,8 +124,6 @@ export const getLogsHandler =
 					const receipt = yield* node.txPool
 						.getReceipt(txHash)
 						.pipe(Effect.catchTag("TransactionNotFoundError", () => Effect.succeed(null)))
-					// Tx hashes derive from sender + nonce, so a nonce reused after evm_revert replaces the
-					// receipt of an earlier block. Only report a receipt for the block that owns it.
 					if (!receipt || receipt.blockHash !== block.hash) continue
 
 					// Filter logs

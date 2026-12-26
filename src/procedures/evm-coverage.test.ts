@@ -87,7 +87,7 @@ describe("evmMine with nodeConfig overrides", () => {
 			yield* Ref.set(node.nodeConfig.blockGasLimit, 20_000_000n)
 			yield* Ref.set(node.nodeConfig.blockTimestampInterval, 15n)
 			yield* Ref.set(node.nodeConfig.timeOffset, 100n)
-			yield* Ref.set(node.nodeConfig.nextBlockTimestamp, 5_000_000n)
+			yield* Ref.set(node.nodeConfig.nextBlockTimestamp, 5_000_000_000n)
 
 			const result = yield* evmMine(node)([])
 			expect(result).toBe("0x0")
@@ -254,42 +254,19 @@ describe("evmIncreaseTime edge cases", () => {
 // ---------------------------------------------------------------------------
 
 describe("evmSetNextBlockTimestamp edge cases", () => {
-	it.effect("setting timestamp to 0", () =>
+	it.effect("rejects prior and equal timestamps and preserves exact integer strings", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-
-			const result = yield* evmSetNextBlockTimestamp(node)([0])
-			expect(result).toBe("0x0")
-
-			const ts = yield* Ref.get(node.nodeConfig.nextBlockTimestamp)
-			expect(ts).toBe(0n)
-		}).pipe(Effect.provide(TevmNode.LocalTest())),
-	)
-
-	it.effect("setting timestamp to 0 then mining consumes it", () =>
-		Effect.gen(function* () {
-			const node = yield* TevmNodeService
-
-			yield* evmSetNextBlockTimestamp(node)([0])
-			expect(yield* Ref.get(node.nodeConfig.nextBlockTimestamp)).toBe(0n)
-
-			yield* evmMine(node)([])
-
-			// Should be consumed
+			const parent = yield* node.blockchain.getHead()
+			for (const value of [0, parent.timestamp.toString()]) {
+				expect((yield* Effect.flip(evmSetNextBlockTimestamp(node)([value])))._tag).toBe("InvalidParamsError")
+			}
 			expect(yield* Ref.get(node.nodeConfig.nextBlockTimestamp)).toBeUndefined()
-		}).pipe(Effect.provide(TevmNode.LocalTest())),
-	)
-
-	it.effect("setting timestamp to hex string input", () =>
-		Effect.gen(function* () {
-			const node = yield* TevmNodeService
-
-			// 0x3e8 = 1000
-			const result = yield* evmSetNextBlockTimestamp(node)(["0x3e8"])
-			expect(result).toBe("0x3e8")
-
-			const ts = yield* Ref.get(node.nodeConfig.nextBlockTimestamp)
-			expect(ts).toBe(1000n)
+			yield* evmSetNextBlockTimestamp(node)(["9007199254740993"])
+			yield* evmMine(node)([])
+			expect((yield* node.blockchain.getHead()).timestamp).toBe(9007199254740993n)
+			yield* evmMine(node)(["0x20000000000002"])
+			expect((yield* node.blockchain.getHead()).timestamp).toBe(9007199254740994n)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })

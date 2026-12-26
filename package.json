@@ -50,6 +50,7 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
+		"@adraffy/ens-normalize": "1.11.1",
 		"@effect/cli": "0.77.2",
 		"@effect/platform": "0.97.4",
 		"@effect/platform-node": "0.108.4",

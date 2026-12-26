@@ -19,10 +19,10 @@ describe("transactions-data", () => {
 				const node = yield* TevmNodeService
 				yield* node.txPool.addTransaction({
 					hash: `0x${"ab".repeat(32)}`,
-					from: `0x${"11".repeat(20)}`,
+					from: node.accounts[0]!.address.toLowerCase(),
 					to: `0x${"22".repeat(20)}`,
 					value: 1000n,
-					gas: 21000n,
+					gas: 50000n,
 					gasPrice: 1_000_000_000n,
 					nonce: 0n,
 					data: "0xdeadbeef",
@@ -42,7 +42,7 @@ describe("transactions-data", () => {
 				const hash = `0x${"ab".repeat(32)}`
 				yield* node.txPool.addTransaction({
 					hash,
-					from: `0x${"11".repeat(20)}`,
+					from: node.accounts[0]!.address.toLowerCase(),
 					to: `0x${"22".repeat(20)}`,
 					value: 500n,
 					gas: 21000n,
@@ -62,7 +62,7 @@ describe("transactions-data", () => {
 		it.effect("transaction has from and to addresses", () =>
 			Effect.gen(function* () {
 				const node = yield* TevmNodeService
-				const from = `0x${"11".repeat(20)}`
+				const from = node.accounts[0]!.address.toLowerCase()
 				const to = `0x${"22".repeat(20)}`
 				yield* node.txPool.addTransaction({
 					hash: `0x${"ab".repeat(32)}`,
@@ -89,7 +89,7 @@ describe("transactions-data", () => {
 				const node = yield* TevmNodeService
 				yield* node.txPool.addTransaction({
 					hash: `0x${"ab".repeat(32)}`,
-					from: `0x${"11".repeat(20)}`,
+					from: node.accounts[0]!.address.toLowerCase(),
 					to: `0x${"22".repeat(20)}`,
 					value: 1_000_000_000_000_000_000n,
 					gas: 21000n,
@@ -115,7 +115,7 @@ describe("transactions-data", () => {
 				const node = yield* TevmNodeService
 				yield* node.txPool.addTransaction({
 					hash: `0x${"ab".repeat(32)}`,
-					from: `0x${"11".repeat(20)}`,
+					from: node.accounts[0]!.address.toLowerCase(),
 					to: `0x${"22".repeat(20)}`,
 					value: 0n,
 					gas: 21000n,
@@ -137,7 +137,7 @@ describe("transactions-data", () => {
 				const node = yield* TevmNodeService
 				yield* node.txPool.addTransaction({
 					hash: `0x${"ab".repeat(32)}`,
-					from: `0x${"11".repeat(20)}`,
+					from: node.accounts[0]!.address.toLowerCase(),
 					to: `0x${"22".repeat(20)}`,
 					value: 0n,
 					gas: 50000n,
@@ -159,7 +159,7 @@ describe("transactions-data", () => {
 				const node = yield* TevmNodeService
 				yield* node.txPool.addTransaction({
 					hash: `0x${"01".repeat(32)}`,
-					from: `0x${"11".repeat(20)}`,
+					from: node.accounts[0]!.address.toLowerCase(),
 					to: `0x${"22".repeat(20)}`,
 					value: 100n,
 					gas: 21000n,
@@ -173,7 +173,7 @@ describe("transactions-data", () => {
 				yield* node.mining.mine(1)
 				yield* node.txPool.addTransaction({
 					hash: `0x${"02".repeat(32)}`,
-					from: `0x${"11".repeat(20)}`,
+					from: node.accounts[0]!.address.toLowerCase(),
 					to: `0x${"33".repeat(20)}`,
 					value: 200n,
 					gas: 21000n,
@@ -197,7 +197,7 @@ describe("transactions-data", () => {
 				const node = yield* TevmNodeService
 				yield* node.txPool.addTransaction({
 					hash: `0x${"cc".repeat(32)}`,
-					from: `0x${"11".repeat(20)}`,
+					from: node.accounts[0]!.address.toLowerCase(),
 					// no to — contract creation
 					value: 0n,
 					gas: 100000n,
@@ -222,7 +222,7 @@ describe("transactions-data", () => {
 						hash: `0x${String(i + 1)
 							.padStart(2, "0")
 							.repeat(32)}`,
-						from: `0x${"11".repeat(20)}`,
+						from: node.accounts[0]!.address.toLowerCase(),
 						to: `0x${"22".repeat(20)}`,
 						value: BigInt(i * 100),
 						gas: 21000n,

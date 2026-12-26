@@ -89,17 +89,17 @@ describe("traceTransactionHandler — data field", () => {
 })
 
 // ---------------------------------------------------------------------------
-// HandlerError catch path — covers lines 48-55
+// Exceptional halt during inclusion
 // ---------------------------------------------------------------------------
 
-describe("traceTransactionHandler — HandlerError fallback", () => {
-	it.effect("returns failed trace when traceCallHandler throws HandlerError", () =>
+describe("traceTransactionHandler — recorded failure", () => {
+	it.effect("records INVALID as a failed execution even if code later changes", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const from = node.accounts[0]!.address
 			const contractAddr = "0x3333333333333333333333333333333333333333"
 
-			// Deploy code that uses INVALID opcode (0xfe) — will trigger a handler error during tracing
+			// Deploy code that uses INVALID opcode (0xfe)
 			const code = new Uint8Array([0xfe])
 			yield* setCodeHandler(node)({ address: contractAddr, code: bytesToHex(code) })
 
@@ -108,12 +108,10 @@ describe("traceTransactionHandler — HandlerError fallback", () => {
 				to: contractAddr,
 			})
 
-			// This should trigger the HandlerError catch path, returning a failed trace
+			yield* setCodeHandler(node)({ address: contractAddr, code: "0x00" })
 			const result = yield* traceTransactionHandler(node)({ hash })
-			// If the HandlerError path is taken, failed should be true
-			// If not (EVM gracefully handles INVALID), we still get a valid result
-			expect(result).toHaveProperty("failed")
-			expect(result).toHaveProperty("gas")
+			expect(result.failed).toBe(true)
+			expect(result.gas).toBe((yield* node.txPool.getReceipt(hash)).gasUsed)
 			expect(result).toHaveProperty("returnValue")
 			expect(result).toHaveProperty("structLogs")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),

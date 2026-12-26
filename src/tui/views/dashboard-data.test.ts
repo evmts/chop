@@ -133,7 +133,7 @@ describe("dashboard-data", () => {
 				// Add a transaction to the pool
 				yield* node.txPool.addTransaction({
 					hash: `0x${"ab".repeat(32)}`,
-					from: `0x${"11".repeat(20)}`,
+					from: node.accounts[0]!.address.toLowerCase(),
 					to: `0x${"22".repeat(20)}`,
 					value: 1000n,
 					gas: 21000n,

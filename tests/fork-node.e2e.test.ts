@@ -89,7 +89,7 @@ it(
 	async () => {
 		const cleanup: (() => Promise<void>)[] = []
 		try {
-			const upstream = await startNode()
+			const upstream = await startNode("--chain-id", "1")
 			cleanup.push(upstream.stop)
 			const [from] = (await rpc(upstream.url, "eth_accounts")) as [string]
 			const deploy = async () => {
@@ -106,6 +106,11 @@ it(
 			cleanup.push(gateway.stop)
 			const fork = await startNode("--fork-url", gateway.url, "--fork-block-number", "2")
 			cleanup.push(fork.stop)
+			expect(await rpc(fork.url, "eth_chainId")).toBe("0x1")
+			expect(await rpc(fork.url, "anvil_nodeInfo")).toMatchObject({ forkConfig: { forkUrl: gateway.url } })
+			const override = await startNode("--fork-url", gateway.url, "--fork-block-number", "2", "--chain-id", "999")
+			cleanup.push(override.stop)
+			expect(await rpc(override.url, "eth_chainId")).toBe("0x3e7")
 
 			const slot = (url: string, address: string) => rpc(url, "eth_getStorageAt", [address, word(0), "latest"])
 			const nonce = () => rpc(fork.url, "eth_getTransactionCount", [from, "latest"])
@@ -126,14 +131,34 @@ it(
 			expect(await increment(fork.url, used)).toMatchObject({ status: "0x1", logs })
 			expect(await increment(fork.url, used)).toMatchObject({ status: "0x1", logs })
 			expect(await cliStorage(used)).toBe(word(44))
+			const localState = await rpc(fork.url, "anvil_dumpState")
+			await rpc(override.url, "anvil_loadState", [localState])
+			expect(await slot(override.url, used)).toBe(word(44))
+			const balanceSnap = await rpc(override.url, "evm_snapshot")
+			await rpc(override.url, "anvil_setBalance", [used, "0x7"])
+			await rpc(override.url, "evm_revert", [balanceSnap])
+			expect(await slot(override.url, used)).toBe(word(44))
+			for (const [method, params] of [
+				["anvil_setRpcUrl", [upstream.url]],
+				["anvil_reset", [{ forking: { jsonRpcUrl: upstream.url, blockNumber: "0x1" } }]],
+			] as const) {
+				expect(await post(fork.url, method, params)).toHaveProperty("error")
+				expect(await slot(fork.url, used)).toBe(word(44))
+			}
 			expect(await slot(upstream.url, used)).toBe(word(42))
 			expect(await rpc(fork.url, "evm_revert", [snapshot])).toBe(true)
 			expect(await slot(fork.url, used)).toBe(word(42))
 
 			// Later upstream blocks do not change state the fork has already read.
+			const upstreamSnap = await rpc(upstream.url, "evm_snapshot")
 			await increment(upstream.url, used)
+			await increment(upstream.url, untouched)
 			expect(await slot(upstream.url, used)).toBe(word(43))
 			expect(await slot(fork.url, used)).toBe(word(42))
+
+			// Cold reads must fail explicitly when the upstream lacks historical state.
+			expect(await post(fork.url, "eth_getStorageAt", [untouched, word(0), "latest"])).toHaveProperty("error")
+			expect(await rpc(upstream.url, "evm_revert", [upstreamSnap])).toBe(true)
 
 			// During an outage, known state is served and unknown state is an error, never a silent zero.
 			gateway.state.online = false
@@ -157,8 +182,27 @@ it(
 			expect(await slot(fork.url, untouched)).toBe(word(43))
 			expect(await slot(upstream.url, untouched)).toBe(word(42))
 
+			await run(process.execPath, [
+				cli,
+				"logs",
+				"--rpc-url",
+				gateway.url,
+				"--topic",
+				word(9),
+				"--topic",
+				word(10),
+				"--from-block",
+				"10",
+				"--to-block",
+				"20",
+			])
+			expect(gateway.calls.at(-1)).toMatchObject({
+				method: "eth_getLogs",
+				params: [{ fromBlock: "0xa", toBlock: "0x14", topics: [word(9), word(10)] }],
+			})
+
 			// Every state read that reached the upstream was pinned to the fork block, and no write was forwarded.
-			const reads = gateway.calls.filter(({ method }) => method.startsWith("eth_get"))
+			const reads = gateway.calls.filter(({ method }) => method.startsWith("eth_get") && method !== "eth_getLogs")
 			expect(reads.length).toBeGreaterThan(0)
 			expect(new Set(reads.map(({ params }) => params.at(-1)))).toEqual(new Set(["0x2"]))
 			expect(gateway.calls.map(({ method }) => method)).not.toContain("eth_sendTransaction")

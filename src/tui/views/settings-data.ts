@@ -127,4 +127,4 @@ export const cycleMiningMode = (node: TevmNodeShape): Effect.Effect<MiningMode> 
  * @param limit - New gas limit value.
  */
 export const setBlockGasLimit = (node: TevmNodeShape, limit: bigint): Effect.Effect<void> =>
-	Ref.set(node.nodeConfig.blockGasLimit, limit)
+	node.exclusive(Ref.set(node.nodeConfig.blockGasLimit, limit))

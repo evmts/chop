@@ -1,3 +1,4 @@
+import { UnsafeNumberError, parseCliJson } from "../json.js"
 /**
  * RPC CLI commands — make JSON-RPC calls to a running Ethereum node.
  *
@@ -373,8 +374,10 @@ export const rpcGenericHandler = (
 		const parsedParams: unknown[] = []
 		for (const p of params) {
 			try {
-				parsedParams.push(JSON.parse(p))
-			} catch {
+				parsedParams.push(parseCliJson(p))
+			} catch (error) {
+				if (error instanceof UnsafeNumberError)
+					return yield* Effect.fail(new InvalidRpcParamsError({ message: error.message }))
 				parsedParams.push(p)
 			}
 		}

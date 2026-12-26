@@ -12,10 +12,10 @@ describe("EMPTY_CODE_HASH", () => {
 		expect(EMPTY_CODE_HASH.length).toBe(32)
 	})
 
-	it("is all zeros", () => {
-		for (let i = 0; i < 32; i++) {
-			expect(EMPTY_CODE_HASH[i]).toBe(0)
-		}
+	it("is the Keccak digest of empty bytes", () => {
+		expect(Buffer.from(EMPTY_CODE_HASH).toString("hex")).toBe(
+			"c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+		)
 	})
 
 	it("is the same reference used in EMPTY_ACCOUNT", () => {

@@ -33,7 +33,7 @@ import { createDashboard } from "./views/Dashboard.js"
 import { createSettings } from "./views/Settings.js"
 import { buildFlatTree, createStateInspector } from "./views/StateInspector.js"
 import { createTransactions } from "./views/Transactions.js"
-import { fundAccount, getAccountDetails, impersonateAccount } from "./views/accounts-data.js"
+import { fundEth, getAccountDetails, impersonateAccount } from "./views/accounts-data.js"
 import { getBlocksData, mineBlock } from "./views/blocks-data.js"
 import { getCallHistory } from "./views/call-history-data.js"
 import { getContractDetail, getContractsData } from "./views/contracts-data.js"
@@ -46,6 +46,7 @@ import { getTransactionsData } from "./views/transactions-data.js"
 export interface AppHandle {
 	/** Promise that resolves when the user quits (press `q`). */
 	readonly waitForQuit: Promise<void>
+	readonly dispose: () => void
 }
 
 /**
@@ -86,7 +87,7 @@ export const createApp = (renderer: CliRenderer, node?: TevmNodeShape, compilerR
 	const transactions = createTransactions(renderer)
 	const settings = createSettings(renderer)
 	const stateInspector = createStateInspector(renderer)
-	const compiler = createCompiler(renderer, compilerRpcUrl)
+	const compiler = createCompiler(renderer, compilerRpcUrl, node)
 
 	// Pass node reference to accounts view for fund/impersonate side effects
 	if (node) accounts.setNode(node)
@@ -117,10 +118,13 @@ export const createApp = (renderer: CliRenderer, node?: TevmNodeShape, compilerR
 	// -------------------------------------------------------------------------
 
 	const refreshDashboard = (): void => {
-		if (!node || state.activeTab !== 0) return
+		if (!node) return
 		// Effect.runPromise at the application edge — acceptable per project rules
 		Effect.runPromise(getDashboardData(node)).then(
-			(data) => dashboard.update(data),
+			(data) => {
+				statusBar.update(data)
+				if (state.activeTab === 0) dashboard.update(data)
+			},
 			(err) => {
 				console.error("[chop] dashboard refresh failed:", err)
 			},
@@ -254,7 +258,7 @@ export const createApp = (renderer: CliRenderer, node?: TevmNodeShape, compilerR
 				(settings.getState().inputActive || settings.getState().accountRegeneration === "confirm")) ||
 			(state.activeTab === 7 && (stateInspector.getState().searchActive || stateInspector.getState().editActive)) ||
 			(state.activeTab === 8 && compiler.isConfirming())
-		const action = keyToAction(keyName, isInputMode)
+		const action = keyToAction(keyName, isInputMode, state.helpVisible)
 		if (!action) return
 
 		if (action._tag === "Quit") {
@@ -303,30 +307,25 @@ export const createApp = (renderer: CliRenderer, node?: TevmNodeShape, compilerR
 				) {
 					const addr = prevState.accounts[prevState.selectedIndex]?.address
 					if (addr && node) {
-						const ethAmount = Number.parseFloat(prevState.fundAmount)
-						if (!Number.isNaN(ethAmount) && ethAmount > 0) {
-							const weiAmount = BigInt(Math.floor(ethAmount * 1e18))
-							Effect.runPromise(fundAccount(node, addr, weiAmount)).then(
-								() => refreshAccounts(),
-								(err) => {
-									console.error("[chop] fund failed:", err)
-								},
-							)
-						}
+						Effect.runPromise(fundEth(node, addr, prevState.fundAmount)).then(
+							() => {
+								refreshAccounts()
+								refreshDashboard()
+							},
+							(err) => accounts.showError(String(err)),
+						)
 					}
 				}
 
-				// Handle impersonate side effect
-				if (nextState.impersonatedAddresses.size !== prevState.impersonatedAddresses.size && node) {
-					const addr = prevState.accounts[prevState.selectedIndex]?.address
-					if (addr) {
-						Effect.runPromise(impersonateAccount(node, addr)).then(
-							() => {},
-							(err) => {
-								console.error("[chop] impersonate failed:", err)
-							},
-						)
-					}
+				const addr = prevState.accounts[prevState.selectedIndex]?.address
+				if (addr && node && nextState.impersonatedAddresses.has(addr) !== prevState.impersonatedAddresses.has(addr)) {
+					Effect.runPromise(impersonateAccount(node, addr, nextState.impersonatedAddresses.has(addr))).then(
+						refreshAccounts,
+						(err) => {
+							refreshAccounts()
+							console.error("[chop] impersonation failed", err)
+						},
+					)
 				}
 			} else if (state.activeTab === 4) {
 				blocks.handleKey(action.key)
@@ -443,6 +442,6 @@ export const createApp = (renderer: CliRenderer, node?: TevmNodeShape, compilerR
 	// -------------------------------------------------------------------------
 
 	renderer.auto()
-
-	return { waitForQuit: promise }
+	const refresh = setInterval(refreshDashboard, 1000)
+	return { waitForQuit: promise.finally(() => clearInterval(refresh)), dispose: () => clearInterval(refresh) }
 }

@@ -19,19 +19,21 @@ run_golden_test() {
   shift 2
   local cmd=("$@")
 
-  local actual
-  actual=$("${cmd[@]}" 2>&1 | strip_ansi)
+  local actual status=0
+  actual=$("${cmd[@]}" 2>&1 | strip_ansi) || status=$?
 
   local expected
   expected=$(cat "$golden_file")
 
-  if diff <(echo "$actual") <(echo "$expected") > /dev/null 2>&1; then
+  local diagnostic diff_status=0
+  diagnostic=$(diff <(printf '%s\n' "$actual") <(printf '%s\n' "$expected")) || diff_status=$?
+  if (( status == 0 && diff_status == 0 )); then
     echo "PASS: $name"
     PASS=$((PASS + 1))
   else
     echo "FAIL: $name"
-    echo "  diff:"
-    diff <(echo "$actual") <(echo "$expected") | head -20 | sed 's/^/    /'
+    echo "  command status $status, diff status $diff_status"
+    printf '%s\n' "$diagnostic" | sed -n '1,20s/^/    /p'
     FAIL=$((FAIL + 1))
     FAILURES+=("$name")
   fi

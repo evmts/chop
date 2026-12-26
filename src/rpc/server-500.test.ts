@@ -47,7 +47,7 @@ describe("RPC Server - 500 error handler path", () => {
 	it.effect("returns 500 with JSON-RPC error when handleRequest rejects", () =>
 		Effect.gen(function* () {
 			// The node is not used by the mocked handleRequest, so a stub suffices
-			const stubNode = {} as TevmNodeShape
+			const stubNode = { mining: { close: () => Effect.void } } as unknown as TevmNodeShape
 			const server = yield* startRpcServer({ port: 0 }, stubNode)
 
 			try {
@@ -75,7 +75,7 @@ describe("RPC Server - 500 error handler path", () => {
 
 	it.effect("500 path works for batch requests too", () =>
 		Effect.gen(function* () {
-			const stubNode = {} as TevmNodeShape
+			const stubNode = { mining: { close: () => Effect.void } } as unknown as TevmNodeShape
 			const server = yield* startRpcServer({ port: 0 }, stubNode)
 
 			try {
@@ -107,7 +107,7 @@ describe("RPC Server - 500 error handler path", () => {
 
 	it.effect("non-POST requests still return 405 even when handler is broken", () =>
 		Effect.gen(function* () {
-			const stubNode = {} as TevmNodeShape
+			const stubNode = { mining: { close: () => Effect.void } } as unknown as TevmNodeShape
 			const server = yield* startRpcServer({ port: 0 }, stubNode)
 
 			try {
@@ -131,7 +131,7 @@ describe("RPC Server - 500 error handler path", () => {
 
 	it.effect("server remains functional after 500 error (handles subsequent requests)", () =>
 		Effect.gen(function* () {
-			const stubNode = {} as TevmNodeShape
+			const stubNode = { mining: { close: () => Effect.void } } as unknown as TevmNodeShape
 			const server = yield* startRpcServer({ port: 0 }, stubNode)
 
 			try {

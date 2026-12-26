@@ -10,6 +10,7 @@ import { Effect } from "effect"
 
 /** Shape of the ImpersonationManager API. */
 export interface ImpersonationManagerApi {
+	readonly checkpoint: () => () => void
 	/** Mark an address as impersonated. */
 	readonly impersonate: (address: string) => Effect.Effect<void>
 	/** Remove an address from the impersonated set. */
@@ -34,10 +35,18 @@ export interface ImpersonationManagerApi {
  * are considered impersonated.
  */
 export const makeImpersonationManager = (): ImpersonationManagerApi => {
-	const impersonated = new Set<string>()
+	let impersonated = new Set<string>()
 	let autoImpersonate = false
 
 	return {
+		checkpoint: () => {
+			const saved = new Set(impersonated)
+			const auto = autoImpersonate
+			return () => {
+				impersonated = new Set(saved)
+				autoImpersonate = auto
+			}
+		},
 		impersonate: (address) =>
 			Effect.sync(() => {
 				impersonated.add(address.toLowerCase())

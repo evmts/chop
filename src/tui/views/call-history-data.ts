@@ -32,8 +32,7 @@ export const getCallHistory = (node: TevmNodeShape, count = 50): Effect.Effect<r
 			.pipe(Effect.catchTag("GenesisError", () => Effect.succeed(0n)))
 
 		const records: CallRecord[] = []
-		// Track seen tx hashes to deduplicate (block store hash collisions can cause
-		// the same block to appear at multiple canonical numbers).
+		// Display each transaction once.
 		const seen = new Set<string>()
 		let nextId = 1
 
@@ -74,7 +73,7 @@ export const getCallHistory = (node: TevmNodeShape, count = 50): Effect.Effect<r
 					gasLimit: tx.gas,
 					success: receipt ? receipt.status === 1 : tx.status === 1,
 					calldata: tx.data,
-					returnData: "0x", // Not available from pool transaction
+					returnData: tx.trace?.returnValue ?? "0x",
 					blockNumber: block.number,
 					timestamp: block.timestamp,
 					txHash: tx.hash,

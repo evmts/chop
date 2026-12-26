@@ -323,25 +323,22 @@ describe("sendTransactionHandler", () => {
 	)
 
 	// -----------------------------------------------------------------------
-	// Nonce: explicit nonce > account nonce sets nonce correctly
+	// Nonce: no nonce gaps
 	// -----------------------------------------------------------------------
 
-	it.effect("sets nonce to txNonce + 1 when explicit nonce > account nonce", () =>
+	it.effect("rejects future nonces without changing state", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const sender = node.accounts[0]!
 
 			// Send with explicit nonce 5 (account nonce is 0)
-			yield* sendTransactionHandler(node)({
+			const error = yield* sendTransactionHandler(node)({
 				from: sender.address,
 				to: `0x${"22".repeat(20)}`,
-				value: 0n,
 				nonce: 5n,
-			})
-
-			const account = yield* node.hostAdapter.getAccount(hexToBytes(sender.address))
-			// Should be 6 (txNonce + 1), not 1 (senderAccount.nonce + 1)
-			expect(account.nonce).toBe(6n)
+			}).pipe(Effect.flip)
+			expect(error._tag).toBe("ConversionError")
+			expect((yield* node.hostAdapter.getAccount(hexToBytes(sender.address))).nonce).toBe(0n)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 

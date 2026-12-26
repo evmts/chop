@@ -1,6 +1,6 @@
 import * as http from "node:http"
 import { describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Fiber } from "effect"
 import { expect } from "vitest"
 import { bytesToHex, hexToBytes } from "../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
@@ -521,15 +521,16 @@ describe("RPC Server — edge cases", () => {
 			const node = yield* TevmNodeService
 			const server = yield* startRpcServer({ port: 0 }, node)
 
-			const res = (yield* rpcCall(server.port, {
-				jsonrpc: "2.0",
-				method: "eth_chainId",
-				params: [],
-			})) as RpcResult
-
-			expect(res.result).toBe("0x7a69")
-			expect(res.id).toBeNull()
-
+			const res = yield* Effect.promise(() =>
+				httpPost(
+					server.port,
+					JSON.stringify({
+						jsonrpc: "2.0",
+						method: "eth_chainId",
+					}),
+				),
+			)
+			expect(res).toEqual({ status: 204, body: "" })
 			yield* server.close()
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
@@ -893,3 +894,32 @@ describe("RPC Server — Transaction Processing (T3.1)", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })
+
+it.effect("occupied ports fail through the error channel and are reusable after close", () =>
+	Effect.gen(function* () {
+		const node = yield* TevmNodeService
+		const first = yield* startRpcServer({ port: 0 }, node)
+		const port = first.port
+		const error = yield* Effect.flip(startRpcServer({ port }, node)).pipe(Effect.ensuring(first.close()))
+		expect(error._tag).toBe("RpcServerError")
+		const next = yield* startRpcServer({ port }, node)
+		yield* next.close()
+	}).pipe(Effect.provide(TevmNode.LocalTest())),
+)
+
+it.effect("releases a scoped listener on interruption and on failure after startup", () =>
+	Effect.gen(function* () {
+		const node = yield* TevmNodeService
+		const first = yield* startRpcServer({ port: 0 }, node)
+		const port = first.port
+		yield* first.close()
+		const running = Effect.acquireRelease(startRpcServer({ port }, node), (server) => server.close())
+		const startup = yield* Effect.fork(Effect.scoped(running.pipe(Effect.zipRight(Effect.never))))
+		yield* Effect.yieldNow()
+		yield* Fiber.interrupt(startup)
+		const failure = yield* Effect.flip(Effect.scoped(running.pipe(Effect.zipRight(Effect.fail("banner failed")))))
+		expect(failure).toBe("banner failed")
+		const last = yield* startRpcServer({ port }, node)
+		yield* last.close()
+	}).pipe(Effect.provide(TevmNode.LocalTest())),
+)

@@ -21,10 +21,12 @@ pub fn encode(ctx: *Context, args: []const []const u8) CliError!void {
     const func_args = args[1..];
 
     // Parse signature to extract types
-    const types = parseSignatureTypes(signature) catch {
+    const types = parseSignatureTypes(ctx.allocator, signature) catch {
         try ctx.err("error: invalid function signature\n", .{});
         return CliError.InvalidArgument;
     };
+
+    defer ctx.allocator.free(types);
 
     // Encode arguments
     const encoded = encodeArgs(ctx.allocator, types, func_args) catch |e| {
@@ -81,10 +83,12 @@ pub fn calldata(ctx: *Context, args: []const []const u8) CliError!void {
     const selector = sig_hash[0..4];
 
     // Parse signature to extract types
-    const types = parseSignatureTypes(signature) catch {
+    const types = parseSignatureTypes(ctx.allocator, signature) catch {
         try ctx.err("error: invalid function signature\n", .{});
         return CliError.InvalidArgument;
     };
+
+    defer ctx.allocator.free(types);
 
     // Encode arguments
     const encoded_args = encodeArgs(ctx.allocator, types, func_args) catch |e| {
@@ -135,40 +139,23 @@ const AbiType = enum {
     string,
 };
 
-fn parseSignatureTypes(signature: []const u8) ![]const AbiType {
-    // Find opening paren
-    var start: usize = 0;
-    while (start < signature.len and signature[start] != '(') : (start += 1) {}
-    if (start >= signature.len) return error.InvalidSignature;
-    start += 1;
-
-    // Find closing paren
-    var end = signature.len - 1;
-    while (end > start and signature[end] != ')') : (end -= 1) {}
-    if (end <= start) {
-        // Empty params
-        return &[_]AbiType{};
+fn parseSignatureTypes(allocator: std.mem.Allocator, signature: []const u8) ![]AbiType {
+    const start = std.mem.indexOfScalar(u8, signature, '(') orelse return error.InvalidSignature;
+    if (signature[signature.len - 1] != ')') return error.InvalidSignature;
+    const params = signature[start + 1 .. signature.len - 1];
+    if (params.len == 0) return allocator.alloc(AbiType, 0);
+    const result = try allocator.alloc(AbiType, std.mem.countScalar(u8, params, ',') + 1);
+    errdefer allocator.free(result);
+    var fields = std.mem.splitScalar(u8, params, ',');
+    for (result) |*field| {
+        const name = fields.next() orelse return error.InvalidSignature;
+        field.* = if (std.mem.eql(u8, name, "address")) .address
+            else if (std.mem.eql(u8, name, "uint256")) .uint256
+            else if (std.mem.eql(u8, name, "bool")) .bool_type
+            else if (std.mem.eql(u8, name, "bytes32")) .bytes32
+            else return error.UnsupportedType;
     }
-
-    // Get params string
-    const params = signature[start..end];
-    if (params.len == 0) return &[_]AbiType{};
-
-    // For now, return a static slice based on common patterns
-    // This is simplified - full implementation would parse dynamically
-    // Count commas to determine number of params
-    var count: usize = 1;
-    for (params) |c| {
-        if (c == ',') count += 1;
-    }
-
-    // Return appropriate static slice based on count
-    // Common pattern: (address,uint256)
-    if (count == 2) return &[_]AbiType{ .address, .uint256 };
-    if (count == 1) return &[_]AbiType{.address};
-    if (count == 3) return &[_]AbiType{ .address, .address, .uint256 };
-
-    return &[_]AbiType{ .address, .uint256 };
+    return result;
 }
 
 fn encodeArgs(allocator: std.mem.Allocator, types: []const AbiType, args: []const []const u8) ![]u8 {
@@ -200,7 +187,9 @@ fn encodeArgs(allocator: std.mem.Allocator, types: []const AbiType, args: []cons
                 std.mem.writeInt(u256, result[offset..][0..32], value, .big);
             },
             .bool_type => {
-                const value: u8 = if (std.mem.eql(u8, arg, "true") or std.mem.eql(u8, arg, "1")) 1 else 0;
+                const value: u8 = if (std.mem.eql(u8, arg, "true") or std.mem.eql(u8, arg, "1")) 1
+                    else if (std.mem.eql(u8, arg, "false") or std.mem.eql(u8, arg, "0")) 0
+                    else return error.InvalidBoolean;
                 result[offset + 31] = value;
             },
             .bytes32 => {
@@ -237,4 +226,23 @@ fn parseBytes32(input: []const u8) ![32]u8 {
         result[i] = std.fmt.parseUnsigned(u8, hex[i * 2 .. i * 2 + 2], 16) catch return error.InvalidHex;
     }
     return result;
+}
+
+test "static ABI types follow the declared signature" {
+    const allocator = std.testing.allocator;
+    for ([_][]const u8{ "f(uint256)", "f(address)", "f(bool)", "f(uint256,uint256)" }, 0..) |signature, i| {
+        const types = try parseSignatureTypes(allocator, signature);
+        defer allocator.free(types);
+        const args: []const []const u8 = switch (i) {
+            0 => &.{"42"},
+            1 => &.{"0x000000000000000000000000000000000000002a"},
+            2 => &.{"true"},
+            else => &.{ "42", "7" },
+        };
+        const bytes = try encodeArgs(allocator, types, args);
+        defer allocator.free(bytes);
+        try std.testing.expectEqual(@as(u256, if (i == 2) 1 else 42), std.mem.readInt(u256, bytes[0..32], .big));
+        if (i == 3) try std.testing.expectEqual(@as(u256, 7), std.mem.readInt(u256, bytes[32..64], .big));
+    }
+    try std.testing.expectError(error.UnsupportedType, parseSignatureTypes(allocator, "f(string)"));
 }

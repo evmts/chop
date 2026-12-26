@@ -1,3 +1,4 @@
+// RETIRED historical build. Requires unpublished local checkouts. See README.md for the supported Bun build.
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {

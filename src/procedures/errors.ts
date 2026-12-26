@@ -1,4 +1,6 @@
 import { Data, Effect } from "effect"
+import { ConversionError } from "../evm/errors.js"
+import { HandlerError } from "../handlers/errors.js"
 
 // ---------------------------------------------------------------------------
 // JSON-RPC 2.0 error codes
@@ -44,7 +46,13 @@ export class InternalError extends Data.TaggedError("InternalError")<{
 }> {}
 
 /** Union of all JSON-RPC error types. */
-export type RpcError = ParseError | InvalidRequestError | MethodNotFoundError | InvalidParamsError | InternalError
+export class RevertError extends Data.TaggedError("RevertError")<{
+	readonly message: string
+	readonly data: string
+}> {}
+
+export type ProcedureError = InvalidParamsError | InternalError | RevertError
+export type RpcError = ParseError | InvalidRequestError | MethodNotFoundError | ProcedureError
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -61,6 +69,8 @@ export const rpcErrorCode = (error: RpcError): number => {
 			return RpcErrorCode.METHOD_NOT_FOUND
 		case "InvalidParamsError":
 			return RpcErrorCode.INVALID_PARAMS
+		case "RevertError":
+			return 3
 		case "InternalError":
 			return RpcErrorCode.INTERNAL_ERROR
 	}
@@ -77,6 +87,7 @@ export const rpcErrorMessage = (error: RpcError): string => {
 			return `Method not found: ${error.method}`
 		case "InvalidParamsError":
 			return error.message
+		case "RevertError":
 		case "InternalError":
 			return error.message
 	}
@@ -86,9 +97,18 @@ export const rpcErrorMessage = (error: RpcError): string => {
 // Procedure helpers
 // ---------------------------------------------------------------------------
 
-/** Catch all errors AND defects, wrapping them as InternalError. */
-export const wrapErrors = <A>(effect: Effect.Effect<A, unknown>): Effect.Effect<A, InternalError> =>
+const procedureError = (error: unknown): ProcedureError => {
+	if (error instanceof InvalidParamsError || error instanceof RevertError || error instanceof InternalError)
+		return error
+	if (error instanceof HandlerError && error.cause instanceof ConversionError) {
+		return new InvalidParamsError({ message: error.cause.message })
+	}
+	if (error instanceof ConversionError) return new InvalidParamsError({ message: error.message })
+	return new InternalError({ message: String(error) })
+}
+
+export const wrapErrors = <A>(effect: Effect.Effect<A, unknown>): Effect.Effect<A, ProcedureError> =>
 	effect.pipe(
-		Effect.catchAll((e) => Effect.fail(new InternalError({ message: String(e) }))),
-		Effect.catchAllDefect((defect) => Effect.fail(new InternalError({ message: String(defect) }))),
+		Effect.mapError(procedureError),
+		Effect.catchAllDefect((defect) => Effect.fail(procedureError(defect))),
 	)

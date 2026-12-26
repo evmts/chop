@@ -1,3 +1,4 @@
+import { ethSendTransaction } from "../../procedures/eth.js"
 /**
  * MCP tool registrations for devnet/testing operations.
  *
@@ -28,6 +29,30 @@ import type { McpRuntime } from "../runtime.js"
 import { toolError, toolResult } from "../runtime.js"
 
 export const registerDevnetTools = (server: McpServer, runtime: McpRuntime): void => {
+	server.registerTool(
+		"eth_sendTransaction",
+		{
+			title: "Submit a local transaction",
+			description: "Submit a transfer, deployment or contract call on this MCP devnet. Returns the transaction hash.",
+			inputSchema: {
+				from: z.string(),
+				to: z.string().optional(),
+				value: z.string().optional(),
+				data: z.string().optional(),
+				input: z.string().optional(),
+				gas: z.string().optional(),
+			},
+		},
+		async (tx) => {
+			try {
+				const hash = await runtime.runWithNode((node) => ethSendTransaction(node)([tx]))
+				return toolResult(String(hash))
+			} catch (e) {
+				return toolError((e as Error).message)
+			}
+		},
+	)
+
 	server.registerTool(
 		"anvil_mine",
 		{

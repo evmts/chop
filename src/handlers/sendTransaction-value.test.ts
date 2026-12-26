@@ -3,6 +3,7 @@ import { Effect } from "effect"
 import { expect } from "vitest"
 import { bytesToHex, hexToBytes } from "../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
+import { estimateGasHandler } from "./estimateGas.js"
 import { sendTransactionHandler } from "./sendTransaction.js"
 
 const CONTRACT = `0x${"c0".repeat(20)}`
@@ -146,8 +147,9 @@ describe("sendTransactionHandler — value sent to a constructor", () => {
 	]) {
 		it.effect(`${name} returns the endowment, creates nothing and uses up the nonce`, () =>
 			Effect.gen(function* () {
-				const { account, slot0, fund, send } = yield* setup
+				const { node, from, account, slot0, fund, send } = yield* setup
 				yield* fund(CREATED_0, 5n)
+				yield* Effect.flip(estimateGasHandler(node)({ from, data, gas, value: VALUE }))
 				const { receipt, spent, nonceDelta } = yield* send({ data, gas, value: VALUE })
 				expect(receipt).toMatchObject({ status: 0, contractAddress: null })
 				expect(receipt.gasUsed === gas).toBe(burnsAll)

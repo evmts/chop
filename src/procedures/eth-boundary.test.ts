@@ -95,12 +95,11 @@ describe("bigintToHex32 — boundary conditions", () => {
 // ---------------------------------------------------------------------------
 
 describe("ethCall — boundary conditions", () => {
-	it.effect("handles empty params (defaults to empty object)", () =>
+	it.effect("rejects a missing call object", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			// ethCall with [] defaults to {} which triggers the error path (no to, no data)
 			const result = yield* ethCall(node)([]).pipe(
-				Effect.catchTag("InternalError", (e) => Effect.succeed(`error: ${e.message}`)),
+				Effect.catchTag("InvalidParamsError", (e) => Effect.succeed(`error: ${e.message}`)),
 			)
 			expect(result).toContain("error")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),

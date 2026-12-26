@@ -7,6 +7,7 @@
  */
 
 import { Context, Effect, Layer } from "effect"
+import { unsigned } from "../../evm/conversions.js"
 import { ForkDataError } from "./errors.js"
 import { type HttpTransportApi, HttpTransportService } from "./http-transport.js"
 
@@ -53,7 +54,7 @@ const parseHexBigint = (value: unknown, label: string): Effect.Effect<bigint, Fo
 	Effect.try({
 		try: () => {
 			if (typeof value !== "string") throw new Error(`expected hex string, got ${typeof value}`)
-			return BigInt(value)
+			return unsigned(value)
 		},
 		catch: (e) => new ForkDataError({ message: `Failed to parse ${label}: ${e}` }),
 	})

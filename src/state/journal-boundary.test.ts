@@ -47,15 +47,15 @@ describe("JournalService — boundary: snapshot edge cases", () => {
 			const snap2 = yield* journal.snapshot()
 			// Both at position 0
 			expect(snap1).toBe(0)
-			expect(snap2).toBe(0)
+			expect(snap2).not.toBe(snap1)
 
 			yield* journal.append(makeEntry("a"))
 
-			// Restore snap2 (latest with value 0) — should revert "a"
+			// Restore snap2 — should revert "a"
 			yield* journal.restore(snap2, () => Effect.void)
 			expect(yield* journal.size()).toBe(0)
 
-			// snap1 should still be valid (lastIndexOf finds the remaining 0)
+			// snap1 should still be valid
 			yield* journal.append(makeEntry("b"))
 			yield* journal.restore(snap1, () => Effect.void)
 			expect(yield* journal.size()).toBe(0)
@@ -71,7 +71,7 @@ describe("JournalService — boundary: snapshot edge cases", () => {
 
 			expect(yield* journal.size()).toBe(0)
 			const snap = yield* journal.snapshot()
-			expect(snap).toBe(0)
+			expect(snap).toBe(1)
 
 			yield* journal.append(makeEntry("b"))
 			yield* journal.restore(snap, () => Effect.void)
@@ -91,7 +91,7 @@ describe("JournalService — boundary: snapshot edge cases", () => {
 
 			// Take a new snapshot and use it
 			const snap2 = yield* journal.snapshot()
-			expect(snap2).toBe(0)
+			expect(snap2).not.toBe(snap1)
 			yield* journal.append(makeEntry("c"))
 			expect(yield* journal.size()).toBe(1)
 
@@ -100,7 +100,7 @@ describe("JournalService — boundary: snapshot edge cases", () => {
 		}).pipe(Effect.provide(TestLayer)),
 	)
 
-	it.effect("commit outer snapshot while inner exists, inner becomes invalid", () =>
+	it.effect("commit outer snapshot while inner exists, prunes up to inner marker", () =>
 		Effect.gen(function* () {
 			const journal = yield* JournalService
 			const snap1 = yield* journal.snapshot()
@@ -110,7 +110,7 @@ describe("JournalService — boundary: snapshot edge cases", () => {
 
 			// Commit outer — removes snap1 marker. snap2 still exists.
 			yield* journal.commit(snap1)
-			expect(yield* journal.size()).toBe(2)
+			expect(yield* journal.size()).toBe(1)
 
 			// snap1 should now be invalid
 			const result = yield* journal
@@ -129,6 +129,7 @@ describe("JournalService — boundary: factory isolation", () => {
 	it.effect("two JournalLive() instances are independent", () =>
 		Effect.gen(function* () {
 			const journal = yield* JournalService
+			yield* journal.snapshot()
 			yield* journal.append(makeEntry("a"))
 			expect(yield* journal.size()).toBe(1)
 		}).pipe(Effect.provide(JournalLive())),
