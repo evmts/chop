@@ -3,9 +3,9 @@ import type { Account } from "../state/account.js"
 import type { InvalidSnapshotError, MissingAccountError } from "../state/errors.js"
 import type { WorldStateDump, WorldStateSnapshot } from "../state/world-state.js"
 import { WorldStateService, WorldStateTest } from "../state/world-state.js"
-import { bigintToBytes32, bytesToHex } from "./conversions.js"
+import { bigintToBytes32, bytesToBigint, bytesToHex } from "./conversions.js"
 import { WasmExecutionError } from "./errors.js"
-import type { HostCallbacks } from "./wasm.js"
+import type { ExecuteParams, HostCallbacks } from "./wasm.js"
 
 // ---------------------------------------------------------------------------
 // Service shape
@@ -122,3 +122,37 @@ export const HostAdapterLive: Layer.Layer<HostAdapterService, never, WorldStateS
 
 /** Self-contained test layer (includes fresh WorldStateService + JournalService). */
 export const HostAdapterTest: Layer.Layer<HostAdapterService> = HostAdapterLive.pipe(Layer.provide(WorldStateTest))
+
+/**
+ * BALANCE sees the transfer and the up-front gas payment while code runs.
+ * Scope those deltas to reads in this frame. Only the transaction handler
+ * commits the actual transfer and the final gas charge after execution.
+ */
+export const frameBalances = (
+	host: HostCallbacks,
+	frame: Pick<ExecuteParams, "address" | "caller" | "value">,
+	prepaidGas = 0n,
+): HostCallbacks => {
+	const read = host.onBalanceRead
+	const value = frame.value ? bytesToBigint(frame.value) : 0n
+	if (!read || !frame.address || (value === 0n && prepaidGas === 0n)) return host
+	const target = bytesToHex(frame.address)
+	const sender = bytesToHex(frame.caller ?? new Uint8Array(20))
+	return {
+		...host,
+		onBalanceRead: (address) => {
+			const key = bytesToHex(address)
+			const credit = key === target ? value : 0n
+			const debit = key === sender ? value + prepaidGas : 0n
+			if (credit === debit) return read(address)
+			return read(address).pipe(
+				Effect.flatMap((bytes) => {
+					const adjusted = bytesToBigint(bytes) + credit - debit
+					return adjusted < 0n
+						? Effect.fail(new WasmExecutionError({ message: "Insufficient balance for simulated transfer" }))
+						: Effect.succeed(bigintToBytes32(adjusted))
+				}),
+			)
+		},
+	}
+}

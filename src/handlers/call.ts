@@ -1,5 +1,6 @@
 import { Effect } from "effect"
 import { bigintToBytes32, hexToBytes } from "../evm/conversions.js"
+import { frameBalances } from "../evm/host-adapter.js"
 import type { ExecuteParams } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { HandlerError } from "./errors.js"
@@ -93,7 +94,7 @@ export const callHandler =
 			// Execute once with resolved bytecode
 			const executeParams = buildExecuteParams({ bytecode }, params)
 			const result = yield* node.evm
-				.executeAsync(executeParams, node.hostAdapter.hostCallbacks)
+				.executeAsync(executeParams, frameBalances(node.hostAdapter.hostCallbacks, executeParams))
 				.pipe(
 					Effect.catchTag("WasmExecutionError", (e) => Effect.fail(new HandlerError({ message: e.message, cause: e }))),
 				)

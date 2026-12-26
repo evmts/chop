@@ -58,6 +58,140 @@ const rpc = async (url: string, method: string, params: readonly unknown[] = [])
 	return body.result
 }
 
+describe("balance during value transfer", () => {
+	let node: ReturnType<typeof start>
+	let url: string
+	const from = `0x${"00".repeat(19)}bc`
+	const to = `0x${"00".repeat(19)}ac`
+	const third = `0x${"00".repeat(19)}cd`
+	const word = (n: bigint) => `0x${n.toString(16).padStart(64, "0")}`
+	const balance = async (a: string) => BigInt((await rpc(url, "eth_getBalance", [a, "latest"])) as string)
+	const reader = (a: string) => `60${a.slice(-2)}31` // PUSH1 account, BALANCE
+	const ret = "60005260206000f3"
+	const tx = () => ({ from, to, value: "0x5", gas: "0x186a0" })
+	const setup = async (code: string) => {
+		await rpc(url, "anvil_setBalance", [to, "0x7"])
+		await rpc(url, "anvil_setCode", [to, `0x${code}`])
+	}
+	const send = async () => {
+		const hash = await rpc(url, "eth_sendTransaction", [tx()])
+		return (await rpc(url, "eth_getTransactionReceipt", [hash])) as { status: string }
+	}
+
+	beforeAll(async () => {
+		node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		url = `http://127.0.0.1:${port}`
+		await rpc(url, "anvil_impersonateAccount", [from])
+		await rpc(url, "anvil_setBalance", [from, "0x10000000000000000"])
+	}, 20_000)
+
+	afterAll(async () => {
+		await node?.stop()
+	})
+
+	it("eth_call credits the recipient before BALANCE", async () => {
+		await setup(reader(to) + ret)
+		expect(await rpc(url, "eth_call", [tx(), "latest"])).toBe(word(12n))
+	})
+
+	it("eth_call debits the sender before BALANCE", async () => {
+		await setup(reader(from) + ret)
+		const before = await balance(from)
+		expect(await rpc(url, "eth_call", [tx(), "latest"])).toBe(word(before - 5n))
+	})
+
+	it("traces the temporary recipient balance", async () => {
+		await setup(reader(to) + ret)
+		expect(await rpc(url, "debug_traceCall", [tx(), "latest"])).toMatchObject({ failed: false, returnValue: word(12n) })
+	})
+
+	it("a second read sees one credit", async () => {
+		await setup(`${reader(to) + reader(to)}01${ret}`)
+		expect(await rpc(url, "eth_call", [tx(), "latest"])).toBe(word(24n))
+	})
+
+	it("does not change an unrelated balance", async () => {
+		await rpc(url, "anvil_setBalance", [third, "0x2a"])
+		await setup(reader(third) + ret)
+		expect(await rpc(url, "eth_call", [tx(), "latest"])).toBe(word(42n))
+	})
+
+	it("does not persist simulated debits or credits", async () => {
+		await setup(reader(to) + ret)
+		const before = await balance(from)
+		for (const method of ["eth_call", "eth_estimateGas", "debug_traceCall"]) {
+			await rpc(url, method, [tx(), "latest"])
+			expect(await balance(to)).toBe(7n)
+			expect(await balance(from)).toBe(before)
+		}
+	})
+
+	it("handles a self-call without a net transfer", async () => {
+		await setup(reader(to) + ret)
+		expect(await rpc(url, "eth_call", [{ ...tx(), from: to }, "latest"])).toBe(word(7n))
+	})
+
+	it("passes through a zero-value call", async () => {
+		await setup(reader(to) + ret)
+		expect(await rpc(url, "eth_call", [{ ...tx(), value: "0x0" }, "latest"])).toBe(word(7n))
+	})
+
+	it("persists the credited balance read by contract code exactly once", async () => {
+		await setup(`${reader(to)}60005500`)
+		expect((await send()).status).toBe("0x1")
+		expect(await balance(to)).toBe(12n)
+		expect(await rpc(url, "eth_getStorageAt", [to, "0x0", "latest"])).toBe(word(12n))
+	})
+
+	it("charges the up-front effective price while reading the sender", async () => {
+		await setup(`${reader(from)}60025500`)
+		const before = await balance(from)
+		const hash = await rpc(url, "eth_sendTransaction", [{ ...tx(), gasPrice: "0x77359400" }])
+		const receipt = await rpc(url, "eth_getTransactionReceipt", [hash])
+		expect(receipt).toMatchObject({ status: "0x1", effectiveGasPrice: "0x77359400" })
+		const expected = before - 5n - 100000n * 2000000000n
+		expect(await rpc(url, "eth_getStorageAt", [to, "0x2", "latest"])).toBe(word(expected))
+	})
+
+	it("does not credit an already committed payment again on transaction replay", async () => {
+		await setup(reader(to) + ret)
+		const hash = await rpc(url, "eth_sendTransaction", [tx()])
+		expect(await balance(to)).toBe(12n)
+		expect(await rpc(url, "debug_traceTransaction", [hash])).toMatchObject({ failed: false, returnValue: word(12n) })
+	})
+
+	it.each(["f3", "fd"])("reconstructs balances during a mined transfer ending in %s", async (exit) => {
+		await setup(`${reader(to)}600052${reader(from)}60205260406000${exit}`)
+		const before = await balance(from)
+		const hash = await rpc(url, "eth_sendTransaction", [{ ...tx(), gasPrice: "0x77359400" }])
+		const expected = before - 5n - 100000n * 2000000000n
+		expect(await rpc(url, "debug_traceTransaction", [hash])).toMatchObject({
+			failed: exit === "fd",
+			returnValue: word(12n) + word(expected).slice(2),
+		})
+		expect(await balance(to)).toBe(exit === "fd" ? 7n : 12n)
+	})
+
+	it.each(["eth_call", "debug_traceCall"])("reports an unfunded sender read via %s", async (method) => {
+		await setup(reader(`0x${"00".repeat(20)}`) + ret)
+		const response = await fetch(url, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: [{ to, value: "0x5" }, "latest"] }),
+		})
+		expect(await response.json()).toMatchObject({ error: { message: expect.stringContaining("Insufficient balance") } })
+		expect(await balance(to)).toBe(7n)
+	})
+
+	it("discards the temporary transfer on REVERT", async () => {
+		await setup(`${reader(to)}60015560006000fd`)
+		expect((await send()).status).toBe("0x0")
+		expect(await balance(to)).toBe(7n)
+		expect(await rpc(url, "eth_getStorageAt", [to, "0x1", "latest"])).toBe(word(0n))
+	})
+})
+
 it("prints --version from dist without loading commands or Effect", async () => {
 	const scratch = await mkdtemp(join(tmpdir(), "chop-version-"))
 	try {
