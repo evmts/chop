@@ -1,0 +1,182 @@
+import { describe, it } from "@effect/vitest"
+import { Effect } from "effect"
+import { expect } from "vitest"
+import { WasmExecutionError } from "./errors.js"
+import { EvmWasmService, EvmWasmTest } from "./wasm.js"
+
+const bytes = (hex: string) => Uint8Array.from(Buffer.from(hex, "hex"))
+const toHex = (data: Uint8Array) => Buffer.from(data).toString("hex")
+const word = (hex: string) => hex.padStart(64, "0")
+
+const MAX = "ff".repeat(32) // -1 when signed
+const MIN = `80${"00".repeat(31)}` // most negative int256
+const MAX_SIGNED = `7f${"ff".repeat(31)}`
+const SEQ = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+const RETURN_TOP = "60005260206000f3" // MSTORE top at 0, RETURN 32 bytes
+const PUSH_16 = "600160026003600460056006600760086009600a600b600c600d600e600f6010"
+const DEPTHS = ["10", "0f", "0e", "0d", "0c", "0b", "0a", "09", "08", "07", "06", "05", "04", "03", "02", "01"]
+
+interface Case {
+	op: string
+	code: string
+	result: string
+	gas: number
+	note?: string
+	calldata?: string
+	value?: string
+}
+
+const opcode = (base: number, n: number) => (base + n).toString(16)
+
+const stackCases: Case[] = [
+	{ op: "PUSH0", code: "5f", result: "00", gas: 2 },
+	...Array.from({ length: 32 }, (_, i) => {
+		const data = SEQ.slice(0, (i + 1) * 2)
+		return { op: `PUSH${i + 1}`, code: opcode(0x60, i) + data, result: data, gas: 3 }
+	}),
+	...DEPTHS.map((result, i) => ({ op: `DUP${i + 1}`, code: PUSH_16 + opcode(0x80, i), result, gas: 3 })),
+	...DEPTHS.flatMap((result, i) => {
+		const op = `SWAP${i + 1}`
+		const code = `${PUSH_16}6011${opcode(0x90, i)}`
+		return [
+			{ op, code, result, gas: 3, note: "new top" },
+			{ op, code: code + "50".repeat(i + 1), result: "11", gas: 3, note: "old top moved down" },
+		]
+	}),
+	{ op: "POP", code: "602a60ff50", result: "2a", gas: 2 },
+]
+
+const cases: Case[] = [
+	{ op: "CALLVALUE", code: "34", result: "00", gas: 2, note: "zero" },
+	{ op: "CALLVALUE", code: "34", result: SEQ, gas: 2, note: "full word", value: SEQ },
+	{ op: "CALLDATALOAD", code: "5f35", result: SEQ, gas: 3, note: "full word", calldata: SEQ },
+	{ op: "CALLDATALOAD", code: "5f35", result: `aabb${"00".repeat(30)}`, gas: 3, note: "right pads", calldata: "aabb" },
+	{ op: "CALLDATALOAD", code: "600135", result: `bb${"00".repeat(31)}`, gas: 3, note: "offset", calldata: "aabb" },
+	{ op: "CALLDATALOAD", code: `7f${MAX}35`, result: "00", gas: 3, note: "huge offset", calldata: "aabb" },
+	{ op: "SUB", code: "6003600503", result: "02", gas: 3, note: "5 - 3" },
+	{ op: "SUB", code: "6005600303", result: `${"ff".repeat(31)}fe`, gas: 3, note: "3 - 5 wraps" },
+	{ op: "LT", code: "6002600110", result: "01", gas: 3, note: "1 < 2" },
+	{ op: "LT", code: "6001600210", result: "00", gas: 3, note: "2 < 1" },
+	{ op: "LT", code: `60017f${MAX}10`, result: "00", gas: 3, note: "MAX < 1 unsigned" },
+	{ op: "GT", code: "6001600211", result: "01", gas: 3, note: "2 > 1" },
+	{ op: "GT", code: "6002600111", result: "00", gas: 3, note: "1 > 2" },
+	{ op: "GT", code: `60017f${MAX}11`, result: "01", gas: 3, note: "MAX > 1 unsigned" },
+	{ op: "SLT", code: `60017f${MAX}12`, result: "01", gas: 3, note: "-1 < 1" },
+	{ op: "SLT", code: `7f${MAX}600112`, result: "00", gas: 3, note: "1 < -1" },
+	{ op: "SLT", code: `7f${MAX_SIGNED}7f${MIN}12`, result: "01", gas: 3, note: "MIN < MAX_SIGNED" },
+	{ op: "EQ", code: `7f${MAX}7f${MAX}14`, result: "01", gas: 3, note: "equal words" },
+	{ op: "EQ", code: `7f${MIN}5f14`, result: "00", gas: 3, note: "high bit differs" },
+	{ op: "ISZERO", code: "5f15", result: "01", gas: 3, note: "zero" },
+	{ op: "ISZERO", code: `7f${MIN}15`, result: "00", gas: 3, note: "high bit set" },
+	{ op: "NOT", code: "5f19", result: MAX, gas: 3, note: "zero" },
+	{ op: "NOT", code: `7f${MIN}19`, result: MAX_SIGNED, gas: 3, note: "MIN" },
+	{ op: "SHR", code: "61ff0060081c", result: "ff", gas: 3, note: "0xff00 >> 8" },
+	{ op: "SHR", code: `7f${MIN}60ff1c`, result: "01", gas: 3, note: "logical, not arithmetic" },
+	{ op: "SHR", code: `7f${MAX}6101001c`, result: "00", gas: 3, note: "shift 256" },
+	{ op: "JUMP", code: "600556fefe5b602a", result: "2a", gas: 8, note: "skips INVALID" },
+]
+
+describe("EvmWasmTest dispatcher opcodes", () => {
+	for (const { op, code, result, gas, note = "", calldata = "", value = "" } of [...stackCases, ...cases]) {
+		it.effect(`${op} ${note}`.trim(), () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code + RETURN_TOP), calldata: bytes(calldata), value: bytes(word(value)) }
+				const plain = yield* evm.execute(params)
+				const traced = yield* evm.executeWithTrace(params, {})
+				const asyncRun = yield* evm.executeAsync(params, {})
+				for (const run of [plain, traced, asyncRun]) {
+					expect(run.success).toBe(true)
+					expect(toHex(run.output)).toBe(word(result))
+				}
+				expect(traced.gasUsed).toBe(plain.gasUsed)
+				expect(Number(traced.structLogs.find((log) => log.op === op)?.gasCost)).toBe(gas)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+
+	for (const [name, code] of [
+		["PUSH1 without data", "60"],
+		["PUSH2 with one byte", "61ff"],
+		["PUSH32 with 31 bytes", `7f${"01".repeat(31)}`],
+		["JUMP to non-JUMPDEST", "600056"],
+		["JUMP into PUSH data", "600456605b00"],
+	] as const) {
+		it.effect(`rejects ${name}`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code) }
+				expect(yield* Effect.flip(evm.execute(params))).toBeInstanceOf(WasmExecutionError)
+				expect(yield* Effect.flip(evm.executeWithTrace(params, {}))).toBeInstanceOf(WasmExecutionError)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+})
+
+describe("devnet dispatcher boundaries", () => {
+	for (const [name, code, output, success] of [
+		["zero-length CODECOPY ignores destination", `5f5f7f${MAX}39602a${RETURN_TOP}`, word("2a"), true],
+		[
+			"MLOAD keeps the high half at the memory boundary",
+			`7f${SEQ}610fe052610ff051${RETURN_TOP}`,
+			SEQ.slice(32) + "00".repeat(16),
+			true,
+		],
+		["RETURN pads the final partial word", `7f${SEQ}610fe0526020610ff0f3`, SEQ.slice(32) + "00".repeat(16), true],
+		["REVERT pads the final partial word", `7f${SEQ}610fe0526020610ff0fd`, SEQ.slice(32) + "00".repeat(16), false],
+		["untaken JUMPI ignores invalid destination", `5f60ff57602a${RETURN_TOP}`, word("2a"), true],
+	] as const) {
+		it.effect(name, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code) }
+				const plain = yield* evm.execute(params)
+				const { structLogs, ...traced } = yield* evm.executeWithTrace(params, {})
+				expect(plain.success).toBe(success)
+				expect(toHex(plain.output)).toBe(output)
+				expect(traced).toEqual(plain)
+				expect(structLogs.reduce((sum, step) => sum + step.gasCost, 0n)).toBe(plain.gasUsed)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+	for (const [name, code] of [
+		["MSTORE across the memory limit", "5f610fe152"],
+		["RETURN over the output limit", "6110015ff3"],
+		["REVERT over the output limit", "6110015ffd"],
+		["SWAP16 with only 16 words", `${PUSH_16}9f`],
+		["DUP16 with only 15 words", `${PUSH_16}508f`],
+	] as const) {
+		it.effect(`reports ${name} with a typed error`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code) }
+				expect(yield* Effect.flip(evm.execute(params))).toBeInstanceOf(WasmExecutionError)
+				expect(yield* Effect.flip(evm.executeWithTrace(params, {}))).toBeInstanceOf(WasmExecutionError)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+	it.effect("permits a full stack and rejects one more word", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			for (const op of ["5f", "80", "34"]) {
+				const full = "5f".repeat(1023) + op
+				expect((yield* evm.execute({ bytecode: bytes(`${full}9f`) })).success).toBe(true)
+				expect((yield* Effect.flip(evm.execute({ bytecode: bytes(full + op) }))).message).toContain("stack overflow")
+			}
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+	it.effect("charges CODECOPY per word and allocates fresh traces on replay", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			const bytecode = bytes("60215f5f3900")
+			const effect = evm.executeWithTrace({ bytecode, gas: 16n }, {})
+			const first = yield* effect
+			const second = yield* effect
+			expect(first.structLogs).not.toBe(second.structLogs)
+			expect(first.structLogs.map((s) => s.gasCost)).toEqual([3n, 2n, 2n, 9n, 0n])
+			expect(first.gasUsed).toBe(16n)
+			expect(second).toEqual(first)
+			expect((yield* Effect.flip(evm.execute({ bytecode, gas: 15n }))).message).toContain("Out of gas")
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+})
