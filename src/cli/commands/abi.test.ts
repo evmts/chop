@@ -2957,9 +2957,7 @@ describe("coerceArgValue — array types and fallthrough", () => {
 
 	it.effect("coerces nested array uint256[][] recursively", () =>
 		Effect.gen(function* () {
-			// For uint256[][], the regex strips one [] layer, so baseType = "uint256[]"
-			// Each inner element gets String()-ified, so [1,2] becomes "1,2" which is not valid JSON.
-			// The correct input format for nested arrays is an array of JSON-stringified inner arrays.
+			// Legacy callers can still supply each inner array as a JSON string.
 			const result = yield* coerceArgValue("uint256[][]", '["[1,2]","[3,4]"]')
 			expect(result).toEqual([
 				[1n, 2n],
@@ -3166,4 +3164,47 @@ describe("mapExternalError — non-Error branch via Abi.encodePacked", () => {
 			expect(error._tag).toBe("AbiError")
 		}),
 	)
+})
+
+describe("ABI array elements and dimensions", () => {
+	// 2^53 + 1: the first integer a JS number cannot represent
+	const big = 9007199254740993n
+
+	for (const [name, type, raw, expected] of [
+		[
+			"bare uint256 max",
+			"uint256[]",
+			"[115792089237316195423570985008687907853269984665640564039457584007913129639935]",
+			[2n ** 256n - 1n],
+		],
+		["decimal integer", "uint256[]", "[1.0,1e18,1.20e1,0e999]", [1n, 10n ** 18n, 12n, 0n]],
+		["precise exponent", "int256[]", "[-9.007199254740993e15,900719925474099300e-2]", [-big, big]],
+		["bare negative integer", "int256[]", "[-9007199254740993]", [-big]],
+		["fixed and dynamic nesting", "int256[2][][1]", "[[[9007199254740993,-9007199254740993]]]", [[[big, -big]]]],
+		["signed and hex strings", "int256[]", '["-9007199254740993","0x20000000000001"]', [-big, big]],
+		["commas and digits in strings", "string[][]", '[["a,b","1, 2"],["c"]]', [["a,b", "1, 2"], ["c"]]],
+		["legacy stringified inner arrays", "uint256[][]", '["[9007199254740993,2]","[3]"]', [[big, 2n], [3n]]],
+	] as const) {
+		it.effect(`coerces losslessly for ${name}`, () =>
+			Effect.gen(function* () {
+				expect(yield* coerceArgValue(type, raw)).toEqual(expected)
+			}),
+		)
+	}
+
+	for (const [name, type, raw] of [
+		["too few fixed elements", "uint256[3]", "[1,2]"],
+		["too many inner fixed elements", "uint256[2][]", '["[1,2,3]"]'],
+		["extra nesting", "uint256[]", "[[1]]"],
+		["unbounded exponent", "uint256[]", "[1e1000000000]"],
+		["non-integral exponent", "uint256[]", "[1e-300]"],
+		["decimal fraction that rounds to an integer", "uint256[]", "[1.00000000000000001]"],
+	] as const) {
+		it.effect(`rejects with AbiError for ${name}`, () =>
+			Effect.gen(function* () {
+				const error = yield* coerceArgValue(type, raw).pipe(Effect.flip)
+				expect(error._tag).toBe("AbiError")
+			}),
+		)
+	}
 })

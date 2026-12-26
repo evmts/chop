@@ -410,3 +410,68 @@ it("applies next-block timestamp, base fee and gas limit to auto-mined transacti
 		await node.stop()
 	}
 })
+
+describe("packaged abi-encode arrays", () => {
+	const encode = (signature: string, value: string) =>
+		execFileSync(process.execPath, [cli, "abi-encode", signature, value], {
+			encoding: "utf8",
+			timeout: 15_000,
+		}).trim()
+
+	// Each argument is one 32-byte ABI word, written as unpadded hex.
+	const abi = (...words: readonly string[]) => `0x${words.map((word) => word.padStart(64, "0")).join("")}`
+
+	// Array offset, length 1, then 10^18 + 1, which a JavaScript number cannot represent.
+	const largeValue = abi("20", "1", "de0b6b3a7640001")
+
+	it("encodes a bare integer above Number.MAX_SAFE_INTEGER exactly", () => {
+		expect(encode("f(uint256[])", "[1000000000000000001]")).toBe(largeValue)
+	}, 20_000)
+
+	it("encodes the equivalent quoted integer exactly", () => {
+		expect(encode("f(uint256[])", '["1000000000000000001"]')).toBe(largeValue)
+	}, 20_000)
+
+	it("encodes nested arrays with correct offsets and lengths", () => {
+		const expected = abi(
+			"20", // offset of the outer array
+			"2", // outer length
+			"40", // offset of [1,2], measured from the word after the outer length
+			"a0", // offset of [3]: 0x40 + three words for [1,2]
+			"2", // length of [1,2]
+			"1",
+			"2",
+			"1", // length of [3]
+			"3",
+		)
+
+		expect(encode("f(uint256[][])", "[[1,2],[3]]")).toBe(expected)
+	}, 20_000)
+
+	it.each([
+		[
+			"exact scientific notation",
+			"int256[]",
+			"[9.007199254740993e15,1e18]",
+			abi("20", "2", "20000000000001", "de0b6b3a7640000"),
+		],
+		[
+			"negative integer",
+			"int256[]",
+			"[-1000000000000000001]",
+			abi("20", "1", ((1n << 256n) - 1000000000000000001n).toString(16)),
+		],
+		["full unsigned word", "uint256[]", `[${(1n << 256n) - 1n}]`, abi("20", "1", "f".repeat(64))],
+		["fixed array", "uint256[2]", "[9007199254740993,0]", abi("20000000000001", "0")],
+		["fixed rows", "uint256[2][]", "[[1,2],[3,4]]", abi("20", "2", "1", "2", "3", "4")],
+		["empty row", "uint256[][]", "[[],[1]]", abi("20", "2", "40", "60", "0", "1", "1")],
+		["boolean rows", "bool[][]", "[[true,false]]", abi("20", "1", "20", "2", "1", "0")],
+		["legacy quoted rows", "uint256[][]", '["[1,2]","[3]"]', abi("20", "2", "40", "a0", "2", "1", "2", "1", "3")],
+	])(
+		"encodes %s",
+		(_label, type, value, expected) => {
+			expect(encode(`f(${type})`, value)).toBe(expected)
+		},
+		20_000,
+	)
+})
