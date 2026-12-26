@@ -762,3 +762,47 @@ it("inherits the upstream chain ID and height unless --chain-id overrides the ID
 		for (const child of children.reverse()) await child.stop()
 	}
 })
+
+it("mines by gas price across senders while keeping each sender's nonce order", { timeout: 20_000 }, async () => {
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "2"])
+	try {
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		const url = `http://127.0.0.1:${port}`
+		const [a, b] = (await rpc(url, "eth_accounts")) as [string, string]
+		expect(a).toMatch(/^0x[0-9a-fA-F]{40}$/)
+		expect(b).toMatch(/^0x[0-9a-fA-F]{40}$/)
+		expect(a).not.toBe(b)
+
+		const send = (from: string, to: string, nonce: string, gwei: number) =>
+			rpc(url, "eth_sendTransaction", [
+				{ from, to, nonce, value: "0x1", gasPrice: `0x${(gwei * 1_000_000_000).toString(16)}` },
+			])
+
+		await rpc(url, "evm_setAutomine", [false])
+		const a0 = await send(a, b, "0x0", 2)
+		const a1 = await send(a, b, "0x1", 7)
+		const b0 = await send(b, a, "0x0", 4)
+		await rpc(url, "evm_mine")
+
+		// A1 pays the most but cannot run before A0, so B0 outbids the only executable transaction from A.
+		const mined = [b0, a0, a1]
+		const block = (await rpc(url, "eth_getBlockByNumber", ["latest", false])) as {
+			number: string
+			hash: string
+			transactions: unknown[]
+		}
+		expect(block.number).toBe("0x1")
+		expect(block.transactions).toEqual(mined)
+
+		// Each transfer uses 21,000 gas, so cumulative gas must grow in block order.
+		const receipts = await Promise.all(mined.map((hash) => rpc(url, "eth_getTransactionReceipt", [hash])))
+		const included = { status: "0x1", blockNumber: block.number, blockHash: block.hash, gasUsed: "0x5208" }
+		expect(receipts).toMatchObject([
+			{ ...included, transactionHash: b0, transactionIndex: "0x0", cumulativeGasUsed: "0x5208" },
+			{ ...included, transactionHash: a0, transactionIndex: "0x1", cumulativeGasUsed: "0xa410" },
+			{ ...included, transactionHash: a1, transactionIndex: "0x2", cumulativeGasUsed: "0xf618" },
+		])
+	} finally {
+		await node.stop()
+	}
+})

@@ -1,7 +1,7 @@
 // MiningService — manages mining modes (auto/manual/interval) and block building.
 // Uses Context.Tag + Layer pattern matching other services.
 
-import { Context, Effect, FiberHandle, Layer, Ref } from "effect"
+import { Context, Effect, FiberHandle, Layer, Option, Ref, SortedMap } from "effect"
 import type { Block } from "../blockchain/block-store.js"
 import { BlockchainService } from "../blockchain/blockchain.js"
 import type { NodeConfig } from "./node-config.js"
@@ -98,6 +98,53 @@ const computeTimestamp = (parent: Block, options: BlockBuildOptions, isFirstBloc
 /** Use the same height-based identifier for initial and subsequently mined headers. */
 export const syntheticBlockHash = (height: bigint): string => `0x${(height + 1n).toString(16).padStart(64, "0")}`
 
+type Candidate = { readonly tx: PoolTransaction; readonly index: number }
+
+// Rank only the next nonce of each sender. Break fee ties by original pool order,
+// even when a previously blocked transaction becomes eligible mid-block.
+const compareFee = (a: Candidate, b: Candidate): -1 | 0 | 1 => {
+	const left = a.tx.effectiveGasPrice ?? a.tx.gasPrice
+	const right = b.tx.effectiveGasPrice ?? b.tx.gasPrice
+	if (left !== right) return left > right ? -1 : 1
+	return a.index === b.index ? 0 : a.index < b.index ? -1 : 1
+}
+
+const selectTransactions = (pending: readonly PoolTransaction[], gasLimit: bigint) => {
+	const bySender = new Map<string, Candidate[]>()
+	for (const [index, tx] of pending.entries()) {
+		const sender = tx.from.toLowerCase()
+		const queue = bySender.get(sender)
+		if (queue) queue.push({ tx, index })
+		else bySender.set(sender, [{ tx, index }])
+	}
+
+	let ready = SortedMap.empty<Candidate, Candidate[]>(compareFee)
+	for (const queue of bySender.values()) {
+		// Pop from the end to avoid shifting the whole queue on every inclusion.
+		queue.sort((a, b) => (a.tx.nonce === b.tx.nonce ? b.index - a.index : a.tx.nonce > b.tx.nonce ? -1 : 1))
+		const first = queue.pop()
+		if (first) ready = SortedMap.set(ready, first, queue)
+	}
+
+	let cumulativeGasUsed = 0n
+	const includedTxs: PoolTransaction[] = []
+	while (true) {
+		const best = SortedMap.headOption(ready)
+		if (Option.isNone(best)) break
+		const [candidate, queue] = best.value
+		ready = SortedMap.remove(ready, candidate)
+		const { tx } = candidate
+		const txGas = tx.gasUsed ?? tx.gas
+		// If this nonce cannot fit, its successors must stay pending too.
+		if (cumulativeGasUsed + txGas > gasLimit) continue
+		cumulativeGasUsed += txGas
+		includedTxs.push(tx)
+		const next = queue.pop()
+		if (next) ready = SortedMap.set(ready, next, queue)
+	}
+	return { includedTxs, cumulativeGasUsed }
+}
+
 /** Build a single block from pending transactions. */
 const buildBlock = (
 	parent: Block,
@@ -109,28 +156,13 @@ const buildBlock = (
 	// Resolve gas limit: option > parent
 	const effectiveGasLimit = options.gasLimit ?? parent.gasLimit
 
-	// 1. Sort by gasPrice descending (highest fee first)
-	const sorted = [...pendingTxs].sort((a, b) => {
-		const priceA = a.effectiveGasPrice ?? a.gasPrice
-		const priceB = b.effectiveGasPrice ?? b.gasPrice
-		return priceB > priceA ? 1 : priceB < priceA ? -1 : 0
-	})
+	const { includedTxs, cumulativeGasUsed } = selectTransactions(pendingTxs, effectiveGasLimit)
 
-	// 2. Accumulate txs up to gas limit
-	let cumulativeGasUsed = 0n
-	const includedTxs: PoolTransaction[] = []
-	for (const tx of sorted) {
-		const txGas = tx.gasUsed ?? tx.gas
-		if (cumulativeGasUsed + txGas > effectiveGasLimit) continue
-		cumulativeGasUsed += txGas
-		includedTxs.push(tx)
-	}
-
-	// 3. Resolve base fee: option (first block only) > parent
+	// Resolve base fee: option (first block only) > parent
 	const effectiveBaseFee =
 		isFirstBlock && options.baseFeePerGas !== undefined ? options.baseFeePerGas : parent.baseFeePerGas
 
-	// 4. Compute timestamp
+	// Compute timestamp
 	const blockTimestamp = computeTimestamp(parent, options, isFirstBlock)
 
 	const blockHash = syntheticBlockHash(blockNumber)

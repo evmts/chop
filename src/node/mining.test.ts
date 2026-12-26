@@ -197,7 +197,143 @@ describe("MiningService", () => {
 		}).pipe(Effect.provide(MiningTestLayer)),
 	)
 
-	it.effect("mine(1) with multiple pending txs orders by gasPrice desc", () =>
+	// -----------------------------------------------------------------------
+	// Nonce-aware ordering
+	// -----------------------------------------------------------------------
+
+	const alice = `0x${"aa".repeat(20)}`
+	const bob = `0x${"bb".repeat(20)}`
+
+	// `txs` is in submission order. `mined` lists submission indices in expected block order.
+	const orderingCases: ReadonlyArray<{
+		readonly name: string
+		readonly gasLimit?: bigint
+		readonly txs: ReadonlyArray<Partial<PoolTransaction>>
+		readonly mined: readonly number[]
+	}> = [
+		{
+			name: "orders one sender by ascending nonce despite reversed submission and fees",
+			txs: [
+				{ from: alice, nonce: 2n, effectiveGasPrice: 9n },
+				{ from: alice, nonce: 1n, effectiveGasPrice: 5n },
+				{ from: alice, nonce: 0n, effectiveGasPrice: 1n },
+			],
+			mined: [2, 1, 0],
+		},
+		{
+			name: "treats differently cased addresses as one sender",
+			txs: [
+				{ from: `0x${"AA".repeat(20)}`, nonce: 1n, effectiveGasPrice: 5n },
+				{ from: alice, nonce: 0n, effectiveGasPrice: 1n },
+			],
+			mined: [1, 0],
+		},
+		{
+			name: "does not let a high-fee successor promote its low-fee head",
+			txs: [
+				{ from: alice, nonce: 0n, effectiveGasPrice: 1n },
+				{ from: alice, nonce: 1n, effectiveGasPrice: 9n },
+				{ from: bob, nonce: 0n, effectiveGasPrice: 5n },
+			],
+			mined: [2, 0, 1],
+		},
+		{
+			name: "re-evaluates sender heads after each inclusion",
+			txs: [
+				{ from: bob, nonce: 0n, effectiveGasPrice: 3n },
+				{ from: alice, nonce: 0n, effectiveGasPrice: 5n },
+				{ from: alice, nonce: 1n, effectiveGasPrice: 2n },
+				{ from: bob, nonce: 1n, effectiveGasPrice: 4n },
+			],
+			mined: [1, 0, 3, 2],
+		},
+		{
+			name: "breaks price ties by submission index among eligible heads only",
+			txs: [
+				{ from: alice, nonce: 1n, effectiveGasPrice: 2n },
+				{ from: bob, nonce: 0n, effectiveGasPrice: 2n },
+				{ from: alice, nonce: 0n, effectiveGasPrice: 2n },
+			],
+			mined: [1, 2, 0],
+		},
+		{
+			name: "breaks ties for a newly eligible successor by its own submission index",
+			txs: [
+				{ from: alice, nonce: 1n, effectiveGasPrice: 2n },
+				{ from: bob, nonce: 0n, effectiveGasPrice: 2n },
+				{ from: alice, nonce: 0n, effectiveGasPrice: 3n },
+			],
+			mined: [2, 0, 1],
+		},
+		{
+			name: "uses the effective fee to rank sender heads",
+			txs: [
+				{ from: alice, nonce: 0n, gasPrice: 9n, effectiveGasPrice: 2n },
+				{ from: bob, nonce: 0n, gasPrice: 4n, effectiveGasPrice: 3n },
+				{ from: alice, nonce: 1n, gasPrice: 8n, effectiveGasPrice: 8n },
+			],
+			mined: [1, 0, 2],
+		},
+		{
+			name: "accepts a nonzero lowest nonce and compares nonces numerically",
+			txs: [
+				{ from: alice, nonce: 10n, effectiveGasPrice: 5n },
+				{ from: alice, nonce: 9n, effectiveGasPrice: 1n },
+				{ from: bob, nonce: 0n, effectiveGasPrice: 3n },
+			],
+			mined: [2, 1, 0],
+		},
+		{
+			name: "holds back successors of an oversized head while mining other senders",
+			gasLimit: 50_000n,
+			txs: [
+				{ from: alice, nonce: 0n, effectiveGasPrice: 5n, gas: 60_000n, gasUsed: 60_000n },
+				{ from: alice, nonce: 1n, effectiveGasPrice: 4n },
+				{ from: bob, nonce: 0n, effectiveGasPrice: 1n },
+			],
+			mined: [2],
+		},
+		{
+			name: "stops a sender mid-sequence when remaining gas is short and fills the block exactly",
+			gasLimit: 63_000n,
+			txs: [
+				{ from: alice, nonce: 0n, effectiveGasPrice: 5n },
+				{ from: alice, nonce: 1n, effectiveGasPrice: 4n, gas: 60_000n, gasUsed: 60_000n },
+				{ from: alice, nonce: 2n, effectiveGasPrice: 9n },
+				{ from: bob, nonce: 0n, effectiveGasPrice: 1n, gas: 42_000n, gasUsed: 42_000n },
+			],
+			mined: [0, 3],
+		},
+	]
+
+	for (const { name, gasLimit = genesisBlock.gasLimit, txs: overrides, mined } of orderingCases) {
+		it.effect(`manual mine ${name}`, () =>
+			Effect.gen(function* () {
+				const mining = yield* MiningService
+				const txPool = yield* TxPoolService
+				yield* mining.setAutomine(false)
+
+				const txs = overrides.map((override, index) =>
+					makeTx({ ...override, hash: `0x${String(index).padStart(64, "0")}` }),
+				)
+				for (const tx of txs) {
+					yield* txPool.addTransaction(tx)
+				}
+
+				const blocks = yield* mining.mine(1, { gasLimit })
+
+				const minedIndices = blocks[0]?.transactionHashes?.map((hash) => txs.findIndex((tx) => tx.hash === hash))
+				expect(minedIndices).toEqual(mined)
+
+				// Everything left out of the block stays pending.
+				const pending = yield* txPool.getPendingHashes()
+				const heldBack = txs.filter((_, index) => !mined.includes(index)).map((tx) => tx.hash)
+				expect([...pending].sort()).toEqual(heldBack)
+			}).pipe(Effect.provide(MiningTestLayer)),
+		)
+	}
+
+	it.effect("mine(1) ranks different senders by descending gas price", () =>
 		Effect.gen(function* () {
 			const mining = yield* MiningService
 			const txPool = yield* TxPoolService
@@ -209,6 +345,7 @@ describe("MiningService", () => {
 				nonce: 0n,
 			})
 			const highFeeTx = makeTx({
+				from: `0x${"33".repeat(20)}`,
 				hash: `0x${"02".repeat(32)}`,
 				gasPrice: 5_000_000_000n,
 				effectiveGasPrice: 5_000_000_000n,
