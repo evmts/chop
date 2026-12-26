@@ -36,6 +36,18 @@ export interface ExecuteResult {
 	 * Nothing is persisted by the EVM; transaction callers commit these and eth_call drops them.
 	 */
 	readonly storageWrites?: readonly StorageWrite[]
+	/** Logs emitted by a successful execution, in emission order. Omitted when there are none. */
+	readonly logs?: readonly ExecutionLog[]
+}
+
+/** Log entry emitted by LOG0..LOG4 during execution. */
+export interface ExecutionLog {
+	/** Emitting contract address (20 bytes). */
+	readonly address: Uint8Array
+	/** Zero to four topics (32 bytes each). */
+	readonly topics: readonly Uint8Array[]
+	/** Unindexed log data. */
+	readonly data: Uint8Array
 }
 
 /** Final value written to one storage slot during execution. */
@@ -457,6 +469,43 @@ const codeCopy = (stack: bigint[], memory: Uint8Array, bytecode: Uint8Array): bi
 	return 3n + 3n * ((size + 31n) / 32n)
 }
 
+// Both the interpreter and trace charge the topic-dependent base plus emitted data.
+const logGasCost = (opcode: number, size: bigint): bigint => (OPCODE_GAS_COSTS[opcode] ?? 0n) + 8n * size
+
+/**
+ * LOG0..LOG4: pop offset, size and `topicCount` topics; append a log with a copy of
+ * memory[offset..offset+size). Returns the gas charged, or an error message for
+ * underflow or out-of-range memory.
+ */
+const emitLog = (
+	opcode: number,
+	stack: bigint[],
+	memory: Uint8Array,
+	logs: ExecutionLog[],
+	address: Uint8Array | undefined,
+): bigint | string => {
+	const topicCount = opcode - 0xa0
+	const offset = stack.pop()
+	const size = stack.pop()
+	if (offset === undefined || size === undefined || stack.length < topicCount) {
+		return `LOG${topicCount}: stack underflow`
+	}
+	if (size > 0n && offset + size > BigInt(memory.length)) {
+		return `LOG${topicCount}: memory out of range`
+	}
+	const topics = stack
+		.splice(stack.length - topicCount, topicCount)
+		.reverse()
+		.map(bigintToBytes32)
+	const data = size === 0n ? new Uint8Array(0) : memory.slice(Number(offset), Number(offset + size))
+	logs.push({ address: address ?? new Uint8Array(20), topics, data })
+	return logGasCost(opcode, size)
+}
+
+/** Spread into a success result to omit the logs field when no event was emitted. */
+const logsOf = (logs: readonly ExecutionLog[]): { readonly logs?: readonly ExecutionLog[] } =>
+	logs.length === 0 ? {} : { logs }
+
 /** Spread into a success result so storageWrites appears only when a slot was written. */
 const storageWritesOf = (
 	storage: ReadonlyMap<bigint, bigint>,
@@ -510,6 +559,7 @@ export const collectValidJumpDests = (bytecode: Uint8Array): Set<number> => {
  * - 0x57 JUMPI
  * - 0x5b JUMPDEST
  * - 0x60 PUSH1
+ * - 0xa0..0xa4 LOG0..LOG4
  * - 0xf3 RETURN
  * - 0xfd REVERT
  */
@@ -523,6 +573,7 @@ const runMiniEvm = (
 		const memory = new Uint8Array(4096)
 		// Slot → value written by SSTORE during this execution
 		const storage = new Map<bigint, bigint>()
+		const logs: ExecutionLog[] = []
 		const validJumpDests = collectValidJumpDests(bytecode)
 		const gasLimit = params.gas ?? 10_000_000n
 		let pc = 0
@@ -536,7 +587,13 @@ const runMiniEvm = (
 			switch (opcode) {
 				case 0x00: {
 					// STOP
-					return { success: true, output: new Uint8Array(0), gasUsed, ...storageWritesOf(storage, params.address) }
+					return {
+						success: true,
+						output: new Uint8Array(0),
+						gasUsed,
+						...storageWritesOf(storage, params.address),
+						...logsOf(logs),
+					}
 				}
 
 				case 0x31: {
@@ -690,6 +747,21 @@ const runMiniEvm = (
 					break
 				}
 
+				case 0xa0:
+				case 0xa1:
+				case 0xa2:
+				case 0xa3:
+				case 0xa4: {
+					// LOG0..LOG4 (reported to the caller, not persisted)
+					const cost = emitLog(opcode, stack, memory, logs, params.address)
+					if (typeof cost === "string") {
+						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
+					}
+					pc++
+					gasUsed += cost
+					break
+				}
+
 				case 0xf3: {
 					// RETURN
 					const retOffset = stack.pop()
@@ -700,7 +772,7 @@ const runMiniEvm = (
 					const start = Number(retOffset)
 					const end = start + Number(retSize)
 					const output = new Uint8Array(memory.buffer.slice(start, end))
-					return { success: true, output, gasUsed, ...storageWritesOf(storage, params.address) }
+					return { success: true, output, gasUsed, ...storageWritesOf(storage, params.address), ...logsOf(logs) }
 				}
 
 				case 0xfd: {
@@ -728,7 +800,13 @@ const runMiniEvm = (
 		}
 
 		// Fell off end of bytecode — implicit STOP
-		return { success: true, output: new Uint8Array(0), gasUsed, ...storageWritesOf(storage, params.address) }
+		return {
+			success: true,
+			output: new Uint8Array(0),
+			gasUsed,
+			...storageWritesOf(storage, params.address),
+			...logsOf(logs),
+		}
 	})
 
 // ---------------------------------------------------------------------------
@@ -749,6 +827,7 @@ const runMiniEvmWithTrace = (
 		const memory = new Uint8Array(4096)
 		// Slot → value written by SSTORE during this execution
 		const storage = new Map<bigint, bigint>()
+		const logs: ExecutionLog[] = []
 		const validJumpDests = collectValidJumpDests(bytecode)
 		const structLogs: StructLog[] = []
 		let pc = 0
@@ -760,7 +839,9 @@ const runMiniEvmWithTrace = (
 
 		/** Record a StructLog entry for the current opcode before executing it. */
 		const recordLog = (opcode: number): void => {
-			const gasCost = OPCODE_GAS_COSTS[opcode] ?? 0n
+			// LOG pops the offset first, then the size.
+			const gasCost =
+				opcode >= 0xa0 && opcode <= 0xa4 ? logGasCost(opcode, stack.at(-2) ?? 0n) : (OPCODE_GAS_COSTS[opcode] ?? 0n)
 			structLogs.push({
 				pc,
 				op: OPCODE_NAMES[opcode] ?? `UNKNOWN(0x${opcode.toString(16)})`,
@@ -790,6 +871,7 @@ const runMiniEvmWithTrace = (
 						gasUsed,
 						structLogs,
 						...storageWritesOf(storage, params.address),
+						...logsOf(logs),
 					}
 				}
 
@@ -944,6 +1026,21 @@ const runMiniEvmWithTrace = (
 					break
 				}
 
+				case 0xa0:
+				case 0xa1:
+				case 0xa2:
+				case 0xa3:
+				case 0xa4: {
+					// LOG0..LOG4 (reported to the caller, not persisted)
+					const cost = emitLog(opcode, stack, memory, logs, params.address)
+					if (typeof cost === "string") {
+						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
+					}
+					pc++
+					gasUsed += cost
+					break
+				}
+
 				case 0xf3: {
 					// RETURN
 					const retOffset = stack.pop()
@@ -954,7 +1051,14 @@ const runMiniEvmWithTrace = (
 					const start = Number(retOffset)
 					const end = start + Number(retSize)
 					const output = new Uint8Array(memory.buffer.slice(start, end))
-					return { success: true, output, gasUsed, structLogs, ...storageWritesOf(storage, params.address) }
+					return {
+						success: true,
+						output,
+						gasUsed,
+						structLogs,
+						...storageWritesOf(storage, params.address),
+						...logsOf(logs),
+					}
 				}
 
 				case 0xfd: {
@@ -988,6 +1092,7 @@ const runMiniEvmWithTrace = (
 			gasUsed,
 			structLogs,
 			...storageWritesOf(storage, params.address),
+			...logsOf(logs),
 		}
 	})
 
@@ -999,7 +1104,7 @@ const runMiniEvmWithTrace = (
  * Test layer using a pure TypeScript mini EVM interpreter.
  * No WASM binary required. Supports STOP, ADD, BALANCE (async), CALLDATASIZE,
  * CODECOPY, MLOAD, MSTORE, SLOAD (async), SSTORE, JUMPI, JUMPDEST, PUSH1,
- * RETURN, and REVERT.
+ * LOG0..LOG4, RETURN, and REVERT.
  */
 export const EvmWasmTest: Layer.Layer<EvmWasmService, never, never> = Layer.scoped(
 	EvmWasmService,
@@ -1018,9 +1123,7 @@ export const EvmWasmTest: Layer.Layer<EvmWasmService, never, never> = Layer.scop
  * Create a test layer that tracks whether cleanup was called.
  * Used for verifying acquireRelease lifecycle semantics.
  */
-export const makeEvmWasmTestWithCleanup = (tracker: {
-	cleaned: boolean
-}): Layer.Layer<EvmWasmService, never, never> =>
+export const makeEvmWasmTestWithCleanup = (tracker: { cleaned: boolean }): Layer.Layer<EvmWasmService, never, never> =>
 	Layer.scoped(
 		EvmWasmService,
 		Effect.gen(function* () {

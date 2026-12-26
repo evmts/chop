@@ -181,6 +181,55 @@ describe("anvilSetStorageAt procedure", () => {
 			expect(result).toBe(true)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
+
+	const word = (digits: string) => `0x${digits.toLowerCase().padStart(64, "0")}`
+
+	for (const digits of ["0", "1", "02", "aBc", "f".repeat(63), "f".repeat(64)]) {
+		it.effect(`resolves slot 0x${digits} to its 32-byte form`, () =>
+			Effect.gen(function* () {
+				const node = yield* TevmNodeService
+				const slot = `0x${digits}`
+
+				expect(yield* anvilSetStorageAt(node)([TEST_ADDR, slot, "0x2a"])).toBe(true)
+				expect(yield* ethGetStorageAt(node)([TEST_ADDR, word(digits)])).toBe(word("2a"))
+
+				expect(yield* anvilSetStorageAt(node)([TEST_ADDR, word(digits), "0x2b"])).toBe(true)
+				expect(yield* ethGetStorageAt(node)([TEST_ADDR, slot])).toBe(word("2b"))
+			}).pipe(Effect.provide(TevmNode.LocalTest())),
+		)
+	}
+
+	const invalidSlots = [
+		["non-string", 1],
+		["null", null],
+		["empty string", ""],
+		["prefix without digits", "0x"],
+		["missing prefix", "1"],
+		["64 digits without prefix", "0".repeat(64)],
+		["non-hex digit", "0xg"],
+		["non-hex digit after a valid digit", "0x0g"],
+		["trailing whitespace", "0x1 "],
+		["65 zero digits", `0x${"0".repeat(65)}`],
+		["65 digits above the 256-bit range", `0x1${"0".repeat(64)}`],
+	] as const
+
+	for (const [label, slot] of invalidSlots) {
+		it.effect(`rejects invalid slot without changing state: ${label}`, () =>
+			Effect.gen(function* () {
+				const node = yield* TevmNodeService
+				yield* anvilSetStorageAt(node)([TEST_ADDR, word("0"), "0x2a"])
+				const before = yield* anvilDumpState(node)([])
+
+				const setError = yield* anvilSetStorageAt(node)([TEST_ADDR, slot, "0x2b"]).pipe(Effect.flip)
+				const getError = yield* ethGetStorageAt(node)([TEST_ADDR, slot]).pipe(Effect.flip)
+
+				expect(setError._tag).toBe("InvalidParamsError")
+				expect(getError._tag).toBe("InvalidParamsError")
+				expect(yield* anvilDumpState(node)([])).toEqual(before)
+				expect(yield* ethGetStorageAt(node)([TEST_ADDR, word("0")])).toBe(word("2a"))
+			}).pipe(Effect.provide(TevmNode.LocalTest())),
+		)
+	}
 })
 
 // ---------------------------------------------------------------------------

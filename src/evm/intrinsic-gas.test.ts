@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { expect } from "vitest"
-import { type IntrinsicGasParams, calculateIntrinsicGas } from "./intrinsic-gas.js"
+import { calculateIntrinsicGas, type IntrinsicGasParams } from "./intrinsic-gas.js"
 import type { ReleaseSpecShape } from "./release-spec.js"
 
 // ---------------------------------------------------------------------------

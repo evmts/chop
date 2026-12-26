@@ -2,7 +2,7 @@ import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
-import { type TransactionDetail, filterTransactions, getTransactionsData } from "./transactions-data.js"
+import { filterTransactions, getTransactionsData, type TransactionDetail } from "./transactions-data.js"
 
 describe("transactions-data", () => {
 	describe("getTransactionsData", () => {

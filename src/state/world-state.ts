@@ -8,6 +8,11 @@ import { type JournalEntry, JournalLive, JournalService } from "./journal.js"
 // Types
 // ---------------------------------------------------------------------------
 
+interface DeletedAccount {
+	readonly account: Account
+	readonly slots: Map<string, bigint> | undefined
+}
+
 /** Opaque snapshot handle — delegates to JournalSnapshot. */
 export type WorldStateSnapshot = number
 
@@ -72,7 +77,11 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 			Effect.sync(() => {
 				if (entry.key.startsWith("account:")) {
 					const addr = entry.key.slice(8)
-					if (entry.previousValue === null) {
+					if (entry.tag === "Delete") {
+						const { account, slots } = entry.previousValue as DeletedAccount
+						accounts.set(addr, account)
+						if (slots !== undefined) storage.set(addr, slots)
+					} else if (entry.previousValue === null) {
 						accounts.delete(addr)
 						storage.delete(addr)
 					} else {
@@ -115,7 +124,8 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 					if (previous !== null) {
 						yield* journal.append({
 							key: `account:${address}`,
-							previousValue: previous,
+							// The detached map stays untouched when the address is re-created.
+							previousValue: { account: previous, slots: storage.get(address) } satisfies DeletedAccount,
 							tag: "Delete",
 						})
 						accounts.delete(address)

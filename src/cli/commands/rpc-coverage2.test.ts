@@ -19,11 +19,11 @@ import { hexToBytes } from "../../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
 import {
-	InvalidRpcParamsError,
-	SendTransactionError,
 	callHandler,
 	estimateHandler,
+	InvalidRpcParamsError,
 	rpcGenericHandler,
+	SendTransactionError,
 	sendHandler,
 } from "./rpc.js"
 

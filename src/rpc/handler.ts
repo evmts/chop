@@ -56,7 +56,14 @@ const handleSingleRequest =
 			return makeSuccessResponse(request.id, result)
 		}).pipe(
 			Effect.catchAll((error: RpcError) =>
-				Effect.succeed(makeErrorResponse(extractId(json), rpcErrorCode(error), rpcErrorMessage(error))),
+				Effect.succeed(
+					makeErrorResponse(
+						extractId(json),
+						rpcErrorCode(error),
+						rpcErrorMessage(error),
+						error._tag === "CallRevertedError" ? error.data : undefined,
+					),
+				),
 			),
 			// Catch defects (unexpected throws) to prevent server crashes
 			Effect.catchAllDefect((defect) =>

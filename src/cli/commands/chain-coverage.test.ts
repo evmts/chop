@@ -5,11 +5,11 @@ import { expect } from "vitest"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
 import {
-	InvalidBlockIdError,
 	baseFeeHandler,
 	blockHandler,
 	findBlockHandler,
 	gasPriceHandler,
+	InvalidBlockIdError,
 	logsHandler,
 	parseBlockId,
 	receiptHandler,

@@ -19,7 +19,7 @@ import {
 	sendTransactionHandler,
 } from "../handlers/index.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
+import { CallRevertedError, InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
 import { serializeBlock, serializeLog, serializeTransaction } from "./helpers.js"
 
 // ---------------------------------------------------------------------------
@@ -32,19 +32,24 @@ export const bigintToHex = (n: bigint): string => `0x${n.toString(16)}`
 /** Convert bigint to 32-byte zero-padded 0x-prefixed hex. */
 export const bigintToHex32 = (n: bigint): string => `0x${n.toString(16).padStart(64, "0")}`
 
+/** RPC quantities and padded keys address the same 32-byte storage slot. */
+export const parseStorageSlot = (slot: unknown): Effect.Effect<string, InvalidParamsError> => {
+	if (typeof slot !== "string" || !/^0x[0-9a-fA-F]{1,64}$/.test(slot)) {
+		return Effect.fail(new InvalidParamsError({ message: "Storage slot must be 0x followed by 1 to 64 hex digits" }))
+	}
+	return Effect.succeed(`0x${slot.slice(2).padStart(64, "0")}`)
+}
+
 // ---------------------------------------------------------------------------
 // Procedure type — each takes params array, returns hex string
 // ---------------------------------------------------------------------------
 
 /** A JSON-RPC procedure: takes params array, returns a JSON-serializable result. */
 export type ProcedureResult =
-	| string
-	| boolean
-	| readonly string[]
-	| readonly Record<string, unknown>[]
-	| Record<string, unknown>
-	| null
-export type Procedure = (params: readonly unknown[]) => Effect.Effect<ProcedureResult, InternalError>
+	string | boolean | readonly string[] | readonly Record<string, unknown>[] | Record<string, unknown> | null
+export type Procedure = (
+	params: readonly unknown[],
+) => Effect.Effect<ProcedureResult, InternalError | CallRevertedError | InvalidParamsError>
 
 // ---------------------------------------------------------------------------
 // Procedures
@@ -62,6 +67,22 @@ export const ethBlockNumber =
 	(_params) =>
 		wrapErrors(blockNumberHandler(node)().pipe(Effect.map(bigintToHex)))
 
+// Accept both JSON-RPC names for the same bytes. A conflicting pair must
+// fail before a transaction reaches the node or changes its nonce.
+export const transactionData = ({
+	data,
+	input,
+}: Record<string, unknown>): Effect.Effect<{ data?: string }, InvalidParamsError> => {
+	if ((data != null && typeof data !== "string") || (input != null && typeof input !== "string")) {
+		return Effect.fail(new InvalidParamsError({ message: "data and input must be hex strings" }))
+	}
+	if (data != null && input != null && data.toLowerCase() !== input.toLowerCase()) {
+		return Effect.fail(new InvalidParamsError({ message: "data and input must contain the same bytes" }))
+	}
+	const bytes = data ?? input
+	return Effect.succeed(bytes == null ? {} : { data: bytes })
+}
+
 /** eth_call → hex return data from EVM execution. */
 export const ethCall =
 	(node: TevmNodeShape): Procedure =>
@@ -69,14 +90,18 @@ export const ethCall =
 		wrapErrors(
 			Effect.gen(function* () {
 				const callObj = (params[0] ?? {}) as Record<string, unknown>
-				const result = yield* callHandler(node)({
+				return yield* callHandler(node)({
 					...(typeof callObj.to === "string" ? { to: callObj.to } : {}),
 					...(typeof callObj.from === "string" ? { from: callObj.from } : {}),
-					...(typeof callObj.data === "string" ? { data: callObj.data } : {}),
+					...(yield* transactionData(callObj)),
 					...(callObj.value !== undefined ? { value: BigInt(callObj.value as string) } : {}),
 					...(callObj.gas !== undefined ? { gas: BigInt(callObj.gas as string) } : {}),
 				})
-				return bytesToHex(result.output)
+			}),
+		).pipe(
+			Effect.flatMap((result) => {
+				const data = bytesToHex(result.output)
+				return result.success ? Effect.succeed(data) : Effect.fail(new CallRevertedError({ data }))
 			}),
 		)
 
@@ -108,14 +133,12 @@ export const ethGetCode =
 export const ethGetStorageAt =
 	(node: TevmNodeShape): Procedure =>
 	(params) =>
-		wrapErrors(
-			Effect.gen(function* () {
-				const address = params[0] as string
-				const slot = params[1] as string
-				const value = yield* getStorageAtHandler(node)({ address, slot })
-				return bigintToHex32(value)
-			}),
-		)
+		Effect.gen(function* () {
+			const slot = yield* parseStorageSlot(params[1])
+			const address = params[0] as string
+			const value = yield* wrapErrors(getStorageAtHandler(node)({ address, slot }))
+			return bigintToHex32(value)
+		})
 
 /** eth_getTransactionCount → hex nonce (minimal). */
 export const ethGetTransactionCount =
@@ -153,7 +176,7 @@ export const ethSendTransaction =
 						? { maxPriorityFeePerGas: BigInt(txObj.maxPriorityFeePerGas as string) }
 						: {}),
 					...(txObj.nonce !== undefined ? { nonce: BigInt(txObj.nonce as string) } : {}),
-					...(typeof txObj.data === "string" ? { data: txObj.data } : {}),
+					...(yield* transactionData(txObj)),
 				})
 				return result.hash
 			}),
@@ -299,7 +322,7 @@ export const ethEstimateGas =
 				const gas = yield* estimateGasHandler(node)({
 					...(typeof callObj.to === "string" ? { to: callObj.to } : {}),
 					...(typeof callObj.from === "string" ? { from: callObj.from } : {}),
-					...(typeof callObj.data === "string" ? { data: callObj.data } : {}),
+					...(yield* transactionData(callObj)),
 					...(callObj.value !== undefined ? { value: BigInt(callObj.value as string) } : {}),
 					...(callObj.gas !== undefined ? { gas: BigInt(callObj.gas as string) } : {}),
 				})

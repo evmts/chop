@@ -5,7 +5,7 @@ import { mineHandler, setAutomineHandler, setIntervalMiningHandler } from "../ha
 import { revertHandler, snapshotHandler } from "../handlers/snapshot.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { wrapErrors } from "./errors.js"
-import { type Procedure, bigintToHex } from "./eth.js"
+import { bigintToHex, type Procedure } from "./eth.js"
 
 // ---------------------------------------------------------------------------
 // Procedures

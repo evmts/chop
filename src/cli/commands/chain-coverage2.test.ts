@@ -5,15 +5,15 @@ import { expect } from "vitest"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
 import {
-	InvalidBlockIdError,
-	InvalidTimestampError,
-	ReceiptNotFoundError,
-	TransactionNotFoundError,
 	blockHandler,
 	findBlockHandler,
+	InvalidBlockIdError,
+	InvalidTimestampError,
 	logsHandler,
 	parseBlockId,
+	ReceiptNotFoundError,
 	receiptHandler,
+	TransactionNotFoundError,
 	txHandler,
 } from "./chain.js"
 import { sendHandler } from "./rpc.js"

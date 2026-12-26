@@ -1,10 +1,10 @@
 // MCP runtime — bridges Effect handlers to async MCP tool handlers.
 // Provides lazy TevmNode lifecycle for node-dependent tools.
 
-import { Effect, ManagedRuntime } from "effect"
 import type { Layer } from "effect"
-import { TevmNode, TevmNodeService } from "../node/index.js"
+import { Effect, ManagedRuntime } from "effect"
 import type { TevmNodeShape } from "../node/index.js"
+import { TevmNode, TevmNodeService } from "../node/index.js"
 
 // ---------------------------------------------------------------------------
 // McpRuntime interface
