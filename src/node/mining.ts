@@ -95,6 +95,9 @@ const computeTimestamp = (parent: Block, options: BlockBuildOptions, isFirstBloc
 	return adjusted > parent.timestamp ? adjusted : parent.timestamp + 1n
 }
 
+/** Use the same height-based identifier for initial and subsequently mined headers. */
+export const syntheticBlockHash = (height: bigint): string => `0x${(height + 1n).toString(16).padStart(64, "0")}`
+
 /** Build a single block from pending transactions. */
 const buildBlock = (
 	parent: Block,
@@ -130,8 +133,7 @@ const buildBlock = (
 	// 4. Compute timestamp
 	const blockTimestamp = computeTimestamp(parent, options, isFirstBlock)
 
-	// 5. Synthetic hashes start at 1 for genesis. Keep every height in its own slot.
-	const blockHash = `0x${(blockNumber + 1n).toString(16).padStart(64, "0")}`
+	const blockHash = syntheticBlockHash(blockNumber)
 	const block: Block = {
 		hash: blockHash,
 		parentHash: parent.hash,

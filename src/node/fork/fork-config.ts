@@ -53,7 +53,9 @@ const parseHexBigint = (value: unknown, label: string): Effect.Effect<bigint, Fo
 	Effect.try({
 		try: () => {
 			if (typeof value !== "string") throw new Error(`expected hex string, got ${typeof value}`)
-			return BigInt(value)
+			const parsed = BigInt(value)
+			if (parsed < 0n) throw new Error("expected a nonnegative quantity")
+			return parsed
 		},
 		catch: (e) => new ForkDataError({ message: `Failed to parse ${label}: ${e}` }),
 	})
@@ -70,6 +72,8 @@ export const resolveForkConfig = (
 	Effect.gen(function* () {
 		// If block number is provided, only need chain ID
 		if (options.blockNumber !== undefined) {
+			if (options.blockNumber < 0n)
+				return yield* Effect.fail(new ForkDataError({ message: "Fork height must be nonnegative" }))
 			const rawChainId = yield* transport
 				.request("eth_chainId", [])
 				.pipe(

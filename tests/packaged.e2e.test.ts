@@ -697,3 +697,68 @@ it("anvil_reset restores the funded devnet and discards prior chain state", { ti
 		await node.stop()
 	}
 })
+
+it("inherits the upstream chain ID and height unless --chain-id overrides the ID", { timeout: 45_000 }, async () => {
+	const children: ReturnType<typeof start>[] = []
+	const launch = async (...args: string[]) => {
+		const child = start(process.execPath, [cli, "node", "--port", "0", ...args])
+		children.push(child)
+		const listening = await child.waitFor(/Listening on (http:\/\/127\.0\.0\.1:\d+)/)
+		return String(listening[1])
+	}
+	const hex = (n: number) => `0x${n.toString(16)}`
+	const to = `0x${"42".repeat(20)}`
+
+	const mine = async (url: string) => {
+		const [from] = (await rpc(url, "eth_accounts")) as [string]
+		const hash = await rpc(url, "eth_sendTransaction", [{ from, to, value: "0x1" }])
+		return rpc(url, "eth_getTransactionReceipt", [hash])
+	}
+	const expectHead = async (url: string, height: number) => {
+		expect(await rpc(url, "eth_blockNumber")).toBe(hex(height))
+	}
+	const block = async (url: string, height: number) =>
+		(await rpc(url, "eth_getBlockByNumber", [hex(height), false])) as { hash: string }
+	try {
+		const upstream = await launch("--chain-id", "8453")
+		expect(await rpc(upstream, "eth_chainId")).toBe("0x2105")
+		await rpc(upstream, "anvil_mine", ["0x4"])
+		await expectHead(upstream, 4)
+
+		const forks = [
+			{ args: ["--fork-block-number", "3"], height: 3, chainId: 8453 },
+			{ args: ["--chain-id", "777"], height: 4, chainId: 777 },
+		]
+		for (const { args, height, chainId } of forks) {
+			const fork = await launch("--fork-url", upstream, ...args)
+			expect(await rpc(fork, "eth_chainId")).toBe(hex(chainId))
+			expect(await rpc(fork, "net_version")).toBe(String(chainId))
+			await expectHead(fork, height)
+
+			// The first local block links to the local fork header, and the second links to the first.
+			const snapshot = await rpc(fork, "evm_snapshot")
+			const receipt = await mine(fork)
+			await rpc(fork, "evm_mine")
+			await expectHead(fork, height + 2)
+			const parent = await block(fork, height)
+			expect(await rpc(fork, "eth_getBlockByNumber", ["earliest", false])).toEqual(parent)
+			expect(await rpc(fork, "eth_getBlockByNumber", [hex(height - 1), false])).toBeNull()
+			const first = await block(fork, height + 1)
+			const second = await block(fork, height + 2)
+			expect(receipt).toMatchObject({ blockNumber: hex(height + 1), blockHash: first.hash, status: "0x1" })
+			expect(first).toMatchObject({ number: hex(height + 1), parentHash: parent.hash })
+			expect(second).toMatchObject({ number: hex(height + 2), parentHash: first.hash })
+
+			// Revert and reset both return to the fork height.
+			expect(await rpc(fork, "evm_revert", [snapshot])).toBe(true)
+			await expectHead(fork, height)
+			await mine(fork)
+			await expectHead(fork, height + 1)
+			expect(await rpc(fork, "anvil_reset")).toBeNull()
+			await expectHead(fork, height)
+		}
+		await expectHead(upstream, 4)
+	} finally {
+		for (const child of children.reverse()) await child.stop()
+	}
+})

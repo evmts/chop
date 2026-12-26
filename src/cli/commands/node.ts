@@ -26,8 +26,8 @@ const portOption = Options.integer("port").pipe(
 )
 
 const chainIdOption = Options.integer("chain-id").pipe(
-	Options.withDescription("Chain ID for the local devnet"),
-	Options.withDefault(31337),
+	Options.withDescription("Chain ID (default: 31337 locally, upstream chain ID when forking)"),
+	Options.optional,
 )
 
 const accountsOption = Options.integer("accounts").pipe(
@@ -165,9 +165,7 @@ export const startNodeServer = (
 				server: { ...server, close },
 				accounts: node.accounts,
 				close,
-				...(options.forkUrl !== undefined && options.forkBlockNumber !== undefined
-					? { forkBlockNumber: options.forkBlockNumber }
-					: {}),
+				...(node.forkBlockNumber !== undefined ? { forkBlockNumber: node.forkBlockNumber } : {}),
 			}
 		}).pipe(Effect.onError(() => dispose))
 	})
@@ -196,16 +194,20 @@ export const nodeCommand = Command.make(
 			const forkUrlValue = forkUrl._tag === "Some" ? forkUrl.value : undefined
 			const forkBlockValue = forkBlockNumber._tag === "Some" ? BigInt(forkBlockNumber.value) : undefined
 
-			const { server, accounts } = yield* startNodeServer({
+			const {
+				server,
+				accounts,
+				forkBlockNumber: resolvedHeight,
+			} = yield* startNodeServer({
 				port,
-				chainId: BigInt(chainId),
+				...(chainId._tag === "Some" ? { chainId: BigInt(chainId.value) } : {}),
 				accounts: accountsCount,
 				...(forkUrlValue !== undefined ? { forkUrl: forkUrlValue } : {}),
 				...(forkBlockValue !== undefined ? { forkBlockNumber: forkBlockValue } : {}),
 			})
 
 			// Print startup banner
-			yield* Console.log(formatBanner(server.port, accounts, forkUrlValue, forkBlockValue))
+			yield* Console.log(formatBanner(server.port, accounts, forkUrlValue, resolvedHeight))
 
 			// Block until interrupted (Ctrl+C)
 			yield* Effect.never.pipe(

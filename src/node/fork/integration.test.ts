@@ -13,8 +13,12 @@ import { describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { expect } from "vitest"
 import { bytesToBigint, hexToBytes } from "../../evm/conversions.js"
+import { ethGetFilterChanges, ethNewBlockFilter } from "../../procedures/eth.js"
+import { methodRouter } from "../../procedures/router.js"
 import { EMPTY_CODE_HASH } from "../../state/account.js"
-import { TevmNode, TevmNodeService } from "../index.js"
+import { getBlocksData } from "../../tui/views/blocks-data.js"
+import { getSettingsData } from "../../tui/views/settings-data.js"
+import { TevmNode, TevmNodeService, type TevmNodeShape } from "../index.js"
 import { type HttpTransportApi, HttpTransportService } from "./http-transport.js"
 
 // ---------------------------------------------------------------------------
@@ -276,6 +280,172 @@ describe("Fork mode — test accounts", () => {
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			expect(node.chainId).toBe(1n)
+		}).pipe(Effect.provide(ForkTestLayer)),
+	)
+})
+
+describe("Fork height in the UI and block filters", () => {
+	for (const height of [0n, 18_000_000n]) {
+		it.effect(`keeps the fork point at ${height} after mining`, () =>
+			Effect.gen(function* () {
+				const node = yield* TevmNodeService
+				const filter = yield* ethNewBlockFilter(node)([])
+				expect(yield* ethGetFilterChanges(node)([filter])).toEqual([])
+				const [block] = yield* node.mining.mine()
+				expect(yield* ethGetFilterChanges(node)([filter])).toEqual([block?.hash])
+				expect(yield* ethGetFilterChanges(node)([filter])).toEqual([])
+				expect((yield* getSettingsData(node)).forkBlock).toBe(height)
+				expect((yield* getBlocksData(node)).blocks.map((b) => b.number)).toEqual([height + 1n, height])
+				expect((yield* Effect.flip(node.regenerateAccounts()))._tag).toBe("AccountRegenerationError")
+			}).pipe(Effect.provide(TevmNode.ForkTestWithTransport({ blockNumber: height }, mockTransportLayer))),
+		)
+	}
+})
+
+const FORK_ANCHOR = 18_000_000n // Must match the ForkTestLayer pin
+const MAX_BLOCK_LOOKUPS = 2
+
+const toRpcHex = (value: bigint): string => `0x${value.toString(16)}`
+
+/** Copy the node facade, but die on the first block lookup past the budget. */
+const withLookupBudget = (node: TevmNodeShape, maxLookups: number): TevmNodeShape => {
+	let lookups = 0
+	const getBlockByNumber: TevmNodeShape["blockchain"]["getBlockByNumber"] = (blockNumber) =>
+		Effect.suspend(() => {
+			lookups += 1
+			return lookups > maxLookups
+				? Effect.die(new Error(`Exceeded ${maxLookups} block lookups at block ${blockNumber}`))
+				: node.blockchain.getBlockByNumber(blockNumber)
+		})
+	return { ...node, blockchain: { ...node.blockchain, getBlockByNumber } }
+}
+
+describe("Fork mode at the pinned block", () => {
+	it.effect("starts at the pinned height and resolves earliest to the anchor", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const rpc = methodRouter(node)
+			const anchor = yield* node.blockchain.getHead()
+
+			expect(anchor.number).toBe(FORK_ANCHOR)
+			expect(yield* rpc("eth_blockNumber", [])).toBe(toRpcHex(FORK_ANCHOR))
+
+			const expected = { number: toRpcHex(FORK_ANCHOR), hash: anchor.hash }
+			expect(yield* rpc("eth_getBlockByNumber", ["latest", false])).toMatchObject(expected)
+			expect(yield* rpc("eth_getBlockByNumber", ["earliest", false])).toMatchObject(expected)
+		}).pipe(Effect.provide(ForkTestLayer)),
+	)
+
+	it.effect("returns null for blocks before the anchor", () =>
+		Effect.gen(function* () {
+			const rpc = methodRouter(yield* TevmNodeService)
+
+			expect(yield* rpc("eth_getBlockByNumber", [toRpcHex(FORK_ANCHOR - 1n), false])).toBeNull()
+			expect(yield* rpc("eth_getBlockByNumber", ["0x0", false])).toBeNull()
+		}).pipe(Effect.provide(ForkTestLayer)),
+	)
+
+	it.effect("links mined blocks back to the anchor", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const rpc = methodRouter(node)
+			const anchor = yield* node.blockchain.getHead()
+
+			yield* rpc("evm_mine", [])
+			const first = yield* node.blockchain.getHead()
+			yield* rpc("evm_mine", [])
+			const second = yield* node.blockchain.getHead()
+
+			expect(first.number).toBe(FORK_ANCHOR + 1n)
+			expect(first.parentHash).toBe(anchor.hash)
+			expect(first.hash).not.toBe(anchor.hash)
+			expect(second.number).toBe(FORK_ANCHOR + 2n)
+			expect(second.parentHash).toBe(first.hash)
+
+			expect(yield* rpc("eth_getBlockByNumber", ["earliest", false])).toMatchObject({
+				number: toRpcHex(FORK_ANCHOR),
+				hash: anchor.hash,
+			})
+		}).pipe(Effect.provide(ForkTestLayer)),
+	)
+
+	it.effect("rolls back to the snapshot head and mines on top of it", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const rpc = methodRouter(node)
+
+			yield* rpc("evm_mine", [])
+			const checkpoint = yield* node.blockchain.getHead()
+			const snapshotId = yield* rpc("evm_snapshot", [])
+
+			yield* rpc("evm_mine", [])
+			yield* rpc("evm_mine", [])
+			expect((yield* node.blockchain.getHead()).number).toBe(FORK_ANCHOR + 3n)
+
+			expect(yield* rpc("evm_revert", [snapshotId])).toBe(true)
+			const reverted = yield* node.blockchain.getHead()
+			expect(reverted.number).toBe(FORK_ANCHOR + 1n)
+			expect(reverted.hash).toBe(checkpoint.hash)
+
+			yield* rpc("evm_mine", [])
+			const replacement = yield* node.blockchain.getHead()
+			expect(replacement.number).toBe(FORK_ANCHOR + 2n)
+			expect(replacement.parentHash).toBe(checkpoint.hash)
+		}).pipe(Effect.provide(ForkTestLayer)),
+	)
+
+	it.effect("resets to the anchor and mines on top of it", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const rpc = methodRouter(node)
+			const anchor = yield* node.blockchain.getHead()
+
+			yield* rpc("evm_mine", [])
+			yield* rpc("evm_mine", [])
+			yield* node.reset()
+
+			const restored = yield* node.blockchain.getHead()
+			expect(restored.number).toBe(FORK_ANCHOR)
+			expect(restored.hash).toBe(anchor.hash)
+			expect(yield* rpc("eth_getBlockByNumber", [toRpcHex(FORK_ANCHOR + 1n), false])).toBeNull()
+			expect(yield* rpc("eth_getBlockByNumber", ["earliest", false])).toMatchObject({
+				number: toRpcHex(FORK_ANCHOR),
+				hash: anchor.hash,
+			})
+
+			yield* rpc("evm_mine", [])
+			const mined = yield* node.blockchain.getHead()
+			expect(mined.number).toBe(FORK_ANCHOR + 1n)
+			expect(mined.parentHash).toBe(anchor.hash)
+		}).pipe(Effect.provide(ForkTestLayer)),
+	)
+
+	it.effect("bounds block lookups for a large explicit log range", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			yield* methodRouter(node)("evm_mine", [])
+
+			const boundedRpc = methodRouter(withLookupBudget(node, MAX_BLOCK_LOOKUPS))
+			const logs = yield* boundedRpc("eth_getLogs", [{ fromBlock: "0x0", toBlock: "0xffffffffffff" }])
+
+			expect(logs).toEqual([])
+		}).pipe(Effect.provide(ForkTestLayer)),
+	)
+
+	it.effect("bounds feeHistory lookups and starts at the anchor", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			yield* methodRouter(node)("evm_mine", [])
+
+			const boundedRpc = methodRouter(withLookupBudget(node, MAX_BLOCK_LOOKUPS))
+			const history = yield* boundedRpc("eth_feeHistory", ["0x400", "latest", []])
+
+			// Two local blocks (anchor and mined), plus the projected next base fee.
+			expect(history).toMatchObject({
+				oldestBlock: toRpcHex(FORK_ANCHOR),
+				gasUsedRatio: [expect.any(Number), expect.any(Number)],
+				baseFeePerGas: [expect.any(String), expect.any(String), expect.any(String)],
+			})
 		}).pipe(Effect.provide(ForkTestLayer)),
 	)
 })
