@@ -176,6 +176,7 @@ export const MiningServiceLive: Layer.Layer<MiningService, never, BlockchainServ
 						// Mark included txs as mined + create receipts
 						let txIndex = 0
 						let cumulativeGas = 0n
+						let logIndex = 0 // block-wide, not per transaction
 						for (const tx of includedTxs) {
 							const txGas = tx.gasUsed ?? tx.gas
 							cumulativeGas += txGas
@@ -194,7 +195,15 @@ export const MiningServiceLive: Layer.Layer<MiningService, never, BlockchainServ
 								cumulativeGasUsed: cumulativeGas,
 								gasUsed: txGas,
 								contractAddress: tx.contractAddress ?? null,
-								logs: [],
+								logs: (tx.logs ?? []).map((log) => ({
+									...log,
+									blockNumber,
+									transactionHash: tx.hash,
+									transactionIndex: txIndex,
+									blockHash: block.hash,
+									logIndex: logIndex++,
+									removed: false,
+								})),
 								status: tx.status ?? 1,
 								effectiveGasPrice: tx.effectiveGasPrice ?? tx.gasPrice,
 								type: tx.type ?? 0,

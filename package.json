@@ -43,7 +43,7 @@
 		"test:coverage": "vitest run src/ --coverage",
 		"test:property": "vitest run tests/properties.test.ts",
 		"test:bench": "vitest run tests/benchmarks.test.ts",
-		"test:e2e": "bun run build && bash scripts/test-golden.sh && vitest run tests/packaged.e2e.test.ts && python3 scripts/test-tui.py && node scripts/check-package.mjs",
+		"test:e2e": "bun run build && bash scripts/test-golden.sh && vitest run tests/packaged.e2e.test.ts tests/fork-node.e2e.test.ts && python3 scripts/test-tui.py && node scripts/check-package.mjs",
 		"lint": "biome check src/ bin/ tests/",
 		"lint:fix": "biome check --write src/ bin/ tests/",
 		"format": "biome format --write src/ bin/ tests/",
