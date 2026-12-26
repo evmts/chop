@@ -143,3 +143,29 @@ it("matches padded calldata words and logical shifts in both execution modes", a
 		{ numRuns: 256 },
 	)
 })
+
+it("places top-level addresses into zero-extended words without swapping caller and target", async () => {
+	const addressBytes = fc.uint8Array({ minLength: 20, maxLength: 20 })
+	await fc.assert(
+		fc.asyncProperty(addressBytes, addressBytes, async (address, caller) => {
+			// Store ADDRESS, ORIGIN and CALLER at offsets 0, 32 and 64, then return 96 bytes.
+			const bytecode = Uint8Array.from(Buffer.from("305f52326020523360405260605ff3", "hex"))
+			const expected = new Uint8Array(96)
+			expected.set(address, 12)
+			expected.set(caller, 44)
+			expected.set(caller, 76)
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const evm = yield* EvmWasmService
+					const params = { bytecode, address, caller }
+					const plain = yield* evm.execute(params)
+					const traced = yield* evm.executeWithTrace(params, {})
+					expect(plain.output).toEqual(expected)
+					expect(traced.output).toEqual(expected)
+					expect(traced.gasUsed).toBe(plain.gasUsed)
+				}).pipe(Effect.provide(EvmWasmTest)),
+			)
+		}),
+		{ numRuns: 256 },
+	)
+})
