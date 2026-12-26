@@ -26,7 +26,7 @@ import {
 	anvilStopImpersonatingAccount,
 } from "./anvil.js"
 import { debugTraceBlockByHash, debugTraceBlockByNumber, debugTraceCall, debugTraceTransaction } from "./debug.js"
-import { type CallRevertedError, type InternalError, MethodNotFoundError } from "./errors.js"
+import { type CallRevertedError, type InternalError, type InvalidParamsError, MethodNotFoundError } from "./errors.js"
 import {
 	type Procedure,
 	type ProcedureResult,
@@ -194,7 +194,7 @@ export const methodRouter =
 	(
 		method: string,
 		params: readonly unknown[],
-	): Effect.Effect<ProcedureResult, MethodNotFoundError | InternalError | CallRevertedError> => {
+	): Effect.Effect<ProcedureResult, MethodNotFoundError | InternalError | CallRevertedError | InvalidParamsError> => {
 		const resolved = resolveMethodAlias(method)
 		const factory = methods[resolved]
 		if (!factory) {

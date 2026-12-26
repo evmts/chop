@@ -222,7 +222,7 @@ it("recompiles imported files and deploys each successful compile to Anvil", { t
 	}
 })
 
-describe("packaged node JSON-RPC input calldata alias", () => {
+describe("packaged node JSON-RPC calldata and storage", () => {
 	type Receipt = { status: string; contractAddress: string; gasUsed: string; logs: unknown[] }
 
 	const word = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
@@ -329,5 +329,44 @@ describe("packaged node JSON-RPC input calldata alias", () => {
 		const alias = await transact({ to: sizeReader, input: calldata })
 		expect(BigInt(legacy.gasUsed)).toBeGreaterThan(BigInt(empty.gasUsed))
 		expect(alias.gasUsed).toBe(legacy.gasUsed)
+	})
+
+	it("treats every spelling of a storage slot quantity as the same slot", async () => {
+		const contract = await deploy(sizeRuntime)
+		const maxSlot = `0x${"f".repeat(64)}`
+		// Write through one spelling, then read through every equivalent spelling.
+		const slots = [
+			{ write: word(0), reads: ["0x0", "0x00", word(0)], value: word(0xa0) },
+			{ write: "0x1", reads: [word(1), "0x01", "0x1"], value: word(0xa1) },
+			{ write: "0x000123", reads: ["0x123", "0x0123", word(0x123)], value: word(0xa2) },
+			{ write: maxSlot, reads: [maxSlot], value: word(0xa3) },
+		]
+		// Finish all writes before reading, so distinct slots that collapse into one also fail.
+		for (const { write, value } of slots) {
+			expect(await rpc(url, "anvil_setStorageAt", [contract, write, value]), `write ${write}`).toBe(true)
+		}
+		for (const { reads, value } of slots) {
+			for (const slot of reads) {
+				expect(await rpc(url, "eth_getStorageAt", [contract, slot, "latest"]), `read ${slot}`).toBe(value)
+			}
+		}
+	})
+
+	it("rejects malformed slots as invalid parameters over HTTP", async () => {
+		const response = await fetch(url, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify([
+				{ jsonrpc: "2.0", id: 1, method: "eth_getStorageAt", params: [sizeReader, "0x0g", "latest"] },
+				{ jsonrpc: "2.0", id: 2, method: "anvil_setStorageAt", params: [sizeReader, `0x1${"0".repeat(64)}`, word(3)] },
+			]),
+		})
+		expect(response.ok).toBe(true)
+		expect(await response.json()).toEqual(
+			expect.arrayContaining(
+				[1, 2].map((id) => expect.objectContaining({ id, error: expect.objectContaining({ code: -32602 }) })),
+			),
+		)
+		expect(await slot0(sizeReader)).toBe(word(42))
 	})
 })

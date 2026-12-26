@@ -32,6 +32,14 @@ export const bigintToHex = (n: bigint): string => `0x${n.toString(16)}`
 /** Convert bigint to 32-byte zero-padded 0x-prefixed hex. */
 export const bigintToHex32 = (n: bigint): string => `0x${n.toString(16).padStart(64, "0")}`
 
+/** RPC quantities and padded keys address the same 32-byte storage slot. */
+export const parseStorageSlot = (slot: unknown): Effect.Effect<string, InvalidParamsError> => {
+	if (typeof slot !== "string" || !/^0x[0-9a-fA-F]{1,64}$/.test(slot)) {
+		return Effect.fail(new InvalidParamsError({ message: "Storage slot must be 0x followed by 1 to 64 hex digits" }))
+	}
+	return Effect.succeed(`0x${slot.slice(2).padStart(64, "0")}`)
+}
+
 // ---------------------------------------------------------------------------
 // Procedure type — each takes params array, returns hex string
 // ---------------------------------------------------------------------------
@@ -46,7 +54,7 @@ export type ProcedureResult =
 	| null
 export type Procedure = (
 	params: readonly unknown[],
-) => Effect.Effect<ProcedureResult, InternalError | CallRevertedError>
+) => Effect.Effect<ProcedureResult, InternalError | CallRevertedError | InvalidParamsError>
 
 // ---------------------------------------------------------------------------
 // Procedures
@@ -130,14 +138,12 @@ export const ethGetCode =
 export const ethGetStorageAt =
 	(node: TevmNodeShape): Procedure =>
 	(params) =>
-		wrapErrors(
-			Effect.gen(function* () {
-				const address = params[0] as string
-				const slot = params[1] as string
-				const value = yield* getStorageAtHandler(node)({ address, slot })
-				return bigintToHex32(value)
-			}),
-		)
+		Effect.gen(function* () {
+			const slot = yield* parseStorageSlot(params[1])
+			const address = params[0] as string
+			const value = yield* wrapErrors(getStorageAtHandler(node)({ address, slot }))
+			return bigintToHex32(value)
+		})
 
 /** eth_getTransactionCount → hex nonce (minimal). */
 export const ethGetTransactionCount =
