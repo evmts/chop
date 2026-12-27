@@ -1,9 +1,10 @@
 import { Effect } from "effect"
 import * as fc from "fast-check"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { Keccak256 } from "voltaire-effect"
 import { abiDecodeHandler, abiEncodeHandler, coerceArgValue } from "../src/cli/commands/abi.js"
 import { computeAddressHandler, toCheckSumAddressHandler } from "../src/cli/commands/address.js"
+import { fourByteHandler } from "../src/cli/commands/bytecode.js"
 import { bigintToBytes32, bytesToBigint, bytesToHex, hexToBytes } from "../src/evm/conversions.js"
 
 import { frameBalances } from "../src/evm/host-adapter.js"
@@ -569,4 +570,28 @@ it("matches EXP with direct powers and charges only for significant bytes", asyn
 		}),
 		{ seed: 122565, numRuns: 512 },
 	)
+})
+
+it("preserves ordered signature names or rejects the whole malformed response", async () => {
+	const selector = "0x12345678"
+	const name = fc.string({ maxLength: 60 }).filter((value) => value.trim().length > 0)
+	const invalid = fc.oneof(fc.integer(), fc.boolean(), fc.constantFrom(null, "", "  ", {}, []))
+	try {
+		await fc.assert(
+			fc.asyncProperty(fc.array(name), fc.option(invalid, { nil: undefined }), fc.nat(), async (names, bad, at) => {
+				const matches: { name: unknown }[] = names.map((value) => ({ name: value }))
+				if (bad !== undefined) matches.splice(at % (names.length + 1), 0, { name: bad })
+				vi.stubGlobal("fetch", async () => ({
+					ok: true,
+					json: async () => ({ ok: true, result: { function: { [selector]: matches } } }),
+				}))
+				const outcome = await Effect.runPromise(Effect.either(fourByteHandler(selector)))
+				if (bad === undefined) expect(outcome).toMatchObject({ _tag: "Right", right: names })
+				else expect(outcome).toMatchObject({ _tag: "Left", left: { _tag: "SelectorLookupError", selector } })
+			}),
+			{ seed: 122566, numRuns: 512 },
+		)
+	} finally {
+		vi.unstubAllGlobals()
+	}
 })
