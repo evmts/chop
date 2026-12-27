@@ -1,8 +1,9 @@
 import { describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Ref } from "effect"
 import { expect } from "vitest"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { getBlocksData, mineBlock } from "./blocks-data.js"
+import { setBlockGasLimit } from "./settings-data.js"
 
 describe("blocks-data", () => {
 	describe("getBlocksData", () => {
@@ -102,6 +103,35 @@ describe("blocks-data", () => {
 				yield* mineBlock(node)
 				const data = yield* getBlocksData(node)
 				expect(data.blocks[0]?.number).toBe(1n)
+			}).pipe(Effect.provide(TevmNode.LocalTest())),
+		)
+
+		it.effect("mines with the latest gas limit from Settings", () =>
+			Effect.gen(function* () {
+				const node = yield* TevmNodeService
+				for (const limit of [12_000_000n, 20_000_000n]) {
+					yield* setBlockGasLimit(node, limit)
+					yield* mineBlock(node)
+					const data = yield* getBlocksData(node)
+					expect(data.blocks[0]?.gasLimit).toBe(limit)
+				}
+			}).pipe(Effect.provide(TevmNode.LocalTest())),
+		)
+
+		it.effect("consumes pending overrides before the next interval", () =>
+			Effect.gen(function* () {
+				const node = yield* TevmNodeService
+				const head = yield* node.blockchain.getHead()
+				const timestamp = head.timestamp + 60n
+				yield* Ref.set(node.nodeConfig.nextBlockTimestamp, timestamp)
+				yield* Ref.set(node.nodeConfig.nextBlockBaseFeePerGas, 33n)
+				yield* Ref.set(node.nodeConfig.blockTimestampInterval, 7n)
+				const [first] = yield* mineBlock(node)
+				expect(first).toMatchObject({ timestamp, baseFeePerGas: 33n })
+				expect(yield* Ref.get(node.nodeConfig.nextBlockTimestamp)).toBeUndefined()
+				expect(yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)).toBeUndefined()
+				const [next] = yield* mineBlock(node)
+				expect(next?.timestamp).toBe(timestamp + 7n)
 			}).pipe(Effect.provide(TevmNode.LocalTest())),
 		)
 	})
