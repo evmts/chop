@@ -282,6 +282,41 @@ describe("contract events in the in-process devnet", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
+	for (const kind of ["log", "block"] as const) {
+		it.effect(`delivers a replacement block once to a ${kind} filter even without an intermediate poll`, () =>
+			Effect.gen(function* () {
+				const { rpc, send, receiptOf } = yield* setup
+				yield* send({ data: INIT })
+				const id = kind === "log" ? yield* rpc("eth_newFilter", [{}]) : yield* rpc("eth_newBlockFilter", [])
+				const poll = () => rpc("eth_getFilterChanges", [id])
+				const snapshot = yield* rpc("evm_snapshot", [])
+				yield* send({ to: EMITTER })
+				yield* send({ to: EMITTER })
+				expect(yield* poll()).toHaveLength(kind === "log" ? 4 : 2)
+				expect(yield* rpc("evm_revert", [snapshot])).toBe(true)
+				const next = yield* receiptOf(yield* send({ to: EMITTER }))
+				expect(yield* poll()).toEqual(kind === "log" ? next.logs : [next.blockHash])
+				expect(yield* poll()).toEqual([])
+			}).pipe(Effect.provide(TevmNode.LocalTest())),
+		)
+	}
+
+	it.effect("keeps unread history and does not replay already delivered retained logs on revert", () =>
+		Effect.gen(function* () {
+			const { rpc, send, receiptOf } = yield* setup
+			yield* send({ data: INIT })
+			const first = yield* receiptOf(yield* send({ to: EMITTER }))
+			const snapshot = yield* rpc("evm_snapshot", [])
+			const read = yield* rpc("eth_newFilter", [{ fromBlock: "earliest" }])
+			const unread = yield* rpc("eth_newFilter", [{ fromBlock: "earliest", toBlock: first.blockNumber }])
+			expect(yield* rpc("eth_getFilterChanges", [read])).toEqual(first.logs)
+			yield* send({ to: EMITTER })
+			yield* rpc("evm_revert", [snapshot])
+			expect(yield* rpc("eth_getFilterChanges", [read])).toEqual([])
+			expect(yield* rpc("eth_getFilterChanges", [unread])).toEqual(first.logs)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
 	it.effect("reports each log once when evm_revert causes a transaction hash to be reused", () =>
 		Effect.gen(function* () {
 			const { rpc, send, receiptOf, getLogs } = yield* setup
