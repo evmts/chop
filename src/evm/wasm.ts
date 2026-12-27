@@ -569,12 +569,22 @@ const binaryOps: Partial<Record<number, (a: bigint, b: bigint) => bigint>> = {
 	5: (a, b) => (b === 0n ? 0n : BigInt.asUintN(256, BigInt.asIntN(256, a) / BigInt.asIntN(256, b))),
 	6: (a, b) => (b === 0n ? 0n : a % b),
 	7: (a, b) => (b === 0n ? 0n : BigInt.asUintN(256, BigInt.asIntN(256, a) % BigInt.asIntN(256, b))),
+	// SIGNEXTEND counts from the low end. Convert only a bounded byte index.
+	11: (index, value) => (index >= 31n ? value : BigInt.asUintN(256, BigInt.asIntN(8 * (Number(index) + 1), value))),
 	16: (a, b) => BigInt(a < b),
 	17: (a, b) => BigInt(a > b),
 	18: (a, b) => BigInt(BigInt.asIntN(256, a) < BigInt.asIntN(256, b)),
 	19: (a, b) => BigInt(BigInt.asIntN(256, a) > BigInt.asIntN(256, b)),
 	20: (a, b) => BigInt(a === b),
+	22: (a, b) => a & b,
+	23: (a, b) => a | b,
+	24: (a, b) => a ^ b,
+	// BYTE starts at the most significant byte. Shift operands are full words.
+	26: (index, value) => (index >= 32n ? 0n : (value >> ((31n - index) * 8n)) & 0xffn),
+	27: (shift, value) => (shift >= 256n ? 0n : BigInt.asUintN(256, value << shift)),
 	28: (shift, value) => (shift >= 256n ? 0n : value >> shift),
+	// At 255 bits and beyond only copies of the sign bit remain.
+	29: (shift, value) => BigInt.asUintN(256, BigInt.asIntN(256, value) >> (shift >= 255n ? 255n : shift)),
 }
 
 /** Execute the supported devnet subset. When requested, trace the same execution
