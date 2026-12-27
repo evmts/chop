@@ -454,6 +454,22 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 		expect(await rpc(url, "eth_call", [{ to: sizeReader, ...fields }, "latest"])).toBe(word(3))
 	})
 
+	it.each([
+		["empty bytes", "365f5f37365ff3", "", ""],
+		["one byte", "365f5f37365ff3", "f1", "f1"],
+		["word", "365f5f37365ff3", "fe".repeat(32), "fe".repeat(32)],
+		["two words", "365f5f37365ff3", "12".repeat(33), "12".repeat(33)],
+		["embedded zeros", "365f5f37365ff3", "00fc0000", "00fc0000"],
+		["ABI selector skipped", "600360045f3760035ff3", "deadbeef123456", "123456"],
+		["partial input", "60045f5f3760045ff3", "ab01", "ab010000"],
+		["unavailable source", "60026101005f3760025ff3", "1133", "0000"],
+		["destination gap", "60025f60013760035ff3", "3344", "003344"],
+		["complete runtime length", "385f5260205ff300ff", "cafebabe", "09".padStart(64, "0")],
+	])("deployed byte copies: %s", async (_label, runtime, input, expected) => {
+		const to = await deploy(runtime)
+		expect(await rpc(url, "eth_call", [{ to, data: `0x${input}` }, "latest"])).toBe(`0x${expected}`)
+	})
+
 	it("eth_estimateGas prices contract calls the same for input, data and both", async () => {
 		const legacy = await estimate({ to: sizeReader, data: calldata })
 		expect(legacy).toBeGreaterThan(await estimate({ to: sizeReader }))

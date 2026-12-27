@@ -24,6 +24,8 @@ export const OPCODE_NAMES: Record<number, string> = {
 	52: "CALLVALUE",
 	53: "CALLDATALOAD",
 	54: "CALLDATASIZE",
+	55: "CALLDATACOPY",
+	56: "CODESIZE",
 	57: "CODECOPY",
 	80: "POP",
 	81: "MLOAD",
@@ -62,6 +64,8 @@ export const OPCODE_GAS_COSTS: Record<number, bigint> = {
 	52: 2n, // CALLVALUE
 	53: 3n, // CALLDATALOAD
 	54: 2n, // CALLDATASIZE
+	55: 3n, // CALLDATACOPY (plus 3 per word)
+	56: 2n, // CODESIZE
 	57: 3n, // CODECOPY (plus 3 per word)
 	80: 2n, // POP
 	81: 3n, // MLOAD

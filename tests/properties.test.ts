@@ -169,3 +169,32 @@ it("places top-level addresses into zero-extended words without swapping caller 
 		{ numRuns: 256 },
 	)
 })
+
+it("copies arbitrary calldata windows and reports the same gas in the trace", async () => {
+	await fc.assert(
+		fc.asyncProperty(
+			fc.uint8Array({ maxLength: 128 }),
+			fc.integer({ min: 0, max: 150 }),
+			fc.integer({ min: 0, max: 96 }),
+			fc.integer({ min: 0, max: 120 }),
+			async (calldata, start, dest, size) => {
+				const bytecode = Uint8Array.of(0x60, size, 0x60, start, 0x60, dest, 0x37, 0x60, dest + size, 0x5f, 0xf3)
+				const params = { bytecode, calldata }
+				const expected = Uint8Array.from({ length: dest + size }, (_, i) =>
+					i < dest ? 0 : (calldata[start + i - dest] ?? 0),
+				)
+				const [actual, traced] = await Effect.runPromise(
+					Effect.gen(function* () {
+						const evm = yield* EvmWasmService
+						return [yield* evm.execute(params), yield* evm.executeWithTrace(params, {})] as const
+					}).pipe(Effect.provide(EvmWasmTest)),
+				)
+				expect(actual.output).toEqual(expected)
+				expect(traced.output).toEqual(expected)
+				expect(traced.gasUsed).toBe(actual.gasUsed)
+				expect(traced.structLogs[3]?.gasCost).toBe(BigInt(3 + 3 * Math.ceil(size / 32)))
+			},
+		),
+		{ seed: 122539, numRuns: 512 },
+	)
+})

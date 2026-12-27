@@ -180,3 +180,53 @@ describe("devnet dispatcher boundaries", () => {
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
 })
+
+describe("devnet CALLDATACOPY and CODESIZE", () => {
+	for (const [name, code, input, output] of [
+		["copies across a word boundary", "60215f5f3760215ff3", `${SEQ}fe`, `${SEQ}fe`],
+		["reads a suffix and zero pads", "600460015f3760045ff3", "aabbcc", "bbcc0000"],
+		["preserves adjacent memory", `7f${MAX}5f5260025f60013760045ff3`, "ee", "ffee00ff"],
+		["distinguishes missing input from code", "60015f5f3760015ff3", undefined, "00"],
+		["pads a full-width source", `60017f${MAX}5f3760015ff3`, "01", "00"],
+		["ignores unused offsets", `5f7f${MAX}7f${MAX}37602a${RETURN_TOP}`, "", word("2a")],
+		["writes the final memory byte", "60015f610fff376001610ffff3", "dc", "dc"],
+		["counts code past a return", `38${RETURN_TOP}00ff`, "face", word("0b")],
+	] as const) {
+		it.effect(name, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code), ...(input === undefined ? {} : { calldata: bytes(input) }) }
+				const plain = yield* evm.execute(params)
+				const { structLogs, ...traced } = yield* evm.executeWithTrace(params, {})
+				expect(toHex(plain.output)).toBe(output)
+				expect(traced).toEqual(plain)
+				expect(structLogs.reduce((sum, s) => sum + s.gasCost, 0n)).toBe(plain.gasUsed)
+				expect(structLogs.some((s) => s.op === (code.startsWith("38") ? "CODESIZE" : "CALLDATACOPY"))).toBe(true)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+	for (const [code, message] of [
+		["37", "stack underflow"],
+		["5f5f37", "stack underflow"],
+		["60025f610fff37", "memory out of range"],
+		[`7f${MAX}5f5f37`, "memory out of range"],
+	] as const) {
+		it.effect(`rejects ${code}`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code) }
+				expect((yield* Effect.flip(evm.execute(params))).message).toContain(`CALLDATACOPY: ${message}`)
+				expect((yield* Effect.flip(evm.executeWithTrace(params, {}))).message).toContain(`CALLDATACOPY: ${message}`)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+	it.effect("charges exactly two words for 33 bytes", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			const bytecode = bytes("60215f5f3700")
+			const trace = yield* evm.executeWithTrace({ bytecode, gas: 16n }, {})
+			expect(trace.structLogs.map((s) => s.gasCost)).toEqual([3n, 2n, 2n, 9n, 0n])
+			expect((yield* Effect.flip(evm.execute({ bytecode, gas: 15n }))).message).toContain("Out of gas")
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+})
