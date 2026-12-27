@@ -237,14 +237,14 @@ describe("devnet dispatcher boundaries", () => {
 		Effect.gen(function* () {
 			const evm = yield* EvmWasmService
 			const bytecode = bytes("60215f5f3900")
-			const effect = evm.executeWithTrace({ bytecode, gas: 16n }, {})
+			const effect = evm.executeWithTrace({ bytecode, gas: 22n }, {})
 			const first = yield* effect
 			const second = yield* effect
 			expect(first.structLogs).not.toBe(second.structLogs)
-			expect(first.structLogs.map((s) => s.gasCost)).toEqual([3n, 2n, 2n, 9n, 0n])
-			expect(first.gasUsed).toBe(16n)
+			expect(first.structLogs.map((s) => s.gasCost)).toEqual([3n, 2n, 2n, 15n, 0n])
+			expect(first.gasUsed).toBe(22n)
 			expect(second).toEqual(first)
-			expect((yield* Effect.flip(evm.execute({ bytecode, gas: 15n }))).message).toContain("Out of gas")
+			expect((yield* Effect.flip(evm.execute({ bytecode, gas: 21n }))).message).toContain("Out of gas")
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
 })
@@ -292,26 +292,26 @@ describe("devnet CALLDATACOPY and CODESIZE", () => {
 		Effect.gen(function* () {
 			const evm = yield* EvmWasmService
 			const bytecode = bytes("60215f5f3700")
-			const trace = yield* evm.executeWithTrace({ bytecode, gas: 16n }, {})
-			expect(trace.structLogs.map((s) => s.gasCost)).toEqual([3n, 2n, 2n, 9n, 0n])
-			expect((yield* Effect.flip(evm.execute({ bytecode, gas: 15n }))).message).toContain("Out of gas")
+			const trace = yield* evm.executeWithTrace({ bytecode, gas: 22n }, {})
+			expect(trace.structLogs.map((s) => s.gasCost)).toEqual([3n, 2n, 2n, 15n, 0n])
+			expect((yield* Effect.flip(evm.execute({ bytecode, gas: 21n }))).message).toContain("Out of gas")
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
 })
 
 describe("devnet byte stores and memory moves", () => {
 	for (const [name, code, expected, op, gas] of [
-		["stores only the low byte", "6112ab5f5360025ff3", "ab00", "MSTORE8", 3n],
+		["stores only the low byte", "6112ab5f5360025ff3", "ab00", "MSTORE8", 6n],
 		["keeps neighboring bytes", `7f${MAX}5f525f60015360035ff3`, "ff00ff", "MSTORE8", 3n],
-		["stores at the last byte", "60dc610fff536001610ffff3", "dc", "MSTORE8", 3n],
-		["handles maximal values", `7f${MAX}5f5360015ff3`, "ff", "MSTORE8", 3n],
-		["writes across aligned words", "6011601f5360226020536002601ff3", "1122", "MSTORE8", 3n],
+		["stores at the last byte", "60dc610fff536001610ffff3", "dc", "MSTORE8", 419n],
+		["handles maximal values", `7f${MAX}5f5360015ff3`, "ff", "MSTORE8", 6n],
+		["writes across aligned words", "6011601f5360226020536002601ff3", "1122", "MSTORE8", 6n],
 		["overlap to right", `7f${SEQ}5f5260045f60015e60065ff3`, "010102030406", "MCOPY", 6n],
 		["overlap to left", `7f${SEQ}5f52600460015f5e60065ff3`, "020304050506", "MCOPY", 6n],
-		["clears from unwritten memory", `7f${MAX}5f526002602060015e60045ff3`, "ff0000ff", "MCOPY", 6n],
+		["clears from unwritten memory", `7f${MAX}5f526002602060015e60045ff3`, "ff0000ff", "MCOPY", 9n],
 		["retains identical slices", `7f${SEQ}5f5260205f5f5e60205ff3`, SEQ, "MCOPY", 6n],
 		["ignores zero length offsets", `5f7f${MAX}7f${MAX}5e60015ff3`, "00", "MCOPY", 3n],
-		["charges for a partial second word", `7f${SEQ}5f5260215f60405e60216040f3`, `${SEQ}00`, "MCOPY", 9n],
+		["charges for a partial second word", `7f${SEQ}5f5260215f60405e60216040f3`, `${SEQ}00`, "MCOPY", 18n],
 	] as const) {
 		it.effect(name, () =>
 			Effect.gen(function* () {
@@ -526,4 +526,37 @@ describe("SELFBALANCE", () => {
 			expect(yield* Effect.flip(evm.executeWithTrace(frame, host))).toBe(error)
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
+})
+
+describe("devnet memory expansion gas", () => {
+	for (const [op, code, last, gas] of [
+		["MLOAD", "5f51", 6n, 8n],
+		["MSTORE", "5f600152", 9n, 14n],
+		["MSTORE8", "5f610fff53", 419n, 424n],
+		["MCOPY", "6002603f5f5e", 15n, 23n],
+		["CALLDATACOPY", "60215f5f37", 15n, 22n],
+		["CODECOPY", "60215f604039", 21n, 29n],
+		["LOG0", "60016060a0", 395n, 401n],
+		["RETURN", "60215ff3", 6n, 11n],
+		["MLOAD", "6102a151", 73n, 76n],
+		["MSTORE8", "5f5f535f5f53", 3n, 17n],
+		["REVERT", "60215ffd", 6n, 11n],
+		["RETURN", "5f5f19f3", 0n, 7n],
+	] as const) {
+		it.effect(`charges the exact budget for ${op} in ${code}`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const bytecode = bytes(code)
+				const plain = yield* evm.execute({ bytecode, gas })
+				const { structLogs, ...traced } = yield* evm.executeWithTrace({ bytecode, gas }, {})
+				expect(traced).toEqual(plain)
+				expect(plain.success).toBe(op !== "REVERT")
+				expect(plain.gasUsed).toBe(gas)
+				expect(structLogs.at(-1)).toMatchObject({ op, gas: last, gasCost: last })
+				const short = { bytecode, gas: gas - 1n }
+				expect((yield* Effect.flip(evm.execute(short))).message).toBe("Out of gas")
+				expect((yield* Effect.flip(evm.executeWithTrace(short, {}))).message).toBe("Out of gas")
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
 })

@@ -193,7 +193,8 @@ it("copies arbitrary calldata windows and reports the same gas in the trace", as
 				expect(actual.output).toEqual(expected)
 				expect(traced.output).toEqual(expected)
 				expect(traced.gasUsed).toBe(actual.gasUsed)
-				expect(traced.structLogs[3]?.gasCost).toBe(BigInt(3 + 3 * Math.ceil(size / 32)))
+				const newWords = size === 0 ? 0 : Math.ceil((dest + size) / 32)
+				expect(traced.structLogs[3]?.gasCost).toBe(BigInt(3 + 3 * Math.ceil(size / 32) + 3 * newWords))
 			},
 		),
 		{ seed: 122539, numRuns: 512 },
@@ -460,5 +461,25 @@ it("reports byte positions and active memory across mixed reads, writes and move
 			expect(bytesToBigint(result.output.subarray(32))).toBe(BigInt(pc))
 		}),
 		{ seed: 122561, numRuns: 512 },
+	)
+})
+
+it("charges only the largest memory extent across a sequence of loads", async () => {
+	await fc.assert(
+		fc.asyncProperty(fc.array(fc.integer({ min: 0, max: 65535 }), { minLength: 1, maxLength: 24 }), async (offsets) => {
+			// PUSH2, MLOAD, POP cost eight gas before expansion.
+			const bytecode = Uint8Array.from(offsets.flatMap((n) => [0x61, n >> 8, n & 255, 0x51, 0x50]))
+			const words = Math.ceil((Math.max(...offsets) + 32) / 32)
+			const expected = BigInt(8 * offsets.length + 3 * words + Math.floor(words ** 2 / 512))
+			const result = await Effect.runPromise(
+				Effect.gen(function* () {
+					const evm = yield* EvmWasmService
+					return yield* evm.executeWithTrace({ bytecode, gas: expected }, {})
+				}).pipe(Effect.provide(EvmWasmTest)),
+			)
+			expect(result.gasUsed).toBe(expected)
+			expect(result.structLogs.reduce((sum, step) => sum + step.gasCost, 0n)).toBe(expected)
+		}),
+		{ seed: 122562, numRuns: 512 },
 	)
 })

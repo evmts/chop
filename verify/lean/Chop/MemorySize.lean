@@ -38,4 +38,24 @@ theorem load_fits_word (offset : Nat) (h : offset + 32 ≤ 2^256 - 32) :
   have bound := (rounded_cover (offset + 32)).2
   omega
 
+/-- Cumulative charge for active words, with the quadratic term rounded down. -/
+def cost (words : Nat) : Nat := 3 * words + words * words / 512
+
+theorem cost_mono {a b : Nat} (h : a ≤ b) : cost a ≤ cost b := by
+  have square := Nat.mul_le_mul h h
+  unfold cost
+  omega
+
+/-- Two expansions, including the two ends of MCOPY, cost as much as one. -/
+theorem charge_in_stages {a b c : Nat} (h : a ≤ b) (k : b ≤ c) :
+    (cost b - cost a) + (cost c - cost b) = cost c - cost a := by
+  have ab := cost_mono h
+  have bc := cost_mono k
+  omega
+
+theorem same_word_free {prior offset size : Nat}
+    (h : msize (touch prior offset size) = msize prior) :
+    cost (msize (touch prior offset size) / 32) - cost (msize prior / 32) = 0 := by
+  simp [h]
+
 end Chop.MemorySize

@@ -319,9 +319,9 @@ describe("LOG opcodes in the mini EVM", () => {
 				const [log] = result.logs ?? []
 				expect(log?.topics.map(bytesToHex)).toEqual(Array.from({ length: n }, (_, i) => word(i + 1)))
 				expect(log?.data).toEqual(new Uint8Array(3))
-				// PUSH1 gas + LOG base + LOG topics + 3 data bytes
-				expect(result.gasUsed).toBe(BigInt(3 * (n + 2) + 375 + 375 * n + 24))
-				expect(result.structLogs.at(-1)).toMatchObject({ op: `LOG${n}`, gasCost: BigInt(375 * (n + 1) + 24) })
+				// PUSH1 gas + LOG base + LOG topics + 3 data bytes + first memory word
+				expect(result.gasUsed).toBe(BigInt(3 * (n + 2) + 375 + 375 * n + 24 + 3))
+				expect(result.structLogs.at(-1)).toMatchObject({ op: `LOG${n}`, gasCost: BigInt(375 * (n + 1) + 24 + 3) })
 			}).pipe(Effect.provide(EvmWasmTest)),
 		)
 	}
