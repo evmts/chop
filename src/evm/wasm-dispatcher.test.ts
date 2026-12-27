@@ -226,7 +226,7 @@ describe("devnet dispatcher boundaries", () => {
 	it.effect("permits a full stack and rejects one more word", () =>
 		Effect.gen(function* () {
 			const evm = yield* EvmWasmService
-			for (const op of ["5f", "80", "34", "58", "59", "5a"]) {
+			for (const op of ["5f", "80", "34", "58", "59", "5a", "3d"]) {
 				const full = "5f".repeat(1023) + op
 				expect((yield* evm.execute({ bytecode: bytes(`${full}9f`) })).success).toBe(true)
 				expect((yield* Effect.flip(evm.execute({ bytecode: bytes(full + op) }))).message).toContain("stack overflow")
@@ -599,6 +599,59 @@ describe("devnet GAS", () => {
 			expect(trace.gasUsed).toBe(2n)
 			expect(trace.structLogs[1]).toMatchObject({ op: "STOP", gas: 0n, stack: [word("0")] })
 			expect((yield* Effect.flip(evm.execute({ bytecode, gas: 1n }))).message).toBe("Out of gas")
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+})
+
+describe("initial return data", () => {
+	for (const [code, value] of [
+		["3d", "0"],
+		["3d3d01", "0"],
+		["3d3d3d3e59", "0"],
+		[`5f5f7f${MAX}3e59`, "0"],
+		["60235f525f5f5f3e5f51", "23"],
+		["60015f5f375f5f5f3e3d", "0"],
+	] as const) {
+		it.effect(`keeps an empty return buffer for ${code}`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code + RETURN_TOP), calldata: bytes("deadbeef") }
+				const plain = yield* evm.execute(params)
+				const { structLogs, ...traced } = yield* evm.executeWithTrace(params, {})
+				expect(toHex(plain.output)).toBe(word(value))
+				expect(traced).toEqual(plain)
+				expect(structLogs.reduce((total, step) => total + step.gasCost, 0n)).toBe(plain.gasUsed)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+	for (const [code, reason] of [
+		["3e", "stack underflow"],
+		["5f3e", "stack underflow"],
+		["5f5f3e", "stack underflow"],
+		["5f60015f3e", "return data out of bounds"],
+		["60015f5f3e", "return data out of bounds"],
+		[`60017f${MAX}5f3e`, "return data out of bounds"],
+		[`7f${MAX}60015f3e`, "return data out of bounds"],
+	] as const) {
+		it.effect(`rejects invalid return data copy ${code}`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code) }
+				expect((yield* Effect.flip(evm.execute(params))).message).toBe(`RETURNDATACOPY: ${reason}`)
+				expect((yield* Effect.flip(evm.executeWithTrace(params, {}))).message).toBe(`RETURNDATACOPY: ${reason}`)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+	it.effect("charges exactly nine gas for three size queries and an empty copy", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			const bytecode = bytes("3d3d3d3e")
+			const result = yield* evm.executeWithTrace({ bytecode, gas: 9n }, {})
+			expect(result.gasUsed).toBe(9n)
+			expect(result.structLogs.map((step) => step.gasCost)).toEqual([2n, 2n, 2n, 3n])
+			expect(result.structLogs[0]?.op).toBe("RETURNDATASIZE")
+			expect(result.structLogs[3]?.op).toBe("RETURNDATACOPY")
+			expect((yield* Effect.flip(evm.execute({ bytecode, gas: 8n }))).message).toBe("Out of gas")
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
 })

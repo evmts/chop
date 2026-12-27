@@ -590,6 +590,37 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 		expect(await slot0(to)).toBe(word(gas - 21_000 - spent - 2))
 	})
 
+	describe("initial return data", () => {
+		it.each([1, 31, 32, 33, 45, 255])("deploys %i bytes using a compact init program", async (length) => {
+			// The constructor uses RETURNDATASIZE as zero before any child call.
+			const runtime = `00${"ab".repeat(length - 1)}`
+			const data = `0x3d60${length.toString(16).padStart(2, "0")}80600a3d3981f3${runtime}`
+			const receipt = await transact({ data })
+			expect(receipt.status).toBe("0x1")
+			expect(await rpc(url, "eth_getCode", [receipt.contractAddress, "latest"])).toBe(`0x${runtime}`)
+		})
+
+		it.each([
+			["3d", 0],
+			["3d3d3d3e59", 0],
+			["5f5f5f193e59", 0],
+			["60235f525f5f5f3e5f51", 35],
+			["36503d", 0],
+		] as const)("starts fresh after an unrelated call for %s", async (code, expected) => {
+			const to = await deploy(`${code}5f5260205ff3`)
+			expect(await rpc(url, "eth_call", [{ to: sizeReader, data: calldata }, "latest"])).toBe(word(3))
+			expect(await rpc(url, "eth_call", [{ to, data: calldata }, "latest"])).toBe(word(expected))
+		})
+
+		it.each(["5f60015f3e", "60015f5f3e", "60015f195f3e"])("rolls back storage after invalid copy %s", async (code) => {
+			const to = await deploy(`60075f55${code}00`)
+			const receipt = await transact({ to, gas: "0x186a0" })
+			expect(receipt.status).toBe("0x0")
+			expect(BigInt(receipt.gasUsed)).toBe(100_000n)
+			expect(await slot0(to)).toBe(word(42))
+		})
+	})
+
 	describe("deployed transient storage", () => {
 		it.each([
 			["ignores permanent slot zero", "5f5c", 0n, 0n],

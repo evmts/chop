@@ -42,6 +42,8 @@ export const OPCODE_NAMES: Record<number, string> = {
 	55: "CALLDATACOPY",
 	56: "CODESIZE",
 	57: "CODECOPY",
+	61: "RETURNDATASIZE",
+	62: "RETURNDATACOPY",
 	71: "SELFBALANCE",
 	80: "POP",
 	81: "MLOAD",
@@ -105,6 +107,8 @@ export const OPCODE_GAS_COSTS: Record<number, bigint> = {
 	55: 3n, // CALLDATACOPY (plus 3 per word)
 	56: 2n, // CODESIZE
 	57: 3n, // CODECOPY (plus 3 per word)
+	61: 2n, // RETURNDATASIZE
+	62: 3n, // RETURNDATACOPY (empty buffer)
 	71: 5n, // SELFBALANCE
 	80: 2n, // POP
 	81: 3n, // MLOAD

@@ -826,6 +826,32 @@ const runMiniEvm = (
 					break
 				}
 
+				// EIP-211 starts each frame with an empty buffer. The devnet
+				// currently has no child calls that could replace it.
+				case 0x3d: {
+					stack.push(0n)
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
+				case 0x3e: {
+					const dest = stack.pop()
+					const source = stack.pop()
+					const size = stack.pop()
+					if (dest === undefined || source === undefined || size === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "RETURNDATACOPY: stack underflow" }))
+					}
+					// Unlike calldata, even an empty read must start in range.
+					// The only valid copy is empty, so the destination is unused.
+					if (source !== 0n || size !== 0n) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "RETURNDATACOPY: return data out of bounds" }))
+					}
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
 				case 0x55: {
 					// SSTORE (flat 20k gas; written slots are reported, not persisted)
 					const slot = stack.pop()
