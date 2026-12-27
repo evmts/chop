@@ -1450,3 +1450,41 @@ describe("packaged top-level address context", () => {
 		expect(await slots(target, 0)).toEqual(empty)
 	})
 })
+
+describe("packaged MCP storage keys", () => {
+	const client = new Client({ name: "chop-storage", version: "1.0.0" })
+	const word = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
+	const address = `0x${"42".repeat(20)}`
+	const write = (slot: string) =>
+		client.callTool({ name: "anvil_setStorageAt", arguments: { address, slot, value: word(42) } })
+	const read = (slot: string) => client.callTool({ name: "eth_getStorageAt", arguments: { address, slot } })
+	beforeAll(async () => {
+		await client.connect(
+			new StdioClientTransport({ command: process.execPath, args: [resolve("dist/bin/chop-mcp.js")] }),
+		)
+	}, 30_000)
+	afterAll(async () => {
+		await client.close()
+	})
+	it.each([
+		["0x0", word(0)],
+		["0x01", word(1)],
+		[word(2), "0x2"],
+		[word(3), "0x03"],
+		["0xFf", "0xff"],
+		["0x100", "0x0100"],
+	])("writes %s and reads %s", async (key, alias) => {
+		expect((await write(key)).isError).not.toBe(true)
+		expect((await read(alias)).content).toEqual([{ type: "text", text: "0x2a" }])
+	})
+	it.each(["0x4", "0x05"])("reads %s through the storage resource", async (slot) => {
+		expect((await write(word(Number(slot)))).isError).not.toBe(true)
+		const uri = `chop://account/${address}/storage/${slot}`
+		expect((await client.readResource({ uri })).contents).toEqual([{ uri, text: word(42), mimeType: "text/plain" }])
+	})
+	it.each(["0xgg", `0x1${"0".repeat(64)}`])("rejects %s at every storage boundary", async (slot) => {
+		expect((await write(slot)).isError).toBe(true)
+		expect((await read(slot)).isError).toBe(true)
+		await expect(client.readResource({ uri: `chop://account/${address}/storage/${slot}` })).rejects.toThrow()
+	})
+})
