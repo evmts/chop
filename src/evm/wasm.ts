@@ -444,30 +444,33 @@ const bigintToAddress = (n: bigint): Uint8Array => {
 /** Format a bigint as a 64-char zero-padded hex string (no 0x prefix). */
 const formatStackEntry = (n: bigint): string => n.toString(16).padStart(64, "0")
 
-/**
- * CODECOPY: pop destOffset, offset, size; copy bytecode[offset..offset+size)
- * into memory, zero-padding past the end of code. Returns the gas charged,
- * or an error message for underflow or out-of-range memory.
- */
-const codeCopy = (stack: bigint[], memory: Uint8Array, bytecode: Uint8Array): bigint | string => {
+const copyGas = (size: bigint) => 3n + 3n * ((size + 31n) / 32n)
+
+/** CALLDATACOPY and CODECOPY zero-fill missing source bytes, including over previously written memory. */
+const copyToMemory = (
+	stack: bigint[],
+	memory: Uint8Array,
+	source: Uint8Array | undefined,
+	name: string,
+): bigint | string => {
 	const destOffset = stack.pop()
 	const offset = stack.pop()
 	const size = stack.pop()
 	if (destOffset === undefined || offset === undefined || size === undefined) {
-		return "CODECOPY: stack underflow"
+		return `${name}: stack underflow`
 	}
-	if (size === 0n) return 3n
+	if (size === 0n) return copyGas(size)
 	if (destOffset + size > BigInt(memory.length)) {
-		return "CODECOPY: memory out of range"
+		return `${name}: memory out of range`
 	}
 	const dest = Number(destOffset)
 	const length = Number(size)
 	memory.fill(0, dest, dest + length)
-	if (offset < BigInt(bytecode.length)) {
+	if (source && offset < BigInt(source.length)) {
 		const start = Number(offset)
-		memory.set(bytecode.subarray(start, Math.min(start + length, bytecode.length)), dest)
+		memory.set(source.subarray(start, start + length), dest)
 	}
-	return 3n + 3n * ((size + 31n) / 32n)
+	return copyGas(size)
 }
 
 // Both the interpreter and trace charge the topic-dependent base plus emitted data.
@@ -590,7 +593,7 @@ const runMiniEvm = (
 			if (steps) {
 				let cost = gasCost
 				if (opcode >= 0xa0 && opcode <= 0xa4) cost = logGasCost(opcode, stack.at(-2) ?? 0n)
-				if (opcode === 0x39) cost += 3n * (((stack.at(-3) ?? 0n) + 31n) / 32n)
+				if (opcode === 0x37 || opcode === 0x39) cost = copyGas(stack.at(-3) ?? 0n)
 				steps.push({
 					pc,
 					op: name,
@@ -648,9 +651,10 @@ const runMiniEvm = (
 					break
 				}
 
+				case 0x37: // CALLDATACOPY
 				case 0x39: {
 					// CODECOPY
-					const cost = codeCopy(stack, memory, bytecode)
+					const cost = copyToMemory(stack, memory, opcode === 0x37 ? params.calldata : bytecode, name)
 					if (typeof cost === "string") {
 						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
 					}
@@ -733,9 +737,10 @@ const runMiniEvm = (
 					break
 				}
 
-				case 0x36: {
-					// CALLDATASIZE
-					stack.push(BigInt(params.calldata?.length ?? 0))
+				case 0x36: // CALLDATASIZE
+				case 0x38: {
+					// CODESIZE
+					stack.push(BigInt(opcode === 0x38 ? bytecode.length : (params.calldata?.length ?? 0)))
 					pc++
 					gasUsed += 2n
 					break
