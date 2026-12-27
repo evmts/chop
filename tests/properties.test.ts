@@ -483,3 +483,32 @@ it("charges only the largest memory extent across a sequence of loads", async ()
 		{ seed: 122562, numRuns: 512 },
 	)
 })
+
+it("conserves frame gas across repeated GAS and memory growth", async () => {
+	await fc.assert(
+		fc.asyncProperty(
+			fc.bigInt({ min: 1_000_000n, max: (1n << 64n) - 1n }),
+			fc.array(fc.integer({ min: 0, max: 4095 }), { minLength: 1, maxLength: 12 }),
+			async (gas, offsets) => {
+				// PUSH0, PUSH2, MSTORE8, GAS, POP.
+				const bytecode = Uint8Array.from(offsets.flatMap((n) => [0x5f, 0x61, n >> 8, n & 255, 0x53, 0x5a, 0x50]))
+				const result = await Effect.runPromise(
+					Effect.gen(function* () {
+						const evm = yield* EvmWasmService
+						return yield* evm.executeWithTrace({ bytecode, gas }, {})
+					}).pipe(Effect.provide(EvmWasmTest)),
+				)
+				let words = 0
+				for (const [i, offset] of offsets.entries()) {
+					words = Math.max(words, Math.floor(offset / 32) + 1)
+					const remaining = gas - BigInt(12 * i + 10 + 3 * words + Math.floor(words ** 2 / 512))
+					const pop = result.structLogs[5 * i + 4]
+					expect(pop?.gas).toBe(remaining)
+					expect(pop?.stack).toEqual([remaining.toString(16).padStart(64, "0")])
+				}
+				expect(result.gasUsed).toBe(BigInt(12 * offsets.length + 3 * words + Math.floor(words ** 2 / 512)))
+			},
+		),
+		{ seed: 122563, numRuns: 512 },
+	)
+})

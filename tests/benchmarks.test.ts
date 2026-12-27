@@ -144,6 +144,29 @@ describe("Keccak hash performance", () => {
 // ---------------------------------------------------------------------------
 
 describe("Local eth_call performance", () => {
+	it("reads the remaining budget after 32 GAS and POP pairs", async () => {
+		const runtime = ManagedRuntime.make(TevmNode.LocalTest())
+		try {
+			const gas = 100_000n
+			const data = `0x${"5a50".repeat(32)}5a5f5260205ff3`
+			const run = () =>
+				runtime.runPromise(
+					Effect.gen(function* () {
+						const node = yield* TevmNodeService
+						return yield* callHandler(node)({ data, gas })
+					}),
+				)
+			expect(BigInt(bytesToHex((await run()).output))).toBe(gas - 32n * 4n - 2n)
+			const median = await medianOf(ITERATIONS, async () => {
+				await run()
+			})
+			console.log(`  32 GAS and POP pairs median: ${median.toFixed(3)}ms`)
+			expect(median).toBeLessThan(50)
+		} finally {
+			await runtime.dispose()
+		}
+	})
+
 	it("tracks 32 growing memory accesses within the local call budget", async () => {
 		const runtime = ManagedRuntime.make(TevmNode.LocalTest())
 		try {

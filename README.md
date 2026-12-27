@@ -158,6 +158,11 @@ Packed fields support `AND`, `OR`, `XOR`, `BYTE`, `SHL`, `SHR`, `SAR` and `SIGNE
 `BYTE` counts from the most significant byte. `SIGNEXTEND` counts from the least significant byte.
 A shift of 256 or more leaves zero for logical shifts and copies the sign bit across the word for `SAR`.
 
+`GAS` pushes the remaining execution budget after its own two-gas charge.
+In a mined transaction the initial frame budget excludes standard intrinsic gas.
+The local call and trace handlers take a frame budget directly. Other opcode
+costs remain approximate, so this value can differ from a full node.
+
 `PC` returns the byte offset of the current instruction, including any preceding PUSH data.
 `MSIZE` starts at zero in each frame and reports the highest byte accessed plus one,
 rounded up to a multiple of 32. Both ends of a memory move count. A zero-length

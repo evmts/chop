@@ -867,6 +867,15 @@ const runMiniEvm = (
 					break
 				}
 
+				case 0x5a: {
+					// GAS observes the budget after paying for this instruction.
+					gasUsed += gasCost
+					if (gasUsed > gasLimit) return yield* Effect.fail(new WasmExecutionError({ message: "Out of gas" }))
+					stack.push(BigInt.asUintN(256, gasLimit - gasUsed))
+					pc++
+					break
+				}
+
 				case 0x5b: {
 					// JUMPDEST
 					pc++
