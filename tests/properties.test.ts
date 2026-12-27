@@ -6,6 +6,7 @@ import { abiDecodeHandler, abiEncodeHandler, coerceArgValue } from "../src/cli/c
 import { computeAddressHandler, toCheckSumAddressHandler } from "../src/cli/commands/address.js"
 import { bigintToBytes32, bytesToBigint, bytesToHex, hexToBytes } from "../src/evm/conversions.js"
 
+import { frameBalances } from "../src/evm/host-adapter.js"
 import { EvmWasmService, EvmWasmTest } from "../src/evm/wasm.js"
 
 const uint256 = fc.bigInt({ min: 0n, max: (1n << 256n) - 1n })
@@ -376,5 +377,48 @@ it("resolves the latest transient write without leaking into the next call", asy
 			},
 		),
 		{ seed: 122557, numRuns: 1024 },
+	)
+})
+
+it("matches SELFBALANCE and ADDRESS BALANCE after accounting for value and gas", async () => {
+	const amount = fc.bigInt({ min: 0n, max: (1n << 254n) - 1n })
+	// Return both reads from one invocation. Neither read may apply the transfer again.
+	const bytecode = hexToBytes("0x475f52303160205260405ff3")
+	await fc.assert(
+		fc.asyncProperty(
+			fc.uint8Array({ minLength: 20, maxLength: 20 }),
+			amount,
+			amount,
+			amount,
+			fc.boolean(),
+			async (address, start, value, gas, self) => {
+				const caller = address.slice()
+				if (!self) caller[0] = (caller[0] ?? 0) ^ 1
+				const prior = self ? start + value + gas : start
+				const expected = self ? prior - gas : prior + value
+				const params = { bytecode, caller, address, value: bigintToBytes32(value) }
+				const host = frameBalances(
+					{
+						onBalanceRead: (key) => {
+							expect(key).toEqual(address)
+							return Effect.succeed(bigintToBytes32(prior))
+						},
+					},
+					params,
+					gas,
+				)
+				const result = await Effect.runPromise(
+					Effect.gen(function* () {
+						const evm = yield* EvmWasmService
+						return yield* evm.executeAsync(params, host)
+					}).pipe(Effect.provide(EvmWasmTest)),
+				)
+				expect(result.success).toBe(true)
+				expect(result.output.length).toBe(64)
+				expect(bytesToBigint(result.output.subarray(0, 32))).toBe(expected)
+				expect(bytesToBigint(result.output.subarray(32))).toBe(expected)
+			},
+		),
+		{ seed: 122559, numRuns: 512 },
 	)
 })

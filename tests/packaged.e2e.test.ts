@@ -90,6 +90,54 @@ describe("balance during value transfer", () => {
 		await node?.stop()
 	})
 
+	describe("SELFBALANCE", () => {
+		it.each([
+			["includes incoming value", "47", "0x5", 12n],
+			["passes through a zero-value call", "47", "0x0", 7n],
+			["sees the same credit twice", "474701", "0x5", 24n],
+			["agrees with ADDRESS BALANCE", "47303114", "0x5", 1n],
+			["keeps the value above 64 bits", "47", "0x10000000000000000", (1n << 64n) + 7n],
+		] as const)("%s", async (_label, program, value, expected) => {
+			await setup(program + ret)
+			const before = await balance(from)
+			expect(await rpc(url, "eth_call", [{ ...tx(), value }, "latest"])).toBe(word(expected))
+			expect(await balance(to)).toBe(7n)
+			expect(await balance(from)).toBe(before)
+		})
+
+		it("cancels a simulated transfer to self", async () => {
+			await setup(`47${ret}`)
+			expect(await rpc(url, "eth_call", [{ ...tx(), from: to }, "latest"])).toBe(word(7n))
+		})
+
+		it("traces the credited account without committing the transfer", async () => {
+			await setup(`47${ret}`)
+			expect(await rpc(url, "debug_traceCall", [tx(), "latest"])).toMatchObject({
+				failed: false,
+				returnValue: word(12n),
+				structLogs: expect.arrayContaining([expect.objectContaining({ op: "SELFBALANCE" })]),
+			})
+			expect(await balance(to)).toBe(7n)
+		})
+
+		it("stores the post-transfer balance on success", async () => {
+			await setup("4760035500")
+			expect((await send()).status).toBe("0x1")
+			expect(await rpc(url, "eth_getStorageAt", [to, "0x3", "latest"])).toBe(word(12n))
+			expect(await balance(to)).toBe(12n)
+		})
+
+		it.each(["f3", "fd"])("replays a payment ending in %s with the original credit", async (exit) => {
+			await setup(`475f5260205f${exit}`)
+			const hash = await rpc(url, "eth_sendTransaction", [tx()])
+			expect(await rpc(url, "debug_traceTransaction", [hash])).toMatchObject({
+				failed: exit === "fd",
+				returnValue: word(12n),
+			})
+			expect(await balance(to)).toBe(exit === "fd" ? 7n : 12n)
+		})
+	})
+
 	it("eth_call credits the recipient before BALANCE", async () => {
 		await setup(reader(to) + ret)
 		expect(await rpc(url, "eth_call", [tx(), "latest"])).toBe(word(12n))

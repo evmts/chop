@@ -158,6 +158,11 @@ Packed fields support `AND`, `OR`, `XOR`, `BYTE`, `SHL`, `SHR`, `SAR` and `SIGNE
 `BYTE` counts from the most significant byte. `SIGNEXTEND` counts from the least significant byte.
 A shift of 256 or more leaves zero for logical shifts and copies the sign bit across the word for `SAR`.
 
+The devnet charges five gas for `SELFBALANCE`. It returns the same value as
+`ADDRESS` followed by `BALANCE`. For example, a contract holding 7 wei
+sees 12 wei during a call that sends it 5 wei from another account.
+A simulated call leaves the stored balance at 7 wei.
+
 The devnet supports `TLOAD` and `TSTORE` for temporary contract state.
 Each costs 100 gas. Each execution starts with zeroed transient slots, even
 when permanent storage has values at the same keys. A contract can read
