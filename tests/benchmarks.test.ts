@@ -146,6 +146,7 @@ describe("Keccak hash performance", () => {
 describe("Local eth_call performance", () => {
 	it.each([
 		["GAS and POP pairs", "5a50", 4n],
+		["full-width EXP operations", `7f${"ff".repeat(32)}60030a50`, 1618n],
 		["empty return data copies", "3d3d3d3e", 9n],
 	] as const)("reads the remaining budget after 32 %s", async (name, code, cost) => {
 		const runtime = ManagedRuntime.make(TevmNode.LocalTest())

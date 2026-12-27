@@ -565,6 +565,20 @@ const readWord = (data: Uint8Array | undefined, offset: bigint): bigint => {
 	return bytesToBigint(bytes) << BigInt((32 - bytes.length) * 8)
 }
 
+// Reduce after each multiplication. Even a full-width exponent needs at most 256 rounds.
+const expWord = (base: bigint, exponent: bigint): bigint => {
+	let result = 1n
+	let factor = base
+	for (let bits = exponent; bits > 0n; bits >>= 1n) {
+		if ((bits & 1n) !== 0n) result = (result * factor) % WORD
+		factor = (factor * factor) % WORD
+	}
+	return result
+}
+
+// EIP-160 counts significant bytes, independent of the PUSH width.
+const exponentBytes = (value: bigint) => (value === 0n ? 0n : BigInt(Math.ceil(value.toString(16).length / 2)))
+
 // The first operand is the top of the stack, including for SUB and comparisons.
 const binaryOps: Partial<Record<number, (a: bigint, b: bigint) => bigint>> = {
 	1: (a, b) => (a + b) % WORD,
@@ -576,6 +590,7 @@ const binaryOps: Partial<Record<number, (a: bigint, b: bigint) => bigint>> = {
 	5: (a, b) => (b === 0n ? 0n : BigInt.asUintN(256, BigInt.asIntN(256, a) / BigInt.asIntN(256, b))),
 	6: (a, b) => (b === 0n ? 0n : a % b),
 	7: (a, b) => (b === 0n ? 0n : BigInt.asUintN(256, BigInt.asIntN(256, a) % BigInt.asIntN(256, b))),
+	10: expWord,
 	// SIGNEXTEND counts from the low end. Convert only a bounded byte index.
 	11: (index, value) => (index >= 31n ? value : BigInt.asUintN(256, BigInt.asIntN(8 * (Number(index) + 1), value))),
 	16: (a, b) => BigInt(a < b),
@@ -639,7 +654,8 @@ const runMiniEvm = (
 			if (opcode === undefined) break
 
 			const name = OPCODE_NAMES[opcode] ?? `UNKNOWN(0x${opcode.toString(16)})`
-			const gasCost = OPCODE_GAS_COSTS[opcode] ?? 0n
+			let gasCost = OPCODE_GAS_COSTS[opcode] ?? 0n
+			if (opcode === 0x0a) gasCost += 50n * exponentBytes(stack.at(-2) ?? 0n)
 			if (steps) {
 				let cost = gasCost
 				if (opcode >= 0xa0 && opcode <= 0xa4) cost = logGasCost(opcode, stack.at(-2) ?? 0n)

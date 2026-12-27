@@ -47,6 +47,16 @@ const stackCases: Case[] = [
 ]
 
 const cases: Case[] = [
+	{ op: "EXP", code: "5f5f0a", result: "01", gas: 10, note: "zero to zero" },
+	{ op: "EXP", code: "60015f0a", result: "00", gas: 60, note: "zero base" },
+	{ op: "EXP", code: "600260030a", result: "09", gas: 60, note: "base on top" },
+	{ op: "EXP", code: "600360020a", result: "08", gas: 60, note: "reverse operands" },
+	{ op: "EXP", code: "60ff60020a", result: MIN, gas: 60, note: "highest bit" },
+	{ op: "EXP", code: "61010060020a", result: "00", gas: 110, note: "wraps to zero" },
+	{ op: "EXP", code: "62000002600a0a", result: "64", gas: 60, note: "ignores leading zero bytes" },
+	{ op: "EXP", code: `60027f${MAX}0a`, result: "01", gas: 60, note: "wrapped square" },
+	{ op: "EXP", code: `7f${MAX}5f190a`, result: MAX, gas: 1610, note: "largest exponent" },
+	{ op: "EXP", code: `7f${MIN}5f190a`, result: "01", gas: 1610, note: "large even exponent" },
 	{ op: "PC", code: "58", result: "00", gas: 2, note: "first byte" },
 	{ op: "PC", code: `7f${MAX}5058`, result: "22", gas: 2, note: "skips PUSH32 data" },
 	{ op: "PC", code: "600456fe5b58", result: "05", gas: 2, note: "after a taken jump" },
@@ -652,6 +662,29 @@ describe("initial return data", () => {
 			expect(result.structLogs[0]?.op).toBe("RETURNDATASIZE")
 			expect(result.structLogs[3]?.op).toBe("RETURNDATACOPY")
 			expect((yield* Effect.flip(evm.execute({ bytecode, gas: 8n }))).message).toBe("Out of gas")
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+})
+
+describe("EXP boundaries", () => {
+	for (const code of ["0a", "5f0a"]) {
+		it.effect(`rejects missing operands for ${code}`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code) }
+				expect((yield* Effect.flip(evm.execute(params))).message).toBe("EXP: stack underflow")
+				expect((yield* Effect.flip(evm.executeWithTrace(params, {}))).message).toBe("EXP: stack underflow")
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+	it.effect("deducts the two-byte exponent charge before the next instruction", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			const bytecode = bytes("61010060030a00")
+			const result = yield* evm.executeWithTrace({ bytecode, gas: 116n }, {})
+			expect(result.gasUsed).toBe(116n)
+			expect(result.structLogs.at(-1)?.gas).toBe(0n)
+			expect((yield* Effect.flip(evm.execute({ bytecode, gas: 115n }))).message).toBe("Out of gas")
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
 })
