@@ -21,6 +21,7 @@ import {
 	getStorageAtHandler,
 	getTransactionByHashHandler,
 } from "../handlers/index.js"
+import { parseStorageSlot } from "../procedures/eth.js"
 import type { McpRuntime } from "./runtime.js"
 import { bigintReplacer } from "./runtime.js"
 
@@ -66,7 +67,8 @@ export const registerResources = (server: McpServer, runtime: McpRuntime): void 
 		async (_uri, vars) => {
 			const address = v(vars.address)
 			const slot = v(vars.slot)
-			const result = await runtime.runWithNode((node) => getStorageAtHandler(node)({ address, slot }))
+			const key = await runtime.runPure(parseStorageSlot(slot))
+			const result = await runtime.runWithNode((node) => getStorageAtHandler(node)({ address, slot: key }))
 			return {
 				contents: [
 					{

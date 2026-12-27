@@ -280,6 +280,8 @@ Or if installed globally:
 }
 ```
 
+The MCP tools `anvil_setStorageAt` and `eth_getStorageAt` and the `chop://account/{address}/storage/{slot}` resource accept the same slot keys as JSON-RPC. Use `0x` followed by 1 to 64 hex digits. For example, `0x1`, `0x01` and the 32-byte padded form all address slot one.
+
 The MCP server exposes 33 tools, 6 resources, and 4 prompts covering all CLI functionality plus devnet control. See [SKILL.md](./SKILL.md) for the full tool list.
 
 ## Development
