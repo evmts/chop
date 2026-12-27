@@ -90,6 +90,54 @@ describe("balance during value transfer", () => {
 		await node?.stop()
 	})
 
+	describe("SELFBALANCE", () => {
+		it.each([
+			["includes incoming value", "47", "0x5", 12n],
+			["passes through a zero-value call", "47", "0x0", 7n],
+			["sees the same credit twice", "474701", "0x5", 24n],
+			["agrees with ADDRESS BALANCE", "47303114", "0x5", 1n],
+			["keeps the value above 64 bits", "47", "0x10000000000000000", (1n << 64n) + 7n],
+		] as const)("%s", async (_label, program, value, expected) => {
+			await setup(program + ret)
+			const before = await balance(from)
+			expect(await rpc(url, "eth_call", [{ ...tx(), value }, "latest"])).toBe(word(expected))
+			expect(await balance(to)).toBe(7n)
+			expect(await balance(from)).toBe(before)
+		})
+
+		it("cancels a simulated transfer to self", async () => {
+			await setup(`47${ret}`)
+			expect(await rpc(url, "eth_call", [{ ...tx(), from: to }, "latest"])).toBe(word(7n))
+		})
+
+		it("traces the credited account without committing the transfer", async () => {
+			await setup(`47${ret}`)
+			expect(await rpc(url, "debug_traceCall", [tx(), "latest"])).toMatchObject({
+				failed: false,
+				returnValue: word(12n),
+				structLogs: expect.arrayContaining([expect.objectContaining({ op: "SELFBALANCE" })]),
+			})
+			expect(await balance(to)).toBe(7n)
+		})
+
+		it("stores the post-transfer balance on success", async () => {
+			await setup("4760035500")
+			expect((await send()).status).toBe("0x1")
+			expect(await rpc(url, "eth_getStorageAt", [to, "0x3", "latest"])).toBe(word(12n))
+			expect(await balance(to)).toBe(12n)
+		})
+
+		it.each(["f3", "fd"])("replays a payment ending in %s with the original credit", async (exit) => {
+			await setup(`475f5260205f${exit}`)
+			const hash = await rpc(url, "eth_sendTransaction", [tx()])
+			expect(await rpc(url, "debug_traceTransaction", [hash])).toMatchObject({
+				failed: exit === "fd",
+				returnValue: word(12n),
+			})
+			expect(await balance(to)).toBe(exit === "fd" ? 7n : 12n)
+		})
+	})
+
 	it("eth_call credits the recipient before BALANCE", async () => {
 		await setup(reader(to) + ret)
 		expect(await rpc(url, "eth_call", [tx(), "latest"])).toBe(word(12n))
@@ -472,6 +520,47 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 		expect(await rpc(url, "debug_traceCall", [params, "latest", {}])).toMatchObject({
 			failed: false,
 			returnValue: `0x${expected}`,
+		})
+	})
+
+	describe("deployed transient storage", () => {
+		it.each([
+			["ignores permanent slot zero", "5f5c", 0n, 0n],
+			["stores calldata at zero", "5f355f5d5f5c", 99n, 99n],
+			["keeps all 256 value bits", "5f355f5d5f5c", (1n << 256n) - 1n, (1n << 256n) - 1n],
+			["preserves permanent storage", "5f355f5d5f54", 33n, 42n],
+			["reads two keys", "600260015d5f355f5d60015c5f5c01", 17n, 19n],
+			["overwrites a previous value", "60035f5d5f355f5d5f5c", 77n, 77n],
+			["clears a transient flag", "60015f5d5f5f5d5f5c", 0n, 0n],
+			["does not alias high keys", "60015f5d60025f195d5f5c", 0n, 1n],
+		] as const)("%s", async (_label, program, input, expected) => {
+			const to = await deploy(`${program}5f5260205ff3`)
+			const encode = (n: bigint) => `0x${n.toString(16).padStart(64, "0")}`
+			const params = { to, data: encode(input) }
+			expect(await rpc(url, "eth_call", [params, "latest"])).toBe(encode(expected))
+			const trace = (await rpc(url, "debug_traceCall", [params, "latest", {}])) as { structLogs: { op: string }[] }
+			expect(trace).toMatchObject({ failed: false, returnValue: encode(expected) })
+			expect(trace.structLogs.map((step) => step.op)).toContain(program.includes("5d") ? "TSTORE" : "TLOAD")
+			expect(await slot0(to)).toBe(word(42))
+		})
+		it("only commits explicit permanent writes", async () => {
+			// TSTORE(0, 7), SSTORE(1, TLOAD(0))
+			const to = await deploy("60075f5d5f5c60015500")
+			expect((await transact({ to })).status).toBe("0x1")
+			expect(await slot0(to)).toBe(word(42))
+			expect(await rpc(url, "eth_getStorageAt", [to, word(1), "latest"])).toBe(word(7))
+		})
+		it("clears the previous transaction before executing the next one", async () => {
+			// Save the initial TLOAD in slot 1, then set a transient flag.
+			const to = await deploy("5f5c60015560015f5d00")
+			for (let i = 0; i < 2; i++) expect((await transact({ to })).status).toBe("0x1")
+			expect(await slot0(to)).toBe(word(42))
+			expect(await rpc(url, "eth_getStorageAt", [to, word(1), "latest"])).toBe(word(0))
+		})
+		it("discards transient and permanent writes on revert", async () => {
+			const to = await deploy("60075f5d5f5c5f555f5ffd")
+			expect((await transact({ to })).status).toBe("0x0")
+			expect(await slot0(to)).toBe(word(42))
 		})
 	})
 
