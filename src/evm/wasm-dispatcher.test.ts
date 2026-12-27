@@ -418,3 +418,94 @@ describe("transient storage", () => {
 		)
 	}
 })
+
+describe("SELFBALANCE", () => {
+	const address = bytes("a1".repeat(20))
+	const caller = bytes("b2".repeat(20))
+	for (const [label, code, balance, expected] of [
+		["zero balance", "47", "0", "0"],
+		["all balance bits", "47", MAX, MAX],
+		["keeps the previous stack item", "602a4750", "a", "2a"],
+		["does not add call value again", "47", "c", "c"],
+		["agrees with ADDRESS BALANCE", "47303114", MIN, "1"],
+	] as const) {
+		it.effect(label, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code + RETURN_TOP), address, caller, value: bytes(word("5")) }
+				const host = {
+					onBalanceRead: (key: Uint8Array) => {
+						expect(key).toEqual(address)
+						return Effect.succeed(bytes(word(balance)))
+					},
+				}
+				const traced = yield* evm.executeWithTrace(params, host)
+				const result = yield* evm.executeAsync(params, host)
+				expect(result.success).toBe(true)
+				expect(toHex(result.output)).toBe(word(expected))
+				expect(traced.output).toEqual(result.output)
+				expect(traced.gasUsed).toBe(result.gasUsed)
+				expect(traced.structLogs.find(({ op }) => op === "SELFBALANCE")?.gasCost).toBe(5n)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+
+	it.effect("defaults the address to zero", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			const result = yield* evm.executeAsync(
+				{ bytecode: bytes(`47${RETURN_TOP}`), caller },
+				{
+					onBalanceRead: (key) => {
+						expect(key).toEqual(new Uint8Array(20))
+						return Effect.succeed(bytes(word("42")))
+					},
+				},
+			)
+			expect(toHex(result.output)).toBe(word("42"))
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+
+	it.effect("uses a zero balance without a host", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			const result = yield* evm.execute({ bytecode: bytes(`47${RETURN_TOP}`), address })
+			expect(toHex(result.output)).toBe(word("0"))
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+
+	it.effect("accepts exactly five gas", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			const result = yield* evm.execute({ bytecode: bytes("47"), gas: 5n })
+			expect(result.gasUsed).toBe(5n)
+			expect(result.success).toBe(true)
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+
+	for (const [label, params, message] of [
+		["checks the gas limit", { gas: 4n }, "Out of gas"],
+		["rejects a short address", { address: bytes("aa") }, "SELFBALANCE: expected a 20-byte address"],
+		["rejects a long address", { address: bytes("aa".repeat(21)) }, "SELFBALANCE: expected a 20-byte address"],
+	] as const) {
+		it.effect(label, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const frame = { bytecode: bytes("47"), ...params }
+				expect((yield* Effect.flip(evm.execute(frame))).message).toContain(message)
+				expect((yield* Effect.flip(evm.executeWithTrace(frame, {}))).message).toContain(message)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+
+	it.effect("propagates a balance read failure", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			const error = new WasmExecutionError({ message: "balance unavailable" })
+			const host = { onBalanceRead: () => Effect.fail(error) }
+			const frame = { bytecode: bytes("47"), address }
+			expect(yield* Effect.flip(evm.executeAsync(frame, host))).toBe(error)
+			expect(yield* Effect.flip(evm.executeWithTrace(frame, host))).toBe(error)
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+})

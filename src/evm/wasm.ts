@@ -674,21 +674,26 @@ const runMiniEvm = (
 					break
 				}
 
-				case 0x31: {
-					// BALANCE
-					const addr = stack.pop()
-					if (addr === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "BALANCE: stack underflow" }))
-					}
-					const addrBytes = bigintToAddress(addr)
-					if (callbacks?.onBalanceRead) {
-						const balanceBytes = yield* callbacks.onBalanceRead(addrBytes)
-						stack.push(bytesToBigint(balanceBytes))
+				case 0x31: // BALANCE
+				case 0x47: {
+					// SELFBALANCE
+					// Both instructions must see the same in-frame transfer and prepaid gas.
+					let address: Uint8Array
+					if (opcode === 0x47) {
+						address = params.address ?? new Uint8Array(20)
+						if (address.length !== 20) {
+							return yield* Effect.fail(new WasmExecutionError({ message: "SELFBALANCE: expected a 20-byte address" }))
+						}
 					} else {
-						stack.push(0n)
+						const addr = stack.pop()
+						if (addr === undefined) {
+							return yield* Effect.fail(new WasmExecutionError({ message: "BALANCE: stack underflow" }))
+						}
+						address = bigintToAddress(addr)
 					}
+					stack.push(callbacks?.onBalanceRead ? bytesToBigint(yield* callbacks.onBalanceRead(address)) : 0n)
 					pc++
-					gasUsed += 100n
+					gasUsed += gasCost
 					break
 				}
 
