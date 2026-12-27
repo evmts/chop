@@ -226,7 +226,7 @@ describe("devnet dispatcher boundaries", () => {
 	it.effect("permits a full stack and rejects one more word", () =>
 		Effect.gen(function* () {
 			const evm = yield* EvmWasmService
-			for (const op of ["5f", "80", "34", "58", "59"]) {
+			for (const op of ["5f", "80", "34", "58", "59", "5a"]) {
 				const full = "5f".repeat(1023) + op
 				expect((yield* evm.execute({ bytecode: bytes(`${full}9f`) })).success).toBe(true)
 				expect((yield* Effect.flip(evm.execute({ bytecode: bytes(full + op) }))).message).toContain("stack overflow")
@@ -559,4 +559,46 @@ describe("devnet memory expansion gas", () => {
 			}).pipe(Effect.provide(EvmWasmTest)),
 		)
 	}
+})
+
+describe("devnet GAS", () => {
+	for (const [prefix, spent] of [
+		["", 0],
+		["600150", 5],
+		["5a50", 4],
+		["5f5150", 10],
+		["6002603f5f5e", 23],
+		["60215f5f39", 22],
+		["60215f5f37", 22],
+		["5f610fff53", 424],
+		["60016060a0", 401],
+		["5850", 4],
+		["6102a15150", 78],
+	] as const) {
+		it.effect(`reports the remaining budget after ${prefix || "entry"} and its own charge`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const gas = (1n << 54n) + 37n
+				const params = { bytecode: bytes(`${prefix}5a${RETURN_TOP}`), gas }
+				const expected = gas - BigInt(spent) - 2n
+				const plain = yield* evm.execute(params)
+				const { structLogs, ...traced } = yield* evm.executeWithTrace(params, {})
+				expect(traced).toEqual(plain)
+				expect(toHex(plain.output)).toBe(word(expected.toString(16)))
+				const index = structLogs.findIndex((step) => step.pc === prefix.length / 2)
+				expect(structLogs[index]).toMatchObject({ op: "GAS", gas: expected + 2n, gasCost: 2n })
+				expect(structLogs[index + 1]?.gas).toBe(expected)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+	it.effect("accepts an exact two-gas budget and rejects one less", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			const bytecode = bytes("5a00")
+			const trace = yield* evm.executeWithTrace({ bytecode, gas: 2n }, {})
+			expect(trace.gasUsed).toBe(2n)
+			expect(trace.structLogs[1]).toMatchObject({ op: "STOP", gas: 0n, stack: [word("0")] })
+			expect((yield* Effect.flip(evm.execute({ bytecode, gas: 1n }))).message).toBe("Out of gas")
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
 })

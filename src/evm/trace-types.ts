@@ -53,6 +53,7 @@ export const OPCODE_NAMES: Record<number, string> = {
 	87: "JUMPI",
 	88: "PC",
 	89: "MSIZE",
+	90: "GAS",
 	91: "JUMPDEST",
 	92: "TLOAD",
 	93: "TSTORE",
@@ -115,6 +116,7 @@ export const OPCODE_GAS_COSTS: Record<number, bigint> = {
 	87: 10n, // JUMPI
 	88: 2n, // PC
 	89: 2n, // MSIZE
+	90: 2n, // GAS
 	91: 1n, // JUMPDEST
 	92: 100n, // TLOAD
 	93: 100n, // TSTORE

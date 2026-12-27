@@ -569,6 +569,27 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 		expect(BigInt(receipt.gasUsed)).toBe(BigInt(21_000 + gas))
 	})
 
+	it.each([
+		["", 0],
+		["600150", 5],
+		["5a50", 4],
+		["5f5150", 10],
+		["6002603f5f5e", 23],
+		["60215f5f39", 22],
+		["60215f5f37", 22],
+		["5f610fff53", 424],
+		["60016060a0", 401],
+		["5850", 4],
+		["6102a15150", 78],
+	] as const)("deployed GAS after %s excludes intrinsic gas and opcode costs", async (prefix, spent) => {
+		// GAS, PUSH0, SSTORE, STOP. Read the value saved by a mined transaction.
+		const to = await deploy(`${prefix}5a5f5500`)
+		const gas = 100_000
+		const receipt = await transact({ to, gas: `0x${gas.toString(16)}` })
+		expect(receipt.status).toBe("0x1")
+		expect(await slot0(to)).toBe(word(gas - 21_000 - spent - 2))
+	})
+
 	describe("deployed transient storage", () => {
 		it.each([
 			["ignores permanent slot zero", "5f5c", 0n, 0n],
