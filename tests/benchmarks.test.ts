@@ -144,6 +144,32 @@ describe("Keccak hash performance", () => {
 // ---------------------------------------------------------------------------
 
 describe("Local eth_call performance", () => {
+	it("round-trips 32 transient slots within the local call budget", async () => {
+		const runtime = ManagedRuntime.make(TevmNode.LocalTest())
+		try {
+			const code: number[] = []
+			for (let i = 0; i < 32; i++) code.push(0x60, i + 1, 0x60, i, 0x5d)
+			for (let i = 0; i < 32; i++) code.push(0x60, i, 0x5c, 0x60, i, 0x53)
+			code.push(0x60, 32, 0x5f, 0xf3)
+			const data = bytesToHex(Uint8Array.from(code))
+			const run = () =>
+				runtime.runPromise(
+					Effect.gen(function* () {
+						const node = yield* TevmNodeService
+						return yield* callHandler(node)({ data })
+					}),
+				)
+			expect((await run()).output).toEqual(Uint8Array.from({ length: 32 }, (_, i) => i + 1))
+			const median = await medianOf(ITERATIONS, async () => {
+				await run()
+			})
+			console.log(`  32 transient slots median: ${median.toFixed(3)}ms`)
+			expect(median).toBeLessThan(50)
+		} finally {
+			await runtime.dispose()
+		}
+	})
+
 	it("callHandler via LocalTest completes in < 50ms (median of 10)", async () => {
 		const runtime = ManagedRuntime.make(TevmNode.LocalTest())
 
