@@ -76,6 +76,14 @@ def check_tui(directory):
             (b"7", b"Regenerate accounts"),
             (b"g", b"invalidate snapshots"),
             (b"y", b"10 funded"),
+            # Change the configured gas limit, then mine a block from the
+            # Blocks view. The mined row must show the new limit.
+            (b"jjjj", b"Enter to edit"),
+            (b"\r", b"Type gas limit"),
+            (b"12000000", b"12000000_"),
+            (b"\r", b"12,000,000"),
+            (b"5", b"Blocks ("),
+            (b"m", b"12.0M"),
             (b"9", b"Counter.sol"),
             # The bytecode pane is newly drawn. Status lines are incremental.
             (b"\r", b"0x60806040"),
@@ -108,4 +116,4 @@ with tempfile.TemporaryDirectory(prefix="chop-tui-") as directory:
         encoding="utf-8",
     )
     check_tui(directory)
-print("PASS: packaged TUI account regeneration and Solidity compilation")
+print("PASS: packaged TUI account regeneration, configured mining and Solidity compilation")

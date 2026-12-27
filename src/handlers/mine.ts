@@ -26,12 +26,14 @@ export type MineResult = readonly Block[]
 
 /**
  * Handler for anvil_mine / evm_mine.
- * Mines one or more blocks using the MiningService.
+ * Use pending node settings by default. Explicit build options leave those settings pending.
  */
 export const mineHandler =
 	(node: TevmNodeShape) =>
 	(params: MineParams = {}): Effect.Effect<MineResult> =>
-		node.mining.mine(params.blockCount ?? 1, params.options)
+		params.options === undefined
+			? mineConfiguredBlocks(node, params.blockCount)
+			: node.mining.mine(params.blockCount ?? 1, params.options)
 
 export const configuredBlockOptions = (node: TevmNodeShape) => blockOptions(node.nodeConfig)
 
