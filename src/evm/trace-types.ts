@@ -33,6 +33,7 @@ export const OPCODE_NAMES: Record<number, string> = {
 	27: "SHL",
 	28: "SHR",
 	29: "SAR",
+	32: "KECCAK256",
 	48: "ADDRESS",
 	49: "BALANCE",
 	50: "ORIGIN",
@@ -99,6 +100,7 @@ export const OPCODE_GAS_COSTS: Record<number, bigint> = {
 	27: 3n, // SHL
 	28: 3n, // SHR
 	29: 3n, // SAR
+	32: 30n, // KECCAK256 base cost, plus 6 per word
 	48: 2n, // ADDRESS
 	49: 100n, // BALANCE
 	50: 2n, // ORIGIN

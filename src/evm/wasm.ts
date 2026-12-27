@@ -1,3 +1,4 @@
+import { hash as keccak256 } from "@tevm/voltaire/Keccak256"
 import { Context, Effect, Layer, type Scope } from "effect"
 import { bigintToBytes32, bytesToBigint } from "./conversions.js"
 import { WasmExecutionError, WasmLoadError } from "./errors.js"
@@ -656,6 +657,7 @@ const runMiniEvm = (
 			const name = OPCODE_NAMES[opcode] ?? `UNKNOWN(0x${opcode.toString(16)})`
 			let gasCost = OPCODE_GAS_COSTS[opcode] ?? 0n
 			if (opcode === 0x0a) gasCost += 50n * exponentBytes(stack.at(-2) ?? 0n)
+			if (opcode === 0x20) gasCost += 6n * (((stack.at(-2) ?? 0n) + 31n) / 32n)
 			if (steps) {
 				let cost = gasCost
 				if (opcode >= 0xa0 && opcode <= 0xa4) cost = logGasCost(opcode, stack.at(-2) ?? 0n)
@@ -694,6 +696,24 @@ const runMiniEvm = (
 						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack underflow` }))
 					}
 					stack.push(modulus === 0n ? 0n : (opcode === 0x08 ? a + b : a * b) % modulus)
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
+				case 0x20: {
+					// KECCAK256. An empty slice does not access memory, even at a maximal offset.
+					const offset = stack.pop()
+					const size = stack.pop()
+					if (offset === undefined || size === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack underflow` }))
+					}
+					if (size !== 0n && offset + size > BigInt(memory.length)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: memory out of range` }))
+					}
+					touchMemory(offset, size)
+					const start = size === 0n ? 0 : Number(offset)
+					stack.push(bytesToBigint(keccak256(memory.subarray(start, start + Number(size)))))
 					pc++
 					gasUsed += gasCost
 					break

@@ -555,6 +555,7 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 		["CALLDATACOPY", "60215f5f37", 15, 22],
 		["CODECOPY", "60215f604039", 21, 29],
 		["LOG0", "60016060a0", 395, 401],
+		["KECCAK256", "60215f20", 48, 53],
 		["RETURN", "60215ff3", 6, 11],
 		["MLOAD", "6102a151", 73, 76],
 		["MSTORE8", "5f5f535f5f53", 3, 17],
@@ -588,6 +589,15 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 		const receipt = await transact({ to, gas: `0x${gas.toString(16)}` })
 		expect(receipt.status).toBe("0x1")
 		expect(await slot0(to)).toBe(word(gas - 21_000 - spent - 2))
+	})
+
+	it("writes a Solidity mapping entry using KECCAK256 over the key and slot", async () => {
+		// MSTORE(0, 7), MSTORE(32, 3), SSTORE(keccak256(memory[0:64]), 99).
+		const to = await deploy("60075f526003602052606360405f205500")
+		const slot = "0xf2c49132ed1cee2a7e75bde50d332a2f81f1d01e5456d8a19d1df09bd561dbd2" // cast index uint256 7 3
+		expect((await transact({ to })).status).toBe("0x1")
+		expect(await rpc(url, "eth_getStorageAt", [to, slot, "latest"])).toBe(word(99))
+		expect(await rpc(url, "eth_getStorageAt", [to, word(3), "latest"])).toBe(word(0))
 	})
 
 	describe("deployed EXP", () => {

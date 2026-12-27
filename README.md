@@ -171,6 +171,10 @@ Packed fields support `AND`, `OR`, `XOR`, `BYTE`, `SHL`, `SHR`, `SAR` and `SIGNE
 `BYTE` counts from the most significant byte. `SIGNEXTEND` counts from the least significant byte.
 A shift of 256 or more leaves zero for logical shifts and copies the sign bit across the word for `SAR`.
 
+`KECCAK256` hashes a slice of EVM memory, including the key and slot words Solidity uses
+to locate mapping entries. It costs 30 gas plus 6 per 32-byte word rounded up, plus
+memory expansion. Empty input ignores the offset and leaves the memory size unchanged.
+
 Compact constructors can use `RETURNDATASIZE` as zero before any child call.
 Under [EIP-211](https://eips.ethereum.org/EIPS/eip-211) a frame starts with an
 empty return buffer. In the current single-frame interpreter, `RETURNDATACOPY`
