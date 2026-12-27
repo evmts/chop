@@ -158,6 +158,12 @@ Packed fields support `AND`, `OR`, `XOR`, `BYTE`, `SHL`, `SHR`, `SAR` and `SIGNE
 `BYTE` counts from the most significant byte. `SIGNEXTEND` counts from the least significant byte.
 A shift of 256 or more leaves zero for logical shifts and copies the sign bit across the word for `SAR`.
 
+`PC` returns the byte offset of the current instruction, including any preceding PUSH data.
+`MSIZE` starts at zero in each frame and reports the highest byte accessed plus one,
+rounded up to a multiple of 32. Both ends of a memory move count. A zero-length
+access leaves the size unchanged. Each query costs two gas. The devnet still
+omits the gas charge for expanding memory.
+
 The devnet charges five gas for `SELFBALANCE`. It returns the same value as
 `ADDRESS` followed by `BALANCE`. For example, a contract holding 7 wei
 sees 12 wei during a call that sends it 5 wei from another account.

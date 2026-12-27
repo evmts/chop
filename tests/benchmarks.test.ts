@@ -144,6 +144,30 @@ describe("Keccak hash performance", () => {
 // ---------------------------------------------------------------------------
 
 describe("Local eth_call performance", () => {
+	it("tracks 32 growing memory accesses within the local call budget", async () => {
+		const runtime = ManagedRuntime.make(TevmNode.LocalTest())
+		try {
+			// MSTORE at each successive word, checking MSIZE each time.
+			const chunks = Array.from({ length: 32 }, (_, i) => `5f61${(32 * i).toString(16).padStart(4, "0")}525950`)
+			const data = `0x${chunks.join("")}595f5260205ff3`
+			const run = () =>
+				runtime.runPromise(
+					Effect.gen(function* () {
+						const node = yield* TevmNodeService
+						return yield* callHandler(node)({ data })
+					}),
+				)
+			expect(bytesToHex((await run()).output)).toBe(`0x${"400".padStart(64, "0")}`)
+			const median = await medianOf(ITERATIONS, async () => {
+				await run()
+			})
+			console.log(`  32 memory expansions median: ${median.toFixed(3)}ms`)
+			expect(median).toBeLessThan(50)
+		} finally {
+			await runtime.dispose()
+		}
+	})
+
 	it("reads SELFBALANCE 32 times within the local call budget", async () => {
 		const runtime = ManagedRuntime.make(TevmNode.LocalTest())
 		try {

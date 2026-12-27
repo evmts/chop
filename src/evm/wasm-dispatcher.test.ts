@@ -47,6 +47,23 @@ const stackCases: Case[] = [
 ]
 
 const cases: Case[] = [
+	{ op: "PC", code: "58", result: "00", gas: 2, note: "first byte" },
+	{ op: "PC", code: `7f${MAX}5058`, result: "22", gas: 2, note: "skips PUSH32 data" },
+	{ op: "PC", code: "600456fe5b58", result: "05", gas: 2, note: "after a taken jump" },
+	{ op: "MSIZE", code: "59", result: "00", gas: 2, note: "empty frame" },
+	{ op: "MSIZE", code: "6001515059", result: "40", gas: 2, note: "unaligned MLOAD" },
+	{ op: "MSIZE", code: "5f60205259", result: "40", gas: 2, note: "zero word still expands" },
+	{ op: "MSIZE", code: "5f601f5359", result: "20", gas: 2, note: "last byte in first word" },
+	{ op: "MSIZE", code: "5f610fff5359", result: "1000", gas: 2, note: "last writable byte" },
+	{ op: "MSIZE", code: "610ff0515059", result: "1020", gas: 2, note: "zero-padded boundary read" },
+	{ op: "MSIZE", code: "600161ffff60203759", result: "40", gas: 2, note: "calldata source excluded" },
+	{ op: "MSIZE", code: "60215f5f3959", result: "40", gas: 2, note: "padded code copy" },
+	{ op: "MSIZE", code: "600160805f5e59", result: "a0", gas: 2, note: "MCOPY source wins" },
+	{ op: "MSIZE", code: "60015f60805e59", result: "a0", gas: 2, note: "MCOPY destination wins" },
+	{ op: "MSIZE", code: "5f5f195f195e59", result: "00", gas: 2, note: "empty move ignores both offsets" },
+	{ op: "MSIZE", code: "5f5f19a059", result: "00", gas: 2, note: "empty log" },
+	{ op: "MSIZE", code: "5f60016040a159", result: "60", gas: 2, note: "log data read" },
+	{ op: "MSIZE", code: "5f6040525f5f5359", result: "60", gas: 2, note: "smaller writes do not shrink memory" },
 	{ op: "MUL", code: "6007600602", result: "2a", gas: 5, note: "positive product" },
 	{ op: "MUL", code: `7f${MIN}600202`, result: "00", gas: 5, note: "wraps the high bit" },
 	{ op: "DIV", code: "6003601104", result: "05", gas: 5, note: "truncates" },
@@ -209,7 +226,7 @@ describe("devnet dispatcher boundaries", () => {
 	it.effect("permits a full stack and rejects one more word", () =>
 		Effect.gen(function* () {
 			const evm = yield* EvmWasmService
-			for (const op of ["5f", "80", "34"]) {
+			for (const op of ["5f", "80", "34", "58", "59"]) {
 				const full = "5f".repeat(1023) + op
 				expect((yield* evm.execute({ bytecode: bytes(`${full}9f`) })).success).toBe(true)
 				expect((yield* Effect.flip(evm.execute({ bytecode: bytes(full + op) }))).message).toContain("stack overflow")
@@ -311,6 +328,7 @@ describe("devnet byte stores and memory moves", () => {
 	}
 	for (const [code, message] of [
 		["5f53", "MSTORE8: stack underflow"],
+		[`7f${MAX}51`, "MLOAD: memory out of range"],
 		["5f61100053", "MSTORE8: memory out of range"],
 		["5f5f5e", "MCOPY: stack underflow"],
 		["6002610fff5f5e", "MCOPY: memory out of range"],

@@ -422,3 +422,43 @@ it("matches SELFBALANCE and ADDRESS BALANCE after accounting for value and gas",
 		{ seed: 122559, numRuns: 512 },
 	)
 })
+
+it("reports byte positions and active memory across mixed reads, writes and moves", async () => {
+	const position = fc.integer({ min: 0, max: 4032 })
+	const count = fc.integer({ min: 0, max: 64 })
+	const push = (n: number) => [0x61, n >> 8, n & 255]
+	const access = fc.oneof(
+		position.map((at) => ({ code: [...push(at), 0x51, 0x50], last: at + 31 })),
+		position.map((at) => ({ code: [0x5f, ...push(at), 0x52], last: at + 31 })),
+		position.map((at) => ({ code: [0x5f, ...push(at), 0x53], last: at })),
+		fc.tuple(count, position, position).map(([n, src, dst]) => ({
+			code: [...push(n), ...push(src), ...push(dst), 0x5e],
+			last: n === 0 ? -1 : Math.max(src, dst) + n - 1,
+		})),
+		fc.tuple(count, position).map(([n, at]) => ({
+			code: [...push(n), ...push(at), 0xa0],
+			last: n === 0 ? -1 : at + n - 1,
+		})),
+	)
+	await fc.assert(
+		fc.asyncProperty(fc.array(access, { maxLength: 24 }), async (operations) => {
+			const code = operations.flatMap((op) => op.code)
+			const last = Math.max(-1, ...operations.map((op) => op.last))
+			const words = 1 + Math.floor(last / 32)
+			const pc = code.length
+			// Read both values before the two output stores touch memory.
+			code.push(0x58, 0x59, 0x5f, 0x52, 0x60, 32, 0x52, 0x60, 64, 0x5f, 0xf3)
+			const result = await Effect.runPromise(
+				Effect.gen(function* () {
+					const evm = yield* EvmWasmService
+					return yield* evm.execute({ bytecode: Uint8Array.from(code) })
+				}).pipe(Effect.provide(EvmWasmTest)),
+			)
+			expect(result.success).toBe(true)
+			expect(result.output).toHaveLength(64)
+			expect(bytesToBigint(result.output.subarray(0, 32))).toBe(BigInt(words * 32))
+			expect(bytesToBigint(result.output.subarray(32))).toBe(BigInt(pc))
+		}),
+		{ seed: 122561, numRuns: 512 },
+	)
+})
