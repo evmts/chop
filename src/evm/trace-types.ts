@@ -9,10 +9,18 @@
 export const OPCODE_NAMES: Record<number, string> = {
 	0: "STOP",
 	1: "ADD",
+	2: "MUL",
 	3: "SUB",
+	4: "DIV",
+	5: "SDIV",
+	6: "MOD",
+	7: "SMOD",
+	8: "ADDMOD",
+	9: "MULMOD",
 	16: "LT",
 	17: "GT",
 	18: "SLT",
+	19: "SGT",
 	20: "EQ",
 	21: "ISZERO",
 	25: "NOT",
@@ -49,10 +57,18 @@ export const OPCODE_NAMES: Record<number, string> = {
 export const OPCODE_GAS_COSTS: Record<number, bigint> = {
 	0: 0n, // STOP
 	1: 3n, // ADD
+	2: 5n, // MUL
 	3: 3n, // SUB
+	4: 5n, // DIV
+	5: 5n, // SDIV
+	6: 5n, // MOD
+	7: 5n, // SMOD
+	8: 8n, // ADDMOD
+	9: 8n, // MULMOD
 	16: 3n, // LT
 	17: 3n, // GT
 	18: 3n, // SLT
+	19: 3n, // SGT
 	20: 3n, // EQ
 	21: 3n, // ISZERO
 	25: 3n, // NOT

@@ -47,6 +47,26 @@ const stackCases: Case[] = [
 ]
 
 const cases: Case[] = [
+	{ op: "MUL", code: "6007600602", result: "2a", gas: 5, note: "positive product" },
+	{ op: "MUL", code: `7f${MIN}600202`, result: "00", gas: 5, note: "wraps the high bit" },
+	{ op: "DIV", code: "6003601104", result: "05", gas: 5, note: "truncates" },
+	{ op: "DIV", code: "5f600104", result: "00", gas: 5, note: "zero denominator" },
+	{ op: "DIV", code: `60027f${MAX}04`, result: MAX_SIGNED, gas: 5, note: "unsigned" },
+	{ op: "SDIV", code: "600360051905", result: `${"ff".repeat(31)}fe`, gas: 5, note: "negative dividend" },
+	{ op: "SDIV", code: "600119600505", result: `${"ff".repeat(31)}fe`, gas: 5, note: "towards zero" },
+	{ op: "SDIV", code: `7f${MAX}7f${MIN}05`, result: MIN, gas: 5, note: "minimum over minus one" },
+	{ op: "SDIV", code: "5f600105", result: "00", gas: 5, note: "zero denominator" },
+	{ op: "MOD", code: "6005601106", result: "02", gas: 5, note: "remainder" },
+	{ op: "MOD", code: "5f600106", result: "00", gas: 5, note: "zero denominator" },
+	{ op: "SMOD", code: "600360041907", result: `${"ff".repeat(31)}fe`, gas: 5, note: "sign of dividend" },
+	{ op: "SMOD", code: "600219600507", result: "02", gas: 5, note: "negative divisor" },
+	{ op: "SMOD", code: "5f600107", result: "00", gas: 5, note: "zero denominator" },
+	{ op: "ADDMOD", code: `600360017f${MAX}08`, result: "01", gas: 8, note: "retains carry" },
+	{ op: "ADDMOD", code: "5f6001600208", result: "00", gas: 8, note: "zero modulus" },
+	{ op: "MULMOD", code: `600360027f${MIN}09`, result: "01", gas: 8, note: "retains high half" },
+	{ op: "MULMOD", code: "5f6001600209", result: "00", gas: 8, note: "zero modulus" },
+	{ op: "SGT", code: `7f${MAX}5f13`, result: "01", gas: 3, note: "zero exceeds minus one" },
+	{ op: "SGT", code: `5f7f${MIN}13`, result: "00", gas: 3, note: "negative high bit" },
 	{ op: "CALLVALUE", code: "34", result: "00", gas: 2, note: "zero" },
 	{ op: "CALLVALUE", code: "34", result: SEQ, gas: 2, note: "full word", value: SEQ },
 	{ op: "CALLDATALOAD", code: "5f35", result: SEQ, gas: 3, note: "full word", calldata: SEQ },
@@ -96,6 +116,9 @@ describe("EvmWasmTest dispatcher opcodes", () => {
 	}
 
 	for (const [name, code] of [
+		["MUL with one argument", "600102"],
+		["ADDMOD without modulus", "5f5f08"],
+		["MULMOD without modulus", "5f5f09"],
 		["PUSH1 without data", "60"],
 		["PUSH2 with one byte", "61ff"],
 		["PUSH32 with 31 bytes", `7f${"01".repeat(31)}`],
