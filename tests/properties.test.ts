@@ -345,3 +345,36 @@ it("shifts packed signed and unsigned values with a full-width shift operand", a
 		{ seed: 122546, numRuns: 512 },
 	)
 })
+
+it("resolves the latest transient write without leaking into the next call", async () => {
+	const push = (value: bigint) => [0x7f, ...bigintToBytes32(value)]
+	await fc.assert(
+		fc.asyncProperty(
+			uint256,
+			uint256,
+			uint256,
+			uint256,
+			fc.boolean(),
+			fc.boolean(),
+			async (a, b, x, y, repeat, clear) => {
+				const key = repeat ? a : b
+				const last = clear ? 0n : y
+				const read = [...push(a), 0x5c, 0x5f, 0x52, ...push(key), 0x5c, 0x60, 32, 0x52, 0x60, 64, 0x5f, 0xf3]
+				const code = [...push(x), ...push(a), 0x5d, ...push(last), ...push(key), 0x5d, ...read]
+				const [result, fresh] = await Effect.runPromise(
+					Effect.gen(function* () {
+						const evm = yield* EvmWasmService
+						const result = yield* evm.execute({ bytecode: Uint8Array.from(code) })
+						const fresh = yield* evm.execute({ bytecode: Uint8Array.from(read) })
+						return [result, fresh] as const
+					}).pipe(Effect.provide(EvmWasmTest)),
+				)
+				expect(bytesToBigint(result.output.slice(0, 32))).toBe(key === a ? last : x)
+				expect(bytesToBigint(result.output.slice(32))).toBe(last)
+				expect(fresh.output).toEqual(new Uint8Array(64))
+				expect(result.storageWrites).toBeUndefined()
+			},
+		),
+		{ seed: 122557, numRuns: 1024 },
+	)
+})

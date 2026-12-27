@@ -328,3 +328,93 @@ describe("devnet byte stores and memory moves", () => {
 		)
 	}
 })
+
+describe("transient storage", () => {
+	for (const [label, code, value] of [
+		["starts empty", "5f5c", "0"],
+		["reads after a write", "602a5f5d5f5c", "2a"],
+		["pops the key before the value", "600960035d60035c", "9"],
+		["overwrites the same key", "600160025d600360025d60025c", "3"],
+		["clears a key", "60015f5d5f5f5d5f5c", "0"],
+		["keeps distinct keys", "60075f5d600860015d5f5c", "7"],
+		["keeps all key bits", `600160ff5d60027f${MAX}5d60ff5c`, "1"],
+		["keeps all value bits", `7f${MAX}7f${MIN}5d7f${MIN}5c`, MAX],
+	] as const) {
+		it.effect(label, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code + RETURN_TOP) }
+				const traced = yield* evm.executeWithTrace(params, {})
+				for (const run of [traced, yield* evm.execute(params), yield* evm.executeAsync(params, {})]) {
+					expect(run.success).toBe(true)
+					expect(toHex(run.output)).toBe(word(value))
+					expect(run.storageWrites).toBeUndefined()
+					expect(run.gasUsed).toBe(traced.gasUsed)
+				}
+				const ops = traced.structLogs.filter(({ op }) => op === "TSTORE" || op === "TLOAD")
+				expect(ops.at(-1)?.op).toBe("TLOAD")
+				expect(ops.map((s) => s.gasCost)).toEqual(ops.map(() => 100n))
+				expect(traced.structLogs.reduce((sum, s) => sum + s.gasCost, 0n)).toBe(traced.gasUsed)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+	for (const [code, message] of [
+		["5c", "TLOAD: stack underflow"],
+		["5d", "TSTORE: stack underflow"],
+		["5f5d", "TSTORE: stack underflow"],
+	] as const) {
+		it.effect(`rejects incomplete operands in ${code}`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code) }
+				expect((yield* Effect.flip(evm.execute(params))).message).toBe(message)
+				expect((yield* Effect.flip(evm.executeWithTrace(params, {}))).message).toBe(message)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+	for (const [code, gas] of [
+		["5f5c", 102n],
+		["5f5f5d", 104n],
+	] as const) {
+		it.effect(`charges exactly the available budget for ${code}`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const bytecode = bytes(code)
+				expect((yield* evm.execute({ bytecode, gas })).gasUsed).toBe(gas)
+				expect((yield* Effect.flip(evm.executeWithTrace({ bytecode, gas: gas - 1n }, {}))).message).toBe("Out of gas")
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+	it.effect("never calls persistent storage for a transient key", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			let reads = 0
+			const result = yield* evm.executeAsync(
+				{ bytecode: bytes(`5f5c5f545f5c0101${RETURN_TOP}`) },
+				{
+					onStorageRead: () => {
+						reads++
+						return Effect.succeed(bytes(word("07")))
+					},
+				},
+			)
+			expect(toHex(result.output)).toBe(word("07"))
+			expect(reads).toBe(1)
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+	for (const [exit, ok] of [
+		["00", true],
+		["5f5ffd", false],
+	] as const) {
+		it.effect(`discards writes after ${exit}`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const first = yield* evm.execute({ bytecode: bytes(`602a5f5d${exit}`) })
+				expect(first.success).toBe(ok)
+				expect(first.storageWrites).toBeUndefined()
+				const next = yield* evm.execute({ bytecode: bytes(`5f5c${RETURN_TOP}`) })
+				expect(toHex(next.output)).toBe(word("00"))
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+})
