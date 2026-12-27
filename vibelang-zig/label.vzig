@@ -1,0 +1,7 @@
+label dashboard 1 Dashboard
+label call_history 2 History
+label contracts 3 Contracts
+label accounts 4 Accounts
+label blocks 5 Blocks
+label transactions 6 Txns
+label settings 7 Settings

@@ -1,0 +1,7 @@
+help dashboard "Blockchain stats and overview"
+help call_history "EVM call history and execution"
+help contracts "Deployed contracts and disassembly"
+help accounts "Account balances and state"
+help blocks "Block explorer"
+help transactions "Transaction history"
+help settings "Configuration options"

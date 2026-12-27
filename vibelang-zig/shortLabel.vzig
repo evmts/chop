@@ -1,0 +1,7 @@
+shortLabel dashboard "Dashboard"
+shortLabel call_history "History"
+shortLabel contracts "Contracts"
+shortLabel accounts "Accounts"
+shortLabel blocks "Blocks"
+shortLabel transactions "Txns"
+shortLabel settings "Settings"

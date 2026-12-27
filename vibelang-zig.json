@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "forms": {
+    "tab": {
+      "fields": {
+        "name": "id"
+      },
+      "key": "name",
+      "emit": "            .$name,\n"
+    },
+    "shortcut": {
+      "fields": {
+        "name": "ref:tab",
+        "index": "u3",
+        "key": "u3"
+      },
+      "key": "index",
+      "emit": "    $name = $index, // Key $key\n"
+    },
+    "label": {
+      "fields": {
+        "name": "ref:tab",
+        "key": "u3",
+        "text": "word"
+      },
+      "key": "name",
+      "emit": "            .$name => \"$key:$text\",\n"
+    },
+    "shortLabel": {
+      "fields": {
+        "name": "ref:tab",
+        "text": "str"
+      },
+      "key": "name",
+      "emit": "            .$name => $text,\n"
+    },
+    "help": {
+      "fields": {
+        "name": "ref:tab",
+        "text": "str"
+      },
+      "key": "name",
+      "emit": "            .$name => $text,\n"
+    }
+  },
+  "regions": [
+    {
+      "form": "tab",
+      "file": "src/state/tab.zig",
+      "source": "vibelang-zig/tab.vzig",
+      "start": 61,
+      "lines": 7
+    },
+    {
+      "form": "shortcut",
+      "file": "src/state/tab.zig",
+      "source": "vibelang-zig/shortcut.vzig",
+      "start": 3,
+      "lines": 7
+    },
+    {
+      "form": "label",
+      "file": "src/state/tab.zig",
+      "source": "vibelang-zig/label.vzig",
+      "start": 22,
+      "lines": 7
+    },
+    {
+      "form": "shortLabel",
+      "file": "src/state/tab.zig",
+      "source": "vibelang-zig/shortLabel.vzig",
+      "start": 35,
+      "lines": 7
+    },
+    {
+      "form": "help",
+      "file": "src/state/tab.zig",
+      "source": "vibelang-zig/help.vzig",
+      "start": 48,
+      "lines": 7
+    }
+  ]
+}
