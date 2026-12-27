@@ -141,21 +141,26 @@ const TevmNodeLive = (
 				Effect.catchTag("GenesisError", (e) => Effect.die(e)), // Should never fail on fresh node
 			)
 
+			const filterManager = makeFilterManager()
+
 			// Create snapshot manager
 			const snapshotManager = makeSnapshotManager(
 				hostAdapter,
 				Effect.gen(function* () {
 					const restoreBlocks = yield* blockchain.checkpoint()
 					const restoreTransactions = yield* txPool.checkpoint()
-					return restoreBlocks.pipe(Effect.zipRight(restoreTransactions))
+					return Effect.gen(function* () {
+						yield* restoreBlocks
+						yield* restoreTransactions
+						// Mining may replace discarded blocks before the next poll.
+						const head = yield* blockchain.getHead().pipe(Effect.orDie)
+						filterManager.rewind(head.number)
+					})
 				}),
 			)
 
 			// Create impersonation manager
 			const impersonationManager = makeImpersonationManager()
-
-			// Create filter manager
-			const filterManager = makeFilterManager()
 
 			// Create mutable node configuration
 			const nodeConfig = yield* makeNodeConfig({ chainId })

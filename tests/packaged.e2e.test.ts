@@ -290,6 +290,34 @@ it("packs the CLI and MCP binaries and serves MCP over stdio", async () => {
 	}
 })
 
+it("delivers the replacement event after a snapshot rollback before the next poll", { timeout: 20_000 }, async () => {
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
+	try {
+		const port = (await node.waitFor(/Listening on http:\/\/127\.0\.0\.1:(\d+)/))?.[1]
+		const url = `http://127.0.0.1:${port}`
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+		const emit = (topic: number) =>
+			rpc(url, "eth_sendTransaction", [{ from, data: `0x60${topic.toString(16).padStart(2, "0")}60006000a100` }])
+		await emit(7)
+		const id = await rpc(url, "eth_newFilter", [{}])
+		const poll = async () => {
+			const logs = (await rpc(url, "eth_getFilterChanges", [id])) as { topics: string[] }[]
+			return logs.map((log) => Number(log.topics[0]))
+		}
+		const snapshot = await rpc(url, "evm_snapshot")
+		await emit(8)
+		expect(await poll()).toEqual([8])
+		expect(await rpc(url, "evm_revert", [snapshot])).toBe(true)
+		await emit(9)
+		expect(await poll()).toEqual([9])
+		expect(await poll()).toEqual([])
+		await emit(10)
+		expect(await poll()).toEqual([10])
+	} finally {
+		await node.stop()
+	}
+})
+
 it("keeps installed event filters inside their requested block ranges", { timeout: 20_000 }, async () => {
 	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"])
 	try {
