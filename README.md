@@ -161,8 +161,9 @@ A shift of 256 or more leaves zero for logical shifts and copies the sign bit ac
 `PC` returns the byte offset of the current instruction, including any preceding PUSH data.
 `MSIZE` starts at zero in each frame and reports the highest byte accessed plus one,
 rounded up to a multiple of 32. Both ends of a memory move count. A zero-length
-access leaves the size unchanged. Each query costs two gas. The devnet still
-omits the gas charge for expanding memory.
+access leaves the size unchanged. Each query costs two gas. Memory expansion charges only the increase in
+`3w + floor(w² / 512)` for `w` active words. This also applies to reads, logs,
+returns and reverts. Reusing allocated words costs no extra expansion gas.
 
 The devnet charges five gas for `SELFBALANCE`. It returns the same value as
 `ADDRESS` followed by `BALANCE`. For example, a contract holding 7 wei

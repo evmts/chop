@@ -547,6 +547,28 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 		})
 	})
 
+	it.each([
+		["MLOAD", "5f51", 6, 8],
+		["MSTORE", "5f600152", 9, 14],
+		["MSTORE8", "5f610fff53", 419, 424],
+		["MCOPY", "6002603f5f5e", 15, 23],
+		["CALLDATACOPY", "60215f5f37", 15, 22],
+		["CODECOPY", "60215f604039", 21, 29],
+		["LOG0", "60016060a0", 395, 401],
+		["RETURN", "60215ff3", 6, 11],
+		["MLOAD", "6102a151", 73, 76],
+		["MSTORE8", "5f5f535f5f53", 3, 17],
+	] as const)("bills memory expansion for deployed %s in %s", async (op, program, last, gas) => {
+		const to = await deploy(program)
+		const trace = (await rpc(url, "debug_traceCall", [{ to }, "latest", {}])) as {
+			structLogs: { op: string; gasCost: string }[]
+		}
+		expect(trace.structLogs.at(-1)).toMatchObject({ op, gasCost: `0x${last.toString(16)}` })
+		const receipt = await transact({ to })
+		expect(receipt.status).toBe("0x1")
+		expect(BigInt(receipt.gasUsed)).toBe(BigInt(21_000 + gas))
+	})
+
 	describe("deployed transient storage", () => {
 		it.each([
 			["ignores permanent slot zero", "5f5c", 0n, 0n],

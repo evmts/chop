@@ -606,9 +606,22 @@ const runMiniEvm = (
 		const stack: bigint[] = []
 		const memory = new Uint8Array(4096)
 		// Logical extent is independent of buffer capacity. Zero-filled reads count too.
-		let memoryEnd = 0n
+		let gasUsed = 0n
+		let activeWords = 0n
+		let memoryGas = 0n
 		const touchMemory: TouchMemory = (offset, size) => {
-			if (size > 0n && offset + size > memoryEnd) memoryEnd = offset + size
+			if (size === 0n) return
+			const words = (offset + size + 31n) / 32n
+			if (words <= activeWords) return
+			// The quadratic term rounds down before subtraction. MCOPY can
+			// extend both ranges, so charge only the increase on each touch.
+			const total = 3n * words + (words * words) / 512n
+			const delta = total - memoryGas
+			activeWords = words
+			memoryGas = total
+			gasUsed += delta
+			const step = steps?.at(-1)
+			if (steps && step) steps[steps.length - 1] = { ...step, gasCost: step.gasCost + delta }
 		}
 		// Slot → value written by SSTORE during this execution
 		const storage = new Map<bigint, bigint>()
@@ -619,7 +632,6 @@ const runMiniEvm = (
 		const validJumpDests = collectValidJumpDests(bytecode)
 		const gasLimit = params.gas ?? 10_000_000n
 		let pc = 0
-		let gasUsed = 0n
 
 		while (pc < bytecode.length) {
 			const opcode = bytecode[pc]
@@ -849,7 +861,7 @@ const runMiniEvm = (
 				case 0x58: // PC
 				case 0x59: {
 					// MSIZE
-					stack.push(opcode === 0x58 ? BigInt(pc) : ((memoryEnd + 31n) / 32n) * 32n)
+					stack.push(opcode === 0x58 ? BigInt(pc) : activeWords * 32n)
 					pc++
 					gasUsed += gasCost
 					break
@@ -916,6 +928,9 @@ const runMiniEvm = (
 					if (size > BigInt(memory.length)) {
 						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: output too large` }))
 					}
+					touchMemory(offset, size)
+					// Both halts bypass the gas check at the bottom of the loop.
+					if (gasUsed > gasLimit) return yield* Effect.fail(new WasmExecutionError({ message: "Out of gas" }))
 					// Unwritten memory reads as zero, including past the end of our buffer.
 					const output = new Uint8Array(Number(size))
 					if (offset < BigInt(memory.length)) {
