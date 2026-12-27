@@ -446,12 +446,15 @@ const formatStackEntry = (n: bigint): string => n.toString(16).padStart(64, "0")
 
 const copyGas = (size: bigint) => 3n + 3n * ((size + 31n) / 32n)
 
+type TouchMemory = (offset: bigint, size: bigint) => void
+
 /** External sources zero-fill missing bytes. MCOPY reads the pre-move memory even on overlap. */
 const copyToMemory = (
 	stack: bigint[],
 	memory: Uint8Array,
 	source: Uint8Array | undefined,
 	name: string,
+	touchMemory: TouchMemory,
 ): bigint | string => {
 	const destOffset = stack.pop()
 	const offset = stack.pop()
@@ -463,10 +466,12 @@ const copyToMemory = (
 	if (destOffset + size > BigInt(memory.length) || (source === memory && offset + size > BigInt(memory.length))) {
 		return `${name}: memory out of range`
 	}
+	touchMemory(destOffset, size)
 	const dest = Number(destOffset)
 	const length = Number(size)
 	if (source === memory) {
 		// copyWithin has memmove semantics. A preliminary fill would destroy overlapping input.
+		touchMemory(offset, size)
 		memory.copyWithin(dest, Number(offset), Number(offset + size))
 		return copyGas(size)
 	}
@@ -492,6 +497,7 @@ const emitLog = (
 	memory: Uint8Array,
 	logs: ExecutionLog[],
 	address: Uint8Array | undefined,
+	touchMemory: TouchMemory,
 ): bigint | string => {
 	const topicCount = opcode - 0xa0
 	const offset = stack.pop()
@@ -502,6 +508,7 @@ const emitLog = (
 	if (size > 0n && offset + size > BigInt(memory.length)) {
 		return `LOG${topicCount}: memory out of range`
 	}
+	touchMemory(offset, size)
 	const topics = stack
 		.splice(stack.length - topicCount, topicCount)
 		.reverse()
@@ -598,6 +605,11 @@ const runMiniEvm = (
 		const { bytecode } = params
 		const stack: bigint[] = []
 		const memory = new Uint8Array(4096)
+		// Logical extent is independent of buffer capacity. Zero-filled reads count too.
+		let memoryEnd = 0n
+		const touchMemory: TouchMemory = (offset, size) => {
+			if (size > 0n && offset + size > memoryEnd) memoryEnd = offset + size
+		}
 		// Slot → value written by SSTORE during this execution
 		const storage = new Map<bigint, bigint>()
 		// The devnet runs one top-level frame per transaction. EIP-1153 slots
@@ -702,7 +714,7 @@ const runMiniEvm = (
 				case 0x5e: {
 					// MCOPY
 					const source = opcode === 0x5e ? memory : opcode === 0x37 ? params.calldata : bytecode
-					const cost = copyToMemory(stack, memory, source, name)
+					const cost = copyToMemory(stack, memory, source, name, touchMemory)
 					if (typeof cost === "string") {
 						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
 					}
@@ -717,6 +729,11 @@ const runMiniEvm = (
 					if (mloadOffset === undefined) {
 						return yield* Effect.fail(new WasmExecutionError({ message: "MLOAD: stack underflow" }))
 					}
+					// A rounded extent that cannot fit in an EVM word is unrepresentable.
+					if (mloadOffset + 32n > (1n << 256n) - 32n) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "MLOAD: memory out of range" }))
+					}
+					touchMemory(mloadOffset, 32n)
 					stack.push(readWord(memory, mloadOffset))
 					pc++
 					gasUsed += 3n
@@ -735,6 +752,7 @@ const runMiniEvm = (
 					if (offset + width > BigInt(memory.length)) {
 						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: memory out of range` }))
 					}
+					touchMemory(offset, width)
 					if (opcode === 0x53) memory[Number(offset)] = Number(value & 0xffn)
 					else memory.set(bigintToBytes32(value), Number(offset))
 					pc++
@@ -828,6 +846,15 @@ const runMiniEvm = (
 					break
 				}
 
+				case 0x58: // PC
+				case 0x59: {
+					// MSIZE
+					stack.push(opcode === 0x58 ? BigInt(pc) : ((memoryEnd + 31n) / 32n) * 32n)
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
 				case 0x5b: {
 					// JUMPDEST
 					pc++
@@ -870,7 +897,7 @@ const runMiniEvm = (
 				case 0xa3:
 				case 0xa4: {
 					// LOG0..LOG4 (reported to the caller, not persisted)
-					const cost = emitLog(opcode, stack, memory, logs, params.address)
+					const cost = emitLog(opcode, stack, memory, logs, params.address, touchMemory)
 					if (typeof cost === "string") {
 						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
 					}

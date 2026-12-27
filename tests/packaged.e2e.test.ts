@@ -523,6 +523,30 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 		})
 	})
 
+	it.each([
+		["PC", "58", 0],
+		["PC", "62585b595058", 5],
+		["PC", "600656fefefe5b58", 7],
+		["MSIZE", "59", 0],
+		["MSIZE", "5f60205359", 64],
+		["MSIZE", "601f515059", 64],
+		["MSIZE", "365f603f3759", 96],
+		["MSIZE", "6002603f5f5e59", 96],
+		["MSIZE", "60215f60403959", 128],
+		["MSIZE", "60016060a059", 128],
+		["MSIZE", "5f5f195f195e59", 0],
+		["MSIZE", "5f6060525f515059", 128],
+	] as const)("deployed %s for %s returns %i", async (op, program, expected) => {
+		const to = await deploy(`${program}5f5260205ff3`)
+		const params = { to, data: calldata }
+		expect(await rpc(url, "eth_call", [params, "latest"])).toBe(word(expected))
+		expect(await rpc(url, "debug_traceCall", [params, "latest", {}])).toMatchObject({
+			failed: false,
+			returnValue: word(expected),
+			structLogs: expect.arrayContaining([expect.objectContaining({ op, pc: program.length / 2 - 1 })]),
+		})
+	})
+
 	describe("deployed transient storage", () => {
 		it.each([
 			["ignores permanent slot zero", "5f5c", 0n, 0n],
