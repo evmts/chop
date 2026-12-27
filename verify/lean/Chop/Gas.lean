@@ -25,6 +25,19 @@ theorem transfer_price (z n : Nat) :
 theorem initcode_words_cover (size : Nat) :
     size ≤ 32*((size+31)/32) ∧ 32*((size+31)/32) < size+32 := by omega
 
+theorem initcode_words_monotone (smaller larger : Nat) (h : smaller ≤ larger) :
+    (smaller+31)/32 ≤ (larger+31)/32 := by omega
+
+/-- Appending bytes costs at least their standard calldata charge, even across
+    a word boundary or a switch between the standard charge and the floor. -/
+theorem prague_append_calldata (z n dz dn c a k t : Nat) :
+    pragueGas z n c a k t + 4*dz + 16*dn ≤
+      pragueGas (z+dz) (n+dn) c a k t := by
+  have hwords := Nat.mul_le_mul_left (2*c)
+    (initcode_words_monotone (z+n) (z+dz+(n+dn)) (by omega))
+  unfold pragueGas standardGas floorGas
+  omega
+
 theorem prague_monotone_access_costs (z n c a₁ a₂ k₁ k₂ t₁ t₂ : Nat)
     (ha : a₁ ≤ a₂) (hk : k₁ ≤ k₂) (ht : t₁ ≤ t₂) :
     pragueGas z n c a₁ k₁ t₁ ≤ pragueGas z n c a₂ k₂ t₂ := by
