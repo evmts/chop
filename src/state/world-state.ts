@@ -2,7 +2,7 @@ import { Context, Effect, Layer } from "effect"
 import { bytesToHex, hexToBytes } from "../evm/conversions.js"
 import { type Account, EMPTY_ACCOUNT, EMPTY_CODE_HASH } from "./account.js"
 import { type InvalidSnapshotError, MissingAccountError } from "./errors.js"
-import { type JournalEntry, JournalLive, JournalService } from "./journal.js"
+import { type JournalApi, type JournalEntry, JournalLive, JournalService } from "./journal.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -26,6 +26,64 @@ export interface SerializedAccount {
 
 /** Serialized world state for anvil_dumpState / anvil_loadState. */
 export type WorldStateDump = Record<string, SerializedAccount>
+
+interface PriorOverlay {
+	readonly address: string
+	readonly account: Account | undefined
+	readonly slots: Map<string, bigint> | undefined
+	readonly deleted: boolean
+}
+
+/** Shared by the local world and fork overlay. Never materialize the upstream cache. */
+export const makeStateLoader = (
+	journal: JournalApi<string, unknown>,
+	accounts: Map<string, Account>,
+	storage: Map<string, Map<string, bigint>>,
+	deleted?: Set<string>,
+) => ({
+	loadState: (dump: WorldStateDump) =>
+		Effect.gen(function* () {
+			// Stage all conversions before publishing any change or touching the journal.
+			const changes = Object.entries(dump).map(([address, serialized]) => {
+				const account: Account = {
+					nonce: BigInt(serialized.nonce),
+					balance: BigInt(serialized.balance),
+					code: hexToBytes(serialized.code),
+					codeHash: EMPTY_CODE_HASH,
+				}
+				const entries = Object.entries(serialized.storage ?? {})
+				// Detach only maps that will be written. The old map is the undo image.
+				const slots = entries.length ? new Map(storage.get(address)) : undefined
+				for (const [slot, value] of entries) slots?.set(slot, BigInt(value))
+				return { address, account, slots }
+			})
+			if (changes.length === 0) return
+			const previousValue: PriorOverlay[] = changes.map(({ address }) => ({
+				address,
+				account: accounts.get(address),
+				slots: storage.get(address),
+				deleted: deleted?.has(address) ?? false,
+			}))
+			yield* journal.append({ key: "loadState", tag: "Update", previousValue }, { onlyIfSnapshotted: true })
+			for (const { address, account, slots } of changes) {
+				accounts.set(address, account)
+				deleted?.delete(address)
+				if (slots) storage.set(address, slots)
+			}
+		}).pipe(Effect.uninterruptible),
+
+	undo: (previousValue: unknown) => {
+		for (const prior of previousValue as PriorOverlay[]) {
+			const { address, account, slots } = prior
+			if (account) accounts.set(address, account)
+			else accounts.delete(address)
+			if (slots) storage.set(address, slots)
+			else storage.delete(address)
+			if (prior.deleted) deleted?.add(address)
+			else deleted?.delete(address)
+		}
+	},
+})
 
 /** Shape of the WorldState service API. */
 export interface WorldStateApi {
@@ -73,9 +131,27 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 		const accounts = new Map<string, Account>()
 		const storage = new Map<string, Map<string, bigint>>()
 
+		const imports = makeStateLoader(journal, accounts, storage)
+		const revertSlot = (entry: JournalEntry<string, unknown>): void => {
+			// key format: "storage:<address>:<slot>"
+			const rest = entry.key.slice(8)
+			const colonIdx = rest.indexOf(":")
+			const addr = rest.slice(0, colonIdx)
+			const slot = rest.slice(colonIdx + 1)
+			if (entry.previousValue === null) {
+				const addrStorage = storage.get(addr)
+				addrStorage?.delete(slot)
+			} else {
+				const addrStorage = storage.get(addr) ?? new Map<string, bigint>()
+				addrStorage.set(slot, entry.previousValue as bigint)
+				storage.set(addr, addrStorage)
+			}
+		}
 		const revertEntry = (entry: JournalEntry<string, unknown>): Effect.Effect<void> =>
 			Effect.sync(() => {
-				if (entry.key.startsWith("account:")) {
+				if (entry.key === "loadState") {
+					imports.undo(entry.previousValue)
+				} else if (entry.key.startsWith("account:")) {
 					const addr = entry.key.slice(8)
 					if (entry.tag === "Delete") {
 						const { account, slots } = entry.previousValue as DeletedAccount
@@ -88,19 +164,7 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 						accounts.set(addr, entry.previousValue as Account)
 					}
 				} else if (entry.key.startsWith("storage:")) {
-					// key format: "storage:<address>:<slot>"
-					const rest = entry.key.slice(8)
-					const colonIdx = rest.indexOf(":")
-					const addr = rest.slice(0, colonIdx)
-					const slot = rest.slice(colonIdx + 1)
-					if (entry.previousValue === null) {
-						const addrStorage = storage.get(addr)
-						addrStorage?.delete(slot)
-					} else {
-						const addrStorage = storage.get(addr) ?? new Map<string, bigint>()
-						addrStorage.set(slot, entry.previousValue as bigint)
-						storage.set(addr, addrStorage)
-					}
+					revertSlot(entry)
 				}
 			})
 
@@ -178,26 +242,7 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 					return dump
 				}),
 
-			loadState: (dump) =>
-				Effect.sync(() => {
-					for (const [address, serialized] of Object.entries(dump)) {
-						const code = hexToBytes(serialized.code)
-						const account: Account = {
-							nonce: BigInt(serialized.nonce),
-							balance: BigInt(serialized.balance),
-							code,
-							codeHash: code.length === 0 ? EMPTY_CODE_HASH : EMPTY_CODE_HASH,
-						}
-						accounts.set(address, account)
-						if (serialized.storage && Object.keys(serialized.storage).length > 0) {
-							const addrStorage = storage.get(address) ?? new Map<string, bigint>()
-							for (const [slot, value] of Object.entries(serialized.storage)) {
-								addrStorage.set(slot, BigInt(value))
-							}
-							storage.set(address, addrStorage)
-						}
-					}
-				}),
+			loadState: imports.loadState,
 
 			clearState: () =>
 				Effect.sync(() => {

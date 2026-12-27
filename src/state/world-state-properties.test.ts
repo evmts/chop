@@ -34,6 +34,7 @@ type Command =
 			readonly code: Uint8Array
 	  }
 	| { readonly kind: "setStorage"; readonly address: string; readonly slot: string; readonly value: bigint }
+	| { readonly kind: "import"; readonly address: string; readonly slot: string; readonly value: bigint }
 	| { readonly kind: "deleteAccount"; readonly address: string }
 	| { readonly kind: "snapshot" }
 	| { readonly kind: "restore"; readonly pick: number }
@@ -51,6 +52,7 @@ const setStorage = fc.record({ kind: fc.constant("setStorage" as const), address
 const command: fc.Arbitrary<Command> = fc.oneof(
 	{ weight: 4, arbitrary: setAccount },
 	{ weight: 6, arbitrary: setStorage },
+	{ weight: 3, arbitrary: fc.record({ kind: fc.constant("import" as const), address, slot, value: word }) },
 	{ weight: 1, arbitrary: fc.record({ kind: fc.constant("deleteAccount" as const), address }) },
 	{ weight: 3, arbitrary: fc.constant({ kind: "snapshot" as const }) },
 	{ weight: 2, arbitrary: fc.record({ kind: fc.constant("restore" as const), pick: fc.nat(7) }) },
@@ -94,6 +96,15 @@ const run = (state: WorldStateApi, commands: readonly Command[]) =>
 					const result = yield* Effect.either(state.setStorage(step.address, step.slot, step.value))
 					expect(result._tag).toBe(account === undefined ? "Left" : "Right")
 					account?.storage.set(step.slot, step.value)
+					break
+				}
+				case "import": {
+					const { address, slot, value } = step
+					const hex = `0x${value.toString(16)}`
+					yield* state.loadState({ [address]: { balance: hex, nonce: "0x1", code: "0x60", storage: { [slot]: hex } } })
+					const storage = new Map(model.get(address)?.storage)
+					storage.set(slot, value)
+					model.set(address, { balance: value, nonce: 1n, code: Uint8Array.of(0x60), storage })
 					break
 				}
 				case "deleteAccount": {
