@@ -25,4 +25,10 @@ theorem transfer_price (z n : Nat) :
 theorem initcode_words_cover (size : Nat) :
     size ≤ 32*((size+31)/32) ∧ 32*((size+31)/32) < size+32 := by omega
 
+theorem prague_monotone_access_costs (z n c a₁ a₂ k₁ k₂ t₁ t₂ : Nat)
+    (ha : a₁ ≤ a₂) (hk : k₁ ≤ k₂) (ht : t₁ ≤ t₂) :
+    pragueGas z n c a₁ k₁ t₁ ≤ pragueGas z n c a₂ k₂ t₂ := by
+  unfold pragueGas standardGas
+  omega
+
 end Chop
