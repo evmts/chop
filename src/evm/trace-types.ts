@@ -17,14 +17,21 @@ export const OPCODE_NAMES: Record<number, string> = {
 	7: "SMOD",
 	8: "ADDMOD",
 	9: "MULMOD",
+	11: "SIGNEXTEND",
 	16: "LT",
 	17: "GT",
 	18: "SLT",
 	19: "SGT",
 	20: "EQ",
 	21: "ISZERO",
+	22: "AND",
+	23: "OR",
+	24: "XOR",
 	25: "NOT",
+	26: "BYTE",
+	27: "SHL",
 	28: "SHR",
+	29: "SAR",
 	48: "ADDRESS",
 	49: "BALANCE",
 	50: "ORIGIN",
@@ -67,14 +74,21 @@ export const OPCODE_GAS_COSTS: Record<number, bigint> = {
 	7: 5n, // SMOD
 	8: 8n, // ADDMOD
 	9: 8n, // MULMOD
+	11: 5n, // SIGNEXTEND
 	16: 3n, // LT
 	17: 3n, // GT
 	18: 3n, // SLT
 	19: 3n, // SGT
 	20: 3n, // EQ
 	21: 3n, // ISZERO
+	22: 3n, // AND
+	23: 3n, // OR
+	24: 3n, // XOR
 	25: 3n, // NOT
+	26: 3n, // BYTE
+	27: 3n, // SHL
 	28: 3n, // SHR
+	29: 3n, // SAR
 	48: 2n, // ADDRESS
 	49: 100n, // BALANCE
 	50: 2n, // ORIGIN

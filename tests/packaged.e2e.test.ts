@@ -476,6 +476,17 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 	})
 
 	it.each([
+		["isolate low byte", "5f3560ff16", 0x1234n, 0x34n],
+		["combine flags", "5f35600517", 0x12n, 0x17n],
+		["toggle flags", "5f3560ff18", 0x81n, 0x7en],
+		["first byte", "5f355f1a", 0xabn << 248n, 0xabn],
+		["selector byte", "5f3560031a", 0x12345678n << 224n, 0x78n],
+		["move selector", "5f3560e01b", 0x12345678n, 0x12345678n << 224n],
+		["signed shift", "5f3560011d", -5n, -3n],
+		["wide signed shift", "5f356101001d", -2n, -1n],
+		["signed low byte", "5f355f0b", 0x80n, -128n],
+		["signed low short", "5f3560010b", 0xffff7fffn, 0x7fffn],
+		["replace low byte", "5f3560ff1916604217", 0xabcdefn, 0xabcd42n],
 		["multiply the input by seven", "60075f3502", 6n, 42n],
 		["divide the input by five", "60055f3504", 24n, 4n],
 		["division by zero", "5f5f3504", 7n, 0n],

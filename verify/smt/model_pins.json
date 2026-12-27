@@ -106,13 +106,21 @@
       "path": "src/evm/wasm.ts",
       "start": "const binaryOps:",
       "end": "\n}",
-      "sha256": "377eb219a5e427e4ab240803c993b5eea6b9ee7a61846cf5ad65a66f04aff313"
+      "sha256": "b82a8a7044d98a2257028f39411995d5d5a4f94ea879d578e4375b57bf6d4413"
     },
     {
       "path": "src/evm/wasm.ts",
       "start": "case 0x08: // ADDMOD",
       "end": "gasUsed += gasCost",
       "sha256": "86a8538ac3c2e56442b9e317c17d571709313a12c2f486e3f117ed28bb26514f"
+    }
+  ],
+  "packed": [
+    {
+      "path": "src/evm/wasm.ts",
+      "start": "11: (index, value) =>",
+      "end": "\n}",
+      "sha256": "9c36a4eb07bd87ef281615fa58d203970058ef2d913f2c2e828b4ee2b69df173"
     }
   ]
 }

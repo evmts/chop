@@ -280,3 +280,68 @@ it("copies overlapping memory from the original bytes", async () => {
 		{ seed: 122543, numRuns: 512 },
 	)
 })
+
+it("extracts and sign-extends fields from either end of generated words", async () => {
+	await fc.assert(
+		fc.asyncProperty(uint256, fc.integer({ min: 0, max: 31 }), async (value, index) => {
+			const packed = bigintToBytes32(value)
+			// Read the selected byte from the left, then sign-extend from the same byte on the right.
+			const bytecode = Uint8Array.of(
+				0x7f,
+				...packed,
+				0x60,
+				index,
+				0x1a,
+				0x5f,
+				0x52,
+				0x7f,
+				...packed,
+				0x60,
+				31 - index,
+				0x0b,
+				0x60,
+				32,
+				0x52,
+				0x60,
+				64,
+				0x5f,
+				0xf3,
+			)
+			const got = await Effect.runPromise(
+				Effect.gen(function* () {
+					const evm = yield* EvmWasmService
+					return yield* evm.execute({ bytecode })
+				}).pipe(Effect.provide(EvmWasmTest)),
+			)
+			const selected = packed[index] ?? 0
+			const expected = new Uint8Array(64)
+			expected[31] = selected
+			expected.fill(selected >= 128 ? 255 : 0, 32, 32 + index)
+			expected.set(packed.subarray(index), 32 + index)
+			expect(got.output).toEqual(expected)
+		}),
+		{ seed: 122545, numRuns: 512 },
+	)
+})
+
+it("shifts packed signed and unsigned values with a full-width shift operand", async () => {
+	await fc.assert(
+		fc.asyncProperty(uint256, fc.oneof(fc.bigInt({ min: 0n, max: 256n }), uint256), async (value, shift) => {
+			const args = [0x7f, ...bigintToBytes32(value), 0x7f, ...bigintToBytes32(shift)]
+			const bytecode = Uint8Array.of(...args, 0x1b, 0x5f, 0x52, ...args, 0x1d, 0x60, 32, 0x52, 0x60, 64, 0x5f, 0xf3)
+			const got = await Effect.runPromise(
+				Effect.gen(function* () {
+					const evm = yield* EvmWasmService
+					return yield* evm.execute({ bytecode })
+				}).pipe(Effect.provide(EvmWasmTest)),
+			)
+			const width = 2n ** 256n
+			const signed = value >= width / 2n ? value - width : value
+			const scale = shift >= 256n ? width : 2n ** shift
+			const floor = signed < 0n ? (signed - scale + 1n) / scale : signed / scale
+			expect(bytesToBigint(got.output.subarray(0, 32))).toBe((value * scale) % width)
+			expect(bytesToBigint(got.output.subarray(32))).toBe((floor + width) % width)
+		}),
+		{ seed: 122546, numRuns: 512 },
+	)
+})
