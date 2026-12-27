@@ -239,3 +239,44 @@ it("reconstructs signed dividends from the EVM quotient and remainder", async ()
 		{ seed: 122540, numRuns: 512 },
 	)
 })
+
+it("copies overlapping memory from the original bytes", async () => {
+	const byte = fc.integer({ min: 0, max: 63 })
+	await fc.assert(
+		fc.asyncProperty(
+			fc.uint8Array({ minLength: 128, maxLength: 128 }),
+			byte,
+			byte,
+			fc.integer({ min: 0, max: 65 }),
+			async (calldata, src, dest, size) => {
+				const expected = calldata.slice()
+				for (let i = 0; i < size; i++) expected[dest + i] = calldata[src + i] ?? 0
+				const bytecode = Uint8Array.of(
+					0x36,
+					0x5f,
+					0x5f,
+					0x37,
+					0x60,
+					size,
+					0x60,
+					src,
+					0x60,
+					dest,
+					0x5e,
+					0x36,
+					0x5f,
+					0xf3,
+				)
+				const result = await Effect.runPromise(
+					Effect.gen(function* () {
+						const evm = yield* EvmWasmService
+						return yield* evm.executeWithTrace({ bytecode, calldata }, {})
+					}).pipe(Effect.provide(EvmWasmTest)),
+				)
+				expect(result.output).toEqual(expected)
+				expect(result.structLogs[7]?.gasCost).toBe(BigInt(3 + 3 * Math.ceil(size / 32)))
+			},
+		),
+		{ seed: 122543, numRuns: 512 },
+	)
+})

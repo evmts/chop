@@ -253,3 +253,50 @@ describe("devnet CALLDATACOPY and CODESIZE", () => {
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
 })
+
+describe("devnet byte stores and memory moves", () => {
+	for (const [name, code, expected, op, gas] of [
+		["stores only the low byte", "6112ab5f5360025ff3", "ab00", "MSTORE8", 3n],
+		["keeps neighboring bytes", `7f${MAX}5f525f60015360035ff3`, "ff00ff", "MSTORE8", 3n],
+		["stores at the last byte", "60dc610fff536001610ffff3", "dc", "MSTORE8", 3n],
+		["handles maximal values", `7f${MAX}5f5360015ff3`, "ff", "MSTORE8", 3n],
+		["writes across aligned words", "6011601f5360226020536002601ff3", "1122", "MSTORE8", 3n],
+		["overlap to right", `7f${SEQ}5f5260045f60015e60065ff3`, "010102030406", "MCOPY", 6n],
+		["overlap to left", `7f${SEQ}5f52600460015f5e60065ff3`, "020304050506", "MCOPY", 6n],
+		["clears from unwritten memory", `7f${MAX}5f526002602060015e60045ff3`, "ff0000ff", "MCOPY", 6n],
+		["retains identical slices", `7f${SEQ}5f5260205f5f5e60205ff3`, SEQ, "MCOPY", 6n],
+		["ignores zero length offsets", `5f7f${MAX}7f${MAX}5e60015ff3`, "00", "MCOPY", 3n],
+		["charges for a partial second word", `7f${SEQ}5f5260215f60405e60216040f3`, `${SEQ}00`, "MCOPY", 9n],
+	] as const) {
+		it.effect(name, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code) }
+				const plain = yield* evm.execute(params)
+				const { structLogs, ...traced } = yield* evm.executeWithTrace(params, {})
+				expect(toHex(plain.output)).toBe(expected)
+				expect(traced).toEqual(plain)
+				expect(structLogs.find((s) => s.op === op)?.gasCost).toBe(gas)
+				expect(structLogs.reduce((sum, s) => sum + s.gasCost, 0n)).toBe(plain.gasUsed)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+	for (const [code, message] of [
+		["5f53", "MSTORE8: stack underflow"],
+		["5f61100053", "MSTORE8: memory out of range"],
+		["5f5f5e", "MCOPY: stack underflow"],
+		["6002610fff5f5e", "MCOPY: memory out of range"],
+		["60025f610fff5e", "MCOPY: memory out of range"],
+		[`60017f${MAX}5f5e`, "MCOPY: memory out of range"],
+		[`7f${MAX}5f5f5e`, "MCOPY: memory out of range"],
+	] as const) {
+		it.effect(`rejects invalid move or store ${code}`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code) }
+				expect((yield* Effect.flip(evm.execute(params))).message).toContain(message)
+				expect((yield* Effect.flip(evm.executeWithTrace(params, {}))).message).toContain(message)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+})

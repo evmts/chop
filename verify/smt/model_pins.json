@@ -92,13 +92,13 @@
       "path": "src/evm/wasm.ts",
       "start": "const copyGas =",
       "end": "return copyGas(size)\n}",
-      "sha256": "ae67fa9fc3db6b7894209a9fb9e6baa584c1d2b8c4eb6574d029a1b50b2dc236"
+      "sha256": "0263d021a4ad3cced0e6197ba1fc7abb651a43319cf0a64a12eb9c9712adfc33"
     },
     {
       "path": "src/evm/wasm.ts",
       "start": "case 0x37: // CALLDATACOPY",
       "end": "gasUsed += cost",
-      "sha256": "67de0a452f6e86a5d6ee8500fde76d9aadaceb29873d0cca031bd1375badad94"
+      "sha256": "79cf6599801f56dd119c23fcdd04006e7ae15f7f7227f7341b78ae6ebcdf81db"
     }
   ],
   "arithmetic": [
