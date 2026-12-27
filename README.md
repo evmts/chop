@@ -104,6 +104,10 @@ chop block-number -r http://localhost:8545
 | `chop 4byte <selector>` | Look up function selector |
 | `chop 4byte-event <topic>` | Look up event topic |
 
+Signature lookups return an empty list for an unknown selector or topic.
+If OpenChain returns a malformed match or a blank name, the command exits
+with an error and prints no partial list.
+
 ### Chain Queries
 
 These commands require `-r <rpc-url>` (or a running `chop node`).
@@ -293,6 +297,10 @@ bun run dev -- keccak "hello"
 
 # Run unit and integration tests with coverage
 bun run test:coverage --maxWorkers=3
+
+# Optional live OpenChain checks for the known transfer selector and event.
+# The default subprocess suite uses offline fixtures.
+CHOP_TEST_OPENCHAIN_LIVE=1 bun run test src/cli/commands/bytecode.test.ts -t "chop 4byte"
 
 # Run generated properties, process-level tests, and benchmark budgets
 bun run test:property

@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { afterEach, expect, vi } from "vitest"
@@ -690,18 +691,110 @@ describe("chop disassemble (E2E)", () => {
 })
 
 // ---------------------------------------------------------------------------
-// chop 4byte (E2E) — uses real API
+// The ordinary integration suite runs offline. The two known signatures can
+// also be checked against OpenChain by setting CHOP_TEST_OPENCHAIN_LIVE=1.
+const lookupCli = (args: string[], known = false) =>
+	new Promise<{ stdout: string; stderr: string; exitCode: number }>((resolve, reject) => {
+		const preload =
+			known && process.env.CHOP_TEST_OPENCHAIN_LIVE === "1" ? [] : ["--preload", "./tests/fixtures/openchain-fetch.ts"]
+		execFile(
+			"bun",
+			["run", ...preload, "bin/chop.ts", ...args],
+			{ encoding: "utf-8", timeout: 20_000, env: { ...process.env, NO_COLOR: "1" } },
+			(error, stdout, stderr) => {
+				if (error && typeof error.code !== "number") return reject(error)
+				resolve({ stdout, stderr, exitCode: Number(error?.code ?? 0) })
+			},
+		)
+	})
+
+describe("signature response validation", () => {
+	const selector = "0x11111111"
+	afterEach(() => vi.unstubAllGlobals())
+	it.each([null, false, [], "not a map", { function: [] }, { function: null }])(
+		"rejects malformed response maps (%j)",
+		async (result) => {
+			vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ ok: true, result }) }))
+			const error = await Effect.runPromise(Effect.flip(fourByteHandler(selector)))
+			expect(error).toMatchObject({ _tag: "SelectorLookupError", selector })
+			expect(error.message).toContain("Invalid signature response")
+		},
+	)
+	it.effect("treats a missing key in a valid group as no matches", () =>
+		Effect.gen(function* () {
+			vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ ok: true, result: { function: {} } }) }))
+			expect(yield* fourByteHandler(selector)).toEqual([])
+		}),
+	)
+	for (const [label, matches] of [
+		["missing name", [{}]],
+		["boolean name", [{ name: false }]],
+		["numeric name", [{ name: 7 }]],
+		["object name", [{ name: {} }]],
+		["null name", [{ name: null }]],
+		["empty name", [{ name: "" }]],
+		["whitespace name", [{ name: "  " }]],
+		["mixed list", [{ name: "valid()" }, {}]],
+		["empty string instead of matches", ""],
+		["array-like object", { length: 0 }],
+	] as const) {
+		it.effect(`rejects ${label}`, () =>
+			Effect.gen(function* () {
+				vi.stubGlobal("fetch", async () => ({
+					ok: true,
+					json: async () => ({ ok: true, result: { function: { [selector]: matches } } }),
+				}))
+				const error = yield* Effect.flip(fourByteHandler(selector))
+				expect(error).toMatchObject({ _tag: "SelectorLookupError", selector })
+				expect(error.message).toContain("Invalid signature")
+			}),
+		)
+	}
+})
+
+for (const [command, width] of [
+	["4byte", 8],
+	["4byte-event", 64],
+] as const) {
+	describe(`${command} response handling`, () => {
+		const hash = (digit: string) => `0x${digit.repeat(width)}`
+		it("displays an empty match list", async () => {
+			const result = await lookupCli([command, hash("1")])
+			expect(result.exitCode).toBe(0)
+			expect(result.stdout.trim()).toBe("No matching signatures found")
+		}, 15_000)
+
+		it("keeps multiple names in response order", async () => {
+			const result = await lookupCli([command, "--json", hash("2")])
+			expect(result.exitCode).toBe(0)
+			expect(JSON.parse(result.stdout)).toEqual({ result: ["first()", "second()"] })
+		}, 15_000)
+
+		it.each(["3", "4", "5"])(
+			"rejects malformed fixture %s without partial output",
+			async (digit) => {
+				const result = await lookupCli([command, "--json", hash(digit)])
+				expect(result.exitCode).not.toBe(0)
+				expect(result.stderr).toContain("Invalid signature")
+				expect(result.stdout).not.toContain('"result"')
+			},
+			15_000,
+		)
+	})
+}
+
+// chop 4byte (E2E)
 // ---------------------------------------------------------------------------
 
 describe("chop 4byte (E2E)", () => {
 	it("looks up transfer selector 0xa9059cbb", async () => {
-		const result = await runCli("4byte 0xa9059cbb")
+		const result = await lookupCli(["4byte", "0xa9059cbb"], true)
 		expect(result.exitCode).toBe(0)
 		expect(result.stdout).toContain("transfer(address,uint256)")
 	}, 15_000)
 
 	it("produces JSON output with --json flag", async () => {
-		const result = await runCli("4byte --json 0xa9059cbb")
+		const result = await lookupCli(["4byte", "--json", "0xA9059CBB"], true)
 		expect(result.exitCode).toBe(0)
 		const parsed = JSON.parse(result.stdout.trim())
 		expect(parsed.result).toContain("transfer(address,uint256)")
@@ -719,20 +812,20 @@ describe("chop 4byte (E2E)", () => {
 })
 
 // ---------------------------------------------------------------------------
-// chop 4byte-event (E2E) — uses real API
+// chop 4byte-event (E2E)
 // ---------------------------------------------------------------------------
 
 describe("chop 4byte-event (E2E)", () => {
 	it("looks up Transfer event topic", async () => {
 		const topic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-		const result = await runCli(`4byte-event ${topic}`)
+		const result = await lookupCli(["4byte-event", topic], true)
 		expect(result.exitCode).toBe(0)
 		expect(result.stdout).toContain("Transfer(address,address,uint256)")
 	}, 15_000)
 
 	it("produces JSON output with --json flag", async () => {
 		const topic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-		const result = await runCli(`4byte-event --json ${topic}`)
+		const result = await lookupCli(["4byte-event", "--json", topic], true)
 		expect(result.exitCode).toBe(0)
 		const parsed = JSON.parse(result.stdout.trim())
 		expect(parsed.result).toContain("Transfer(address,address,uint256)")
