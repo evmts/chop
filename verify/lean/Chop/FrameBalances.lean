@@ -24,4 +24,17 @@ theorem transfer_conservation (sender target funds prior amount gas : Nat)
   simp [frameBalance, apart, Ne.symm apart]
   omega
 
+-- SELFBALANCE reads the execution target after crediting the call value.
+-- With a distinct payer, no amount of prepaid gas changes the recipient.
+theorem recipient_balance (sender target prior amount gas : Nat)
+    (apart : sender ≠ target) :
+    frameBalance target sender target prior amount gas = prior + amount := by
+  simp [frameBalance, Ne.symm apart]
+
+-- When payer and target coincide the value cancels, even on repeated reads.
+theorem self_call_debit (target prior amount gas : Nat) (funded : amount + gas ≤ prior) :
+    frameBalance target target target prior amount gas + gas = prior := by
+  rw [self_balance]
+  omega
+
 end Chop

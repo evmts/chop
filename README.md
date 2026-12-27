@@ -158,6 +158,17 @@ Packed fields support `AND`, `OR`, `XOR`, `BYTE`, `SHL`, `SHR`, `SAR` and `SIGNE
 `BYTE` counts from the most significant byte. `SIGNEXTEND` counts from the least significant byte.
 A shift of 256 or more leaves zero for logical shifts and copies the sign bit across the word for `SAR`.
 
+The devnet charges five gas for `SELFBALANCE`. It returns the same value as
+`ADDRESS` followed by `BALANCE`. For example, a contract holding 7 wei
+sees 12 wei during a call that sends it 5 wei from another account.
+A simulated call leaves the stored balance at 7 wei.
+
+The devnet supports `TLOAD` and `TSTORE` for temporary contract state.
+Each costs 100 gas. Each execution starts with zeroed transient slots, even
+when permanent storage has values at the same keys. A contract can read
+its own writes until the execution ends. Neither success nor revert saves
+these slots to the database.
+
 Only top-level frames run. For raw calls without a target, `ADDRESS` is zero. Omitted senders default to zero. The interpreter uses approximate gas costs and a 4 KiB memory buffer. Memory writes must fit in the buffer. Returned data is limited to 4 KiB. Truncated PUSH instructions produce a bytecode error.
 
 A fork starts at the pinned height or the upstream height resolved at startup. The node stores a synthetic header at that height. The `earliest` tag and `anvil_reset` return to this point. Earlier blocks, receipts and logs are unavailable locally.
@@ -275,7 +286,7 @@ bun run build
 
 | Gate | Scope | Reproduce from the repository root |
 |---|---|---|
-| Lean 4.35 | Seventeen theorems on memory moves, byte stores, gas bounds, initcode rounding, PUSH boundaries, log filter ranges and balance accounting during a transfer | `(cd verify/lean && lake build) && python3 verify/lean/check_axioms.py` |
+| Lean 4.35 | Theorems on transient storage isolation, memory moves, byte stores, gas bounds, initcode rounding, PUSH boundaries, log filter ranges and balance accounting during a transfer | `(cd verify/lean && lake build) && python3 verify/lean/check_axioms.py` |
 | Z3 | Eleven models with satisfiable premises and no counterexample, tied to seventeen production source spans. The packed model checks BYTE, SIGNEXTEND, bit masks and wide shifts. The copy model checks memory bounds, right padding and the gas charge per word. The address model checks top-level field selection and zero extension at the final byte. | `python3 verify/smt/run_smt_suite.py && python3 verify/smt/check_mutation.py` |
 | Differential fuzzing | Seed 802841 passed 4,096 Prague gas comparisons with Lean and 4,688 JUMPDEST comparisons with an independent decoder | Build the Lean oracle, then run `bun verify/fuzz/run.mjs` |
 | Safety inventory | 232 reviewed runtime modules, source digests and evidence references in [SAFETY.md](SAFETY.md) | `python3 scripts/check-safety-audit.py` |

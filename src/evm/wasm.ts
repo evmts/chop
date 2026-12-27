@@ -600,6 +600,9 @@ const runMiniEvm = (
 		const memory = new Uint8Array(4096)
 		// Slot → value written by SSTORE during this execution
 		const storage = new Map<bigint, bigint>()
+		// The devnet runs one top-level frame per transaction. EIP-1153 slots
+		// are local to this run and never enter the persistent write set.
+		let transient: Map<bigint, bigint> | undefined
 		const logs: ExecutionLog[] = []
 		const validJumpDests = collectValidJumpDests(bytecode)
 		const gasLimit = params.gas ?? 10_000_000n
@@ -671,21 +674,26 @@ const runMiniEvm = (
 					break
 				}
 
-				case 0x31: {
-					// BALANCE
-					const addr = stack.pop()
-					if (addr === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "BALANCE: stack underflow" }))
-					}
-					const addrBytes = bigintToAddress(addr)
-					if (callbacks?.onBalanceRead) {
-						const balanceBytes = yield* callbacks.onBalanceRead(addrBytes)
-						stack.push(bytesToBigint(balanceBytes))
+				case 0x31: // BALANCE
+				case 0x47: {
+					// SELFBALANCE
+					// Both instructions must see the same in-frame transfer and prepaid gas.
+					let address: Uint8Array
+					if (opcode === 0x47) {
+						address = params.address ?? new Uint8Array(20)
+						if (address.length !== 20) {
+							return yield* Effect.fail(new WasmExecutionError({ message: "SELFBALANCE: expected a 20-byte address" }))
+						}
 					} else {
-						stack.push(0n)
+						const addr = stack.pop()
+						if (addr === undefined) {
+							return yield* Effect.fail(new WasmExecutionError({ message: "BALANCE: stack underflow" }))
+						}
+						address = bigintToAddress(addr)
 					}
+					stack.push(callbacks?.onBalanceRead ? bytesToBigint(yield* callbacks.onBalanceRead(address)) : 0n)
 					pc++
-					gasUsed += 100n
+					gasUsed += gasCost
 					break
 				}
 
@@ -824,6 +832,35 @@ const runMiniEvm = (
 					// JUMPDEST
 					pc++
 					gasUsed += 1n
+					break
+				}
+
+				case 0x5c: {
+					// TLOAD
+					const slot = stack.pop()
+					if (slot === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "TLOAD: stack underflow" }))
+					}
+					stack.push(transient?.get(slot) ?? 0n)
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
+				case 0x5d: {
+					// TSTORE
+					const slot = stack.pop()
+					const value = stack.pop()
+					if (slot === undefined || value === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "TSTORE: stack underflow" }))
+					}
+					if (value === 0n) transient?.delete(slot)
+					else {
+						transient ??= new Map<bigint, bigint>()
+						transient.set(slot, value)
+					}
+					pc++
+					gasUsed += gasCost
 					break
 				}
 
