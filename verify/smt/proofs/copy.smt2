@@ -13,8 +13,16 @@
 ; subarray truncates the source slice to its available suffix.
 (define-fun count () Int
   (ite (>= offset available) 0 (ite (<= (+ offset size) available) size (- available offset))))
+; MCOPY requires both ranges to fit. At a written index dest+i,
+; the pre-move source address is offset+i even when the ranges overlap.
+(define-fun acceptedMove () Bool (or (= size 0) (<= (+ offset size) 4096)))
+(define-fun sourceIndex ((index Int)) Int (+ offset (- index dest)))
 (check-sat)
 (assert (not (and
+  (=> (and acceptedMove inRange)
+      (and (<= 0 (sourceIndex (+ dest i))) (< (sourceIndex (+ dest i)) 4096)
+           (= (sourceIndex (+ dest i)) (+ offset i))))
+  (=> (= size 0) acceptedMove)
   (<= 0 count) (<= count size)
   (=> inRange (and (<= 0 (+ dest i)) (< (+ dest i) 4096)))
   (=> inRange (= (< i count) (< (+ offset i) available)))

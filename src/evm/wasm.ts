@@ -446,7 +446,7 @@ const formatStackEntry = (n: bigint): string => n.toString(16).padStart(64, "0")
 
 const copyGas = (size: bigint) => 3n + 3n * ((size + 31n) / 32n)
 
-/** CALLDATACOPY and CODECOPY zero-fill missing source bytes, including over previously written memory. */
+/** External sources zero-fill missing bytes. MCOPY reads the pre-move memory even on overlap. */
 const copyToMemory = (
 	stack: bigint[],
 	memory: Uint8Array,
@@ -460,11 +460,16 @@ const copyToMemory = (
 		return `${name}: stack underflow`
 	}
 	if (size === 0n) return copyGas(size)
-	if (destOffset + size > BigInt(memory.length)) {
+	if (destOffset + size > BigInt(memory.length) || (source === memory && offset + size > BigInt(memory.length))) {
 		return `${name}: memory out of range`
 	}
 	const dest = Number(destOffset)
 	const length = Number(size)
+	if (source === memory) {
+		// copyWithin has memmove semantics. A preliminary fill would destroy overlapping input.
+		memory.copyWithin(dest, Number(offset), Number(offset + size))
+		return copyGas(size)
+	}
 	memory.fill(0, dest, dest + length)
 	if (source && offset < BigInt(source.length)) {
 		const start = Number(offset)
@@ -601,7 +606,7 @@ const runMiniEvm = (
 			if (steps) {
 				let cost = gasCost
 				if (opcode >= 0xa0 && opcode <= 0xa4) cost = logGasCost(opcode, stack.at(-2) ?? 0n)
-				if (opcode === 0x37 || opcode === 0x39) cost = copyGas(stack.at(-3) ?? 0n)
+				if (opcode === 0x37 || opcode === 0x39 || opcode === 0x5e) cost = copyGas(stack.at(-3) ?? 0n)
 				steps.push({
 					pc,
 					op: name,
@@ -675,9 +680,11 @@ const runMiniEvm = (
 				}
 
 				case 0x37: // CALLDATACOPY
-				case 0x39: {
-					// CODECOPY
-					const cost = copyToMemory(stack, memory, opcode === 0x37 ? params.calldata : bytecode, name)
+				case 0x39: // CODECOPY
+				case 0x5e: {
+					// MCOPY
+					const source = opcode === 0x5e ? memory : opcode === 0x37 ? params.calldata : bytecode
+					const cost = copyToMemory(stack, memory, source, name)
 					if (typeof cost === "string") {
 						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
 					}
@@ -698,20 +705,22 @@ const runMiniEvm = (
 					break
 				}
 
-				case 0x52: {
-					// MSTORE
-					const mstoreOffset = stack.pop()
-					const mstoreValue = stack.pop()
-					if (mstoreOffset === undefined || mstoreValue === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "MSTORE: stack underflow" }))
+				case 0x52: // MSTORE
+				case 0x53: {
+					// MSTORE8
+					const offset = stack.pop()
+					const value = stack.pop()
+					if (offset === undefined || value === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack underflow` }))
 					}
-					if (mstoreOffset + 32n > BigInt(memory.length)) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "MSTORE: memory out of range" }))
+					const width = opcode === 0x53 ? 1n : 32n
+					if (offset + width > BigInt(memory.length)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: memory out of range` }))
 					}
-					const valueBytes = bigintToBytes32(mstoreValue)
-					memory.set(valueBytes, Number(mstoreOffset))
+					if (opcode === 0x53) memory[Number(offset)] = Number(value & 0xffn)
+					else memory.set(bigintToBytes32(value), Number(offset))
 					pc++
-					gasUsed += 3n
+					gasUsed += gasCost
 					break
 				}
 

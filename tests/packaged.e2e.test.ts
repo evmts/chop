@@ -455,6 +455,27 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 	})
 
 	it.each([
+		["least significant byte", "5f355f5360015ff3", `${"12".repeat(31)}34`, "34"],
+		["clear middle byte", "365f5f375f60015360035ff3", "102030", "100030"],
+		["gap before byte", "604260025360035ff3", "", "000042"],
+		["unaligned byte", "60ff601f536002601ff3", "", "ff00"],
+		["final memory byte", "60fe610fff536001610ffff3", "", "fe"],
+		["shift right", "365f5f3760035f60015e60045ff3", "01020304", "01010203"],
+		["shift left", "365f5f37600360015f5e60045ff3", "01020304", "02030404"],
+		["extension by zeros", "365f5f3760045f60045e60046004f3", "ddaa", "ddaa0000"],
+		["multiple words", "365f5f37365f60405e366040f3", "3e".repeat(33), "3e".repeat(33)],
+		["read stored byte", "60cc602053600160205f5e60015ff3", "", "cc"],
+	])("deployed memory moves %s", async (_label, runtime, input, expected) => {
+		const to = await deploy(runtime)
+		const params = { to, data: `0x${input}` }
+		expect(await rpc(url, "eth_call", [params, "latest"])).toBe(`0x${expected}`)
+		expect(await rpc(url, "debug_traceCall", [params, "latest", {}])).toMatchObject({
+			failed: false,
+			returnValue: `0x${expected}`,
+		})
+	})
+
+	it.each([
 		["multiply the input by seven", "60075f3502", 6n, 42n],
 		["divide the input by five", "60055f3504", 24n, 4n],
 		["division by zero", "5f5f3504", 7n, 0n],
