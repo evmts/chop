@@ -21,6 +21,21 @@ const makeEntry = (
 // ---------------------------------------------------------------------------
 
 describe("JournalService — basic operations", () => {
+	it.effect("retains conditional entries only during snapshots", () =>
+		Effect.gen(function* () {
+			const journal = yield* JournalService
+			const append = () => journal.append(makeEntry("import"), { onlyIfSnapshotted: true })
+			yield* append()
+			expect(yield* journal.size()).toBe(0)
+			const snap = yield* journal.snapshot()
+			yield* append()
+			expect(yield* journal.size()).toBe(1)
+			yield* journal.restore(snap, () => Effect.void)
+			yield* append()
+			expect(yield* journal.size()).toBe(0)
+		}).pipe(Effect.provide(TestLayer)),
+	)
+
 	it.effect("append increases size", () =>
 		Effect.gen(function* () {
 			const journal = yield* JournalService

@@ -4,7 +4,7 @@ import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { resolve } from "node:path"
 import { promisify } from "node:util"
-import { expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 
 // Journey: `chop node` (upstream) <- loopback gateway <- `chop node --fork-url` <- packaged CLI and raw JSON-RPC.
 // The gateway records what the fork asks for and can simulate an upstream outage. Nothing leaves 127.0.0.1.
@@ -172,5 +172,54 @@ it("forks a packaged node, isolates its writes, and recovers from an upstream ou
 		expect(gateway.calls.map(({ method }) => method)).not.toContain("eth_sendTransaction")
 	} finally {
 		for (const stop of cleanup.reverse()) await stop()
+	}
+})
+
+describe("packaged state imports", () => {
+	const address = `0x${"29".repeat(20)}`
+	const state = (n: number) => ({
+		[address]: { balance: `0x${n}`, nonce: `0x${n}`, code: `0x600${n}`, storage: { [word(0)]: `0x${n}` } },
+	})
+	for (const mode of ["fork", "local"]) {
+		const withNode = async (check: (url: string) => Promise<void>) => {
+			const upstream = await startNode()
+			let fork: Awaited<ReturnType<typeof startNode>> | undefined
+			try {
+				await rpc(upstream.url, "anvil_loadState", [state(1)])
+				if (mode === "fork") fork = await startNode("--fork-url", upstream.url)
+				await check(fork?.url ?? upstream.url)
+			} finally {
+				await fork?.stop()
+				await upstream.stop()
+			}
+		}
+		it.each([
+			["eth_getBalance", "0x1", "0x2"],
+			["eth_getTransactionCount", "0x1", "0x2"],
+			["eth_getCode", "0x6001", "0x6002"],
+			["eth_getStorageAt", word(1), word(2)],
+		] as const)(
+			`${mode} restores %s after loading state`,
+			async (method, before, imported) => {
+				await withNode(async (url) => {
+					const params = method === "eth_getStorageAt" ? [address, word(0), "latest"] : [address, "latest"]
+					const snapshot = await rpc(url, "evm_snapshot")
+					expect(await rpc(url, method, params)).toBe(before)
+					expect(await rpc(url, "anvil_loadState", [state(2)])).toBe(true)
+					expect(await rpc(url, method, params)).toBe(imported)
+					expect(await rpc(url, "evm_revert", [snapshot])).toBe(true)
+					expect(await rpc(url, method, params)).toBe(before)
+				})
+			},
+			45_000,
+		)
+		it(`${mode} leaves no partial writes on a malformed import`, async () => {
+			await withNode(async (url) => {
+				const before = await rpc(url, "anvil_dumpState")
+				const broken = { ...state(3), [`0x${"27".repeat(20)}`]: { ...state(4)[address], balance: "broken" } }
+				expect((await post(url, "anvil_loadState", [broken])).error).toBeDefined()
+				expect(await rpc(url, "anvil_dumpState")).toEqual(before)
+			})
+		}, 45_000)
 	}
 })
