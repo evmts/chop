@@ -512,3 +512,31 @@ it("conserves frame gas across repeated GAS and memory growth", async () => {
 		{ seed: 122563, numRuns: 512 },
 	)
 })
+
+it("accepts only the empty source range for initial RETURNDATACOPY", async () => {
+	const uint256 = fc.bigInt({ min: 0n, max: (1n << 256n) - 1n })
+	const boundary = fc.oneof(fc.constant(0n), uint256)
+	await fc.assert(
+		fc.asyncProperty(boundary, boundary, uint256, async (size, source, dest) => {
+			const bytecode = Uint8Array.of(
+				0x7f,
+				...bigintToBytes32(size),
+				0x7f,
+				...bigintToBytes32(source),
+				0x7f,
+				...bigintToBytes32(dest),
+				0x3e,
+			)
+			const result = await Effect.runPromise(
+				Effect.gen(function* () {
+					const evm = yield* EvmWasmService
+					return yield* Effect.either(evm.execute({ bytecode, gas: 12n }))
+				}).pipe(Effect.provide(EvmWasmTest)),
+			)
+			expect(result._tag).toBe(source + size === 0n ? "Right" : "Left")
+			if (result._tag === "Right") expect(result.right.gasUsed).toBe(12n)
+			else expect(result.left.message).toBe("RETURNDATACOPY: return data out of bounds")
+		}),
+		{ seed: 122564, numRuns: 512 },
+	)
+})

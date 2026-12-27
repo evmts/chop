@@ -158,6 +158,12 @@ Packed fields support `AND`, `OR`, `XOR`, `BYTE`, `SHL`, `SHR`, `SAR` and `SIGNE
 `BYTE` counts from the most significant byte. `SIGNEXTEND` counts from the least significant byte.
 A shift of 256 or more leaves zero for logical shifts and copies the sign bit across the word for `SAR`.
 
+Compact constructors can use `RETURNDATASIZE` as zero before any child call.
+Under [EIP-211](https://eips.ethereum.org/EIPS/eip-211) a frame starts with an
+empty return buffer. In the current single-frame interpreter, `RETURNDATACOPY`
+accepts only source offset zero and size zero. The destination can be any word
+and memory stays unchanged. Other source ranges halt execution.
+
 `GAS` pushes the remaining execution budget after its own two-gas charge.
 In a mined transaction the initial frame budget excludes standard intrinsic gas.
 The local call and trace handlers take a frame budget directly. Other opcode
