@@ -455,6 +455,30 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 	})
 
 	it.each([
+		["multiply the input by seven", "60075f3502", 6n, 42n],
+		["divide the input by five", "60055f3504", 24n, 4n],
+		["division by zero", "5f5f3504", 7n, 0n],
+		["signed division toward zero", "60035f3505", -11n, -3n],
+		["unsigned remainder", "60075f3506", 16n, 2n],
+		["signed remainder", "60035f3507", -11n, -2n],
+		["carry beyond a word", "600360015f3508", -1n, 1n],
+		["full precision product", "600360025f3509", 1n << 255n, 1n],
+		["compare negative input", "5f5f3513", -1n, 0n],
+		["compare positive input", "5f5f3513", 1n, 1n],
+	])("deployed arithmetic: %s", async (_label, program, input, expected) => {
+		const to = await deploy(`${program}5f5260205ff3`)
+		const encode = (value: bigint) => `0x${BigInt.asUintN(256, value).toString(16).padStart(64, "0")}`
+		const params = { to, data: encode(input) }
+		expect(await rpc(url, "eth_call", [params, "latest"])).toBe(encode(expected))
+		const trace = (await rpc(url, "debug_traceCall", [params, "latest", {}])) as {
+			failed: boolean
+			returnValue: string
+		}
+		expect(trace.failed).toBe(false)
+		expect(trace.returnValue).toBe(encode(expected))
+	})
+
+	it.each([
 		["empty bytes", "365f5f37365ff3", "", ""],
 		["one byte", "365f5f37365ff3", "f1", "f1"],
 		["word", "365f5f37365ff3", "fe".repeat(32), "fe".repeat(32)],

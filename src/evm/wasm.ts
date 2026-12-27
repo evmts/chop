@@ -556,10 +556,18 @@ const readWord = (data: Uint8Array | undefined, offset: bigint): bigint => {
 // The first operand is the top of the stack, including for SUB and comparisons.
 const binaryOps: Partial<Record<number, (a: bigint, b: bigint) => bigint>> = {
 	1: (a, b) => (a + b) % WORD,
+	2: (a, b) => (a * b) % WORD,
 	3: (a, b) => BigInt.asUintN(256, a - b),
+	4: (a, b) => (b === 0n ? 0n : a / b),
+	// BigInt division truncates toward zero. Converting back to an unsigned
+	// word also handles the minimum signed value divided by -1.
+	5: (a, b) => (b === 0n ? 0n : BigInt.asUintN(256, BigInt.asIntN(256, a) / BigInt.asIntN(256, b))),
+	6: (a, b) => (b === 0n ? 0n : a % b),
+	7: (a, b) => (b === 0n ? 0n : BigInt.asUintN(256, BigInt.asIntN(256, a) % BigInt.asIntN(256, b))),
 	16: (a, b) => BigInt(a < b),
 	17: (a, b) => BigInt(a > b),
 	18: (a, b) => BigInt(BigInt.asIntN(256, a) < BigInt.asIntN(256, b)),
+	19: (a, b) => BigInt(BigInt.asIntN(256, a) > BigInt.asIntN(256, b)),
 	20: (a, b) => BigInt(a === b),
 	28: (shift, value) => (shift >= 256n ? 0n : value >> shift),
 }
@@ -616,6 +624,21 @@ const runMiniEvm = (
 						...storageWritesOf(storage, params.address),
 						...logsOf(logs),
 					}
+				}
+
+				case 0x08: // ADDMOD
+				case 0x09: {
+					// MULMOD. Reduce the full sum or product before truncating to a word.
+					const a = stack.pop()
+					const b = stack.pop()
+					const modulus = stack.pop()
+					if (a === undefined || b === undefined || modulus === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack underflow` }))
+					}
+					stack.push(modulus === 0n ? 0n : (opcode === 0x08 ? a + b : a * b) % modulus)
+					pc++
+					gasUsed += gasCost
+					break
 				}
 
 				case 0x30: // ADDRESS

@@ -198,3 +198,44 @@ it("copies arbitrary calldata windows and reports the same gas in the trace", as
 		{ seed: 122539, numRuns: 512 },
 	)
 })
+
+it("reconstructs signed dividends from the EVM quotient and remainder", async () => {
+	await fc.assert(
+		fc.asyncProperty(uint256, uint256, async (a, b) => {
+			const operands = [0x7f, ...bigintToBytes32(b), 0x7f, ...bigintToBytes32(a)]
+			const bytecode = Uint8Array.of(
+				...operands,
+				0x05,
+				0x5f,
+				0x52,
+				...operands,
+				0x07,
+				0x60,
+				32,
+				0x52,
+				0x60,
+				64,
+				0x5f,
+				0xf3,
+			)
+			const { output } = await Effect.runPromise(
+				Effect.gen(function* () {
+					const evm = yield* EvmWasmService
+					return yield* evm.execute({ bytecode })
+				}).pipe(Effect.provide(EvmWasmTest)),
+			)
+			const signed = (x: bigint) => (x >= 1n << 255n ? x - (1n << 256n) : x)
+			const abs = (x: bigint) => (x < 0n ? -x : x)
+			const q = signed(bytesToBigint(output.slice(0, 32)))
+			const r = signed(bytesToBigint(output.slice(32)))
+			if (b === 0n) {
+				expect([q, r]).toEqual([0n, 0n])
+			} else {
+				expect(BigInt.asUintN(256, q * signed(b) + r)).toBe(a)
+				expect(abs(r)).toBeLessThan(abs(signed(b)))
+				expect(r === 0n || r < 0n === signed(a) < 0n).toBe(true)
+			}
+		}),
+		{ seed: 122540, numRuns: 512 },
+	)
+})
