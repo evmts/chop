@@ -154,6 +154,11 @@ The node binds to loopback and uses well-known development keys by default. It r
 
 The packaged node tests deploy an optimized Solidity counter compiled for Shanghai both with and without the IR pipeline. They exercise function dispatch, a storage setter and getter, event emission and rollback. The interpreter exposes the contract address through `ADDRESS` and the transaction sender through `CALLER` and `ORIGIN`. The interpreter also supports `CODESIZE` and `CALLDATACOPY`. Copies zero-fill bytes past the input and charge three gas plus three per 32-byte word, rounded up. A nonempty destination must fit the 4,096-byte memory. `MSTORE8` writes the low byte at the selected offset. `MCOPY` copies from the original bytes even when ranges overlap. It charges the same per-word cost and requires both ranges to fit unless the length is zero. Integer operations include `MUL`, `DIV`, `SDIV`, `MOD`, `SMOD`, `ADDMOD`, `MULMOD` and `SGT`. Division and remainder by zero return zero. The three-operand operations reduce the full sum or product before it can wrap.
 
+`EXP` takes the base from the top of the stack and the exponent from the next word.
+It wraps results to 256 bits and returns one for a zero exponent, including zero to the power zero.
+Under [EIP-160](https://eips.ethereum.org/EIPS/eip-160) it costs 10 gas plus 50 for
+each significant exponent byte. For example, raising 10 to the power 18 costs 60 gas.
+
 Packed fields support `AND`, `OR`, `XOR`, `BYTE`, `SHL`, `SHR`, `SAR` and `SIGNEXTEND`.
 `BYTE` counts from the most significant byte. `SIGNEXTEND` counts from the least significant byte.
 A shift of 256 or more leaves zero for logical shifts and copies the sign bit across the word for `SAR`.

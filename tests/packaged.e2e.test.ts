@@ -590,6 +590,32 @@ describe("packaged node JSON-RPC calldata and storage", () => {
 		expect(await slot0(to)).toBe(word(gas - 21_000 - spent - 2))
 	})
 
+	describe("deployed EXP", () => {
+		it.each([
+			[0, 0n, 1n, 10],
+			[0, 1n, 0n, 60],
+			[3, 2n, 9n, 60],
+			[10, 18n, 10n ** 18n, 60],
+			[2, 255n, 1n << 255n, 60],
+			[2, 256n, 0n, 110],
+			[2, 65535n, 0n, 110],
+			[2, 65536n, 0n, 160],
+			[1, 1n << 248n, 1n, 1610],
+			[0, (1n << 256n) - 1n, 0n, 1610],
+		] as const)("raises %i to %s and charges by significant bytes", async (base, exponent, expected, cost) => {
+			const hex = (n: bigint) => n.toString(16).padStart(64, "0")
+			const to = await deploy(`7f${hex(exponent)}60${base.toString(16).padStart(2, "0")}0a5f5260205ff3`)
+			expect(await rpc(url, "eth_call", [{ to }, "latest"])).toBe(`0x${hex(expected)}`)
+			const trace = (await rpc(url, "debug_traceCall", [{ to }, "latest", {}])) as {
+				structLogs: { op: string; gasCost: string }[]
+			}
+			expect(trace.structLogs[2]).toMatchObject({ op: "EXP", gasCost: `0x${cost.toString(16)}` })
+			const receipt = await transact({ to })
+			expect(receipt.status).toBe("0x1")
+			expect(BigInt(receipt.gasUsed)).toBe(BigInt(21_019 + cost))
+		})
+	})
+
 	describe("initial return data", () => {
 		it.each([1, 31, 32, 33, 45, 255])("deploys %i bytes using a compact init program", async (length) => {
 			// The constructor uses RETURNDATASIZE as zero before any child call.

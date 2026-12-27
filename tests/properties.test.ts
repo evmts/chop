@@ -540,3 +540,33 @@ it("accepts only the empty source range for initial RETURNDATACOPY", async () =>
 		{ seed: 122564, numRuns: 512 },
 	)
 })
+
+it("matches EXP with direct powers and charges only for significant bytes", async () => {
+	const uint256 = fc.bigInt({ min: 0n, max: (1n << 256n) - 1n })
+	await fc.assert(
+		fc.asyncProperty(uint256, fc.bigInt({ min: 0n, max: 512n }), async (base, exponent) => {
+			const bytecode = Uint8Array.of(
+				0x7f,
+				...bigintToBytes32(exponent),
+				0x7f,
+				...bigintToBytes32(base),
+				0x0a,
+				0x5f,
+				0x52,
+				0x60,
+				0x20,
+				0x5f,
+				0xf3,
+			)
+			const result = await Effect.runPromise(
+				Effect.gen(function* () {
+					const evm = yield* EvmWasmService
+					return yield* evm.execute({ bytecode })
+				}).pipe(Effect.provide(EvmWasmTest)),
+			)
+			expect(result.output).toEqual(bigintToBytes32(BigInt.asUintN(256, base ** exponent)))
+			expect(result.gasUsed).toBe(29n + (exponent === 0n ? 0n : exponent < 256n ? 50n : 100n))
+		}),
+		{ seed: 122565, numRuns: 512 },
+	)
+})

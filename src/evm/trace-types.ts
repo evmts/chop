@@ -17,6 +17,7 @@ export const OPCODE_NAMES: Record<number, string> = {
 	7: "SMOD",
 	8: "ADDMOD",
 	9: "MULMOD",
+	10: "EXP",
 	11: "SIGNEXTEND",
 	16: "LT",
 	17: "GT",
@@ -82,6 +83,7 @@ export const OPCODE_GAS_COSTS: Record<number, bigint> = {
 	7: 5n, // SMOD
 	8: 8n, // ADDMOD
 	9: 8n, // MULMOD
+	10: 10n, // EXP base cost, plus 50 per significant exponent byte
 	11: 5n, // SIGNEXTEND
 	16: 3n, // LT
 	17: 3n, // GT

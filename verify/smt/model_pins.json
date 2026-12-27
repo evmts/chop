@@ -106,7 +106,7 @@
       "path": "src/evm/wasm.ts",
       "start": "const binaryOps:",
       "end": "\n}",
-      "sha256": "b82a8a7044d98a2257028f39411995d5d5a4f94ea879d578e4375b57bf6d4413"
+      "sha256": "9d79c8ba57e1418c894d4f9e45b43d06243d05c317247b1b2eb6e6b079387681"
     },
     {
       "path": "src/evm/wasm.ts",
