@@ -42,7 +42,7 @@
       "path": "src/handlers/sendTransaction.ts",
       "start": "const txNonce =",
       "end": "// 3.",
-      "sha256": "60216fbcf26b38701f7e1439daee7d5ddb2e46b273c61de93c3bda5032dc4e95"
+      "sha256": "8c4e81ec5a42345241a0bf94904bf995b2c9b4169aa79503e1cbf6ed09c75136"
     },
     {
       "path": "src/handlers/sendTransaction.ts",

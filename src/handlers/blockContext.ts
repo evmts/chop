@@ -5,6 +5,8 @@ import type { BlockContext, HostCallbacks } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { type BlockHeader, nextHeader } from "../node/mining.js"
 import { configuredBlockOptions } from "./mine.js"
+import { type BlockOverrides, overriddenCallbacks, type StateOverrides } from "./overrides.js"
+import { type BlockRef, stateAt } from "./stateAt.js"
 
 /** Values that code running in the block described by `header` can read. */
 export const contextFor = (node: TevmNodeShape, header: BlockHeader): Effect.Effect<BlockContext> =>
@@ -19,19 +21,37 @@ export const contextFor = (node: TevmNodeShape, header: BlockHeader): Effect.Eff
 
 const getHead = (node: TevmNodeShape) => node.blockchain.getHead().pipe(Effect.orDie)
 
-/** Context of the latest block, for calls that read current state. */
-export const latestContext = (node: TevmNodeShape): Effect.Effect<BlockContext> =>
-	Effect.flatMap(getHead(node), (head) => contextFor(node, head))
-
 /** Context of the block that would include a transaction sent now. */
 export const pendingContext = (node: TevmNodeShape): Effect.Effect<BlockContext> =>
 	Effect.gen(function* () {
 		return yield* contextFor(node, nextHeader(yield* getHead(node), yield* configuredBlockOptions(node)))
 	})
 
+/** Where a simulation runs, and what it changes there first. */
+export interface SimulationTarget {
+	/** Block whose final state the code reads. Defaults to the current state. */
+	readonly block?: BlockRef
+	readonly stateOverrides?: StateOverrides
+	readonly blockOverrides?: BlockOverrides
+}
+
+/** Resolve the header values and state that a simulation reads. */
+export const simulationTarget = (node: TevmNodeShape, target: SimulationTarget) =>
+	Effect.gen(function* () {
+		const { state, block, pending } = yield* stateAt(node, target.block)
+		const context = pending ? yield* pendingContext(node) : yield* contextFor(node, block)
+		return {
+			block: { ...context, ...target.blockOverrides } satisfies BlockContext,
+			host: executionCallbacks(node, overriddenCallbacks(state, target.stateOverrides)),
+		}
+	})
+
 /** Node callbacks, including block hashes. A fork stores no headers from before its starting block. */
-export const executionCallbacks = (node: TevmNodeShape): HostCallbacks => ({
-	...node.hostAdapter.hostCallbacks,
+export const executionCallbacks = (
+	node: TevmNodeShape,
+	state: HostCallbacks = node.hostAdapter.hostCallbacks,
+): HostCallbacks => ({
+	...state,
 	onBlockHash: (number) =>
 		node.blockchain.getBlockByNumber(number).pipe(
 			Effect.map((block) => hexToBytes(block.hash)),

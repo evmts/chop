@@ -18,6 +18,8 @@ export interface Block {
 	readonly coinbase?: string
 	/** Transaction hashes included in this block. Optional for backward compat with genesis blocks. */
 	readonly transactionHashes?: readonly string[]
+	/** Mark of the state this block started from, which is the parent's final state. Genesis has none. */
+	readonly parentState?: number
 }
 
 /** Shape of the BlockStore service API. */

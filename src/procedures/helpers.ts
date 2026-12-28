@@ -3,7 +3,7 @@
 import { hash as keccak256 } from "@tevm/voltaire/Keccak256"
 import type { Block } from "../blockchain/block-store.js"
 import { bytesToHex, hexToBytes } from "../evm/conversions.js"
-import type { PoolTransaction, ReceiptLog, SignedEnvelope } from "../node/tx-pool.js"
+import type { PoolTransaction, ReceiptLog, SignedEnvelope, TransactionReceipt } from "../node/tx-pool.js"
 import { bigintToHex } from "./eth.js"
 
 // ---------------------------------------------------------------------------
@@ -131,4 +131,22 @@ export const serializeLog = (log: ReceiptLog): Record<string, unknown> => ({
 	blockHash: log.blockHash,
 	logIndex: bigintToHex(BigInt(log.logIndex)),
 	removed: log.removed,
+})
+
+/** Convert a receipt to JSON-RPC receipt object format. */
+export const serializeReceipt = (receipt: TransactionReceipt): Record<string, unknown> => ({
+	transactionHash: receipt.transactionHash,
+	transactionIndex: bigintToHex(BigInt(receipt.transactionIndex)),
+	blockHash: receipt.blockHash,
+	blockNumber: bigintToHex(receipt.blockNumber),
+	from: receipt.from,
+	to: receipt.to,
+	cumulativeGasUsed: bigintToHex(receipt.cumulativeGasUsed),
+	gasUsed: bigintToHex(receipt.gasUsed),
+	contractAddress: receipt.contractAddress,
+	logs: receipt.logs.map(serializeLog),
+	logsBloom: logsBloom(receipt.logs),
+	status: bigintToHex(BigInt(receipt.status)),
+	effectiveGasPrice: bigintToHex(receipt.effectiveGasPrice),
+	type: bigintToHex(BigInt(receipt.type)),
 })

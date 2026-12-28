@@ -31,7 +31,7 @@ const t37Methods: Record<string, readonly unknown[]> = {
 	anvil_enableTraces: [],
 	anvil_nodeInfo: [],
 	evm_increaseTime: [60],
-	evm_setNextBlockTimestamp: [9999999],
+	evm_setNextBlockTimestamp: [4_000_000_000],
 }
 
 describe("methodRouter", () => {
@@ -249,8 +249,8 @@ describe("methodRouter", () => {
 	it.effect("routes evm_setNextBlockTimestamp → returns hex timestamp", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const result = yield* methodRouter(node)("evm_setNextBlockTimestamp", [9999999])
-			expect(result).toBe("0x98967f")
+			const result = yield* methodRouter(node)("evm_setNextBlockTimestamp", [4_000_000_000])
+			expect(result).toBe("0xee6b2800")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })

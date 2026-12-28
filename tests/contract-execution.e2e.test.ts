@@ -165,6 +165,7 @@ const launch = async (command: string, args: readonly string[]) => {
 
 const selector = (name: string, types = "") =>
 	bytesToHex(keccak256(new TextEncoder().encode(`${name}(${types})`))).slice(0, 10)
+const word = (value: number) => `0x${value.toString(16).padStart(64, "0")}`
 const outcome = ({ status, gasUsed, contractAddress, logs, logsBloom }: Receipt) => ({
 	logsBloom,
 	status,
@@ -454,6 +455,61 @@ describe("contract execution matches Anvil", { timeout: 60_000 }, () => {
 		expect(sent).toMatchObject({ status: "0x1", gasUsed: BigInt(ours.gasUsed) })
 	})
 
+	it("signs messages, typed data and every transaction type with the same bytes", async () => {
+		const [from] = (await same("eth_accounts", [])) as string[]
+		await same("personal_sign", ["0x68656c6c6f", from])
+		await same("eth_sign", [from, "0x"])
+		const person = [
+			{ name: "name", type: "string" },
+			{ name: "wallet", type: "address" },
+		]
+		const mail = [
+			{ name: "from", type: "Person" },
+			{ name: "to", type: "Person[]" },
+			{ name: "id", type: "bytes32" },
+			{ name: "data", type: "bytes" },
+			{ name: "delta", type: "int64" },
+			{ name: "urgent", type: "bool" },
+		]
+		const cow = { name: "Cow", wallet: "0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826" }
+		const message = { from: cow, to: [cow, cow], id: word(7), data: "0xc0de", delta: "-5", urgent: true }
+		const types = { Person: person, Mail: mail }
+		const EIP712Domain = [
+			{ name: "name", type: "string" },
+			{ name: "version", type: "string" },
+			{ name: "chainId", type: "uint256" },
+			{ name: "verifyingContract", type: "address" },
+		]
+		const domain = { name: "Ether Mail", version: "1", chainId: 31337, verifyingContract: workload }
+		const typed = { types: { EIP712Domain, ...types }, primaryType: "Mail", domain, message }
+		await same("eth_signTypedData_v4", [from, typed])
+		await same("eth_signTypedData_v4", [from, JSON.stringify(typed)])
+
+		const accessList = [{ address: workload, storageKeys: [word(2)] }]
+		const base = { from, to: workload, data: "0x1234", value: "0x7", gas: "0x5208", nonce: "0x9", chainId: "0x7a69" }
+		for (const fields of [
+			{ gasPrice: "0x77359400" },
+			{ gasPrice: "0x77359400", accessList },
+			{ maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x1" },
+			{ maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x0", accessList },
+			{ maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x1", to: undefined },
+		]) {
+			await same("eth_signTransaction", [{ ...base, ...fields }])
+		}
+		// A transaction that the node signs itself has the same hash too.
+		const nonce = await same("eth_getTransactionCount", [from, "latest"])
+		const full = {
+			...base,
+			data: selector("pay"),
+			gas: "0x4c4b40",
+			nonce,
+			maxFeePerGas: "0x77359400",
+			maxPriorityFeePerGas: "0x1",
+		}
+		const [ours, theirs] = await Promise.all([chop.send(full), anvil.send(full)])
+		expect(ours.hash).toBe(theirs.hash)
+	})
+
 	it("serves cast with a private key that the node does not manage", async () => {
 		// Development key 5. Both nodes start with one account.
 		const key = "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba"
@@ -480,6 +536,147 @@ describe("contract execution matches Anvil", { timeout: 60_000 }, () => {
 		const { receipt } = await chop.send({ ...tx, gas: `0x${estimate.toString(16)}` })
 		expect(receipt.status).toBe("0x1")
 		await anvil.send(tx)
+	})
+})
+
+describe("state at a block matches Anvil", { timeout: 60_000 }, () => {
+	const contract = `0x${"c0".repeat(20)}`
+	const returning = (code: string) => `0x${code}60005260206000f3`
+	let nodes: Awaited<ReturnType<typeof launch>>[] = []
+	const same = async (method: string, ...params: unknown[]) => {
+		const [ours, theirs] = await Promise.all(nodes.map((node) => node.rpc(method, params)))
+		expect(ours, `${method} ${JSON.stringify(params)}`).toEqual(theirs)
+		return ours
+	}
+
+	beforeAll(async () => {
+		nodes = await Promise.all([
+			launch(process.execPath, [cli, "node", "--port", "0", "--accounts", "2"]),
+			launch("anvil", ["--port", "0", "--accounts", "2", "--hardfork", "prague"]),
+		])
+		for (const { rpc, send } of nodes) {
+			// Stores calldata in slot 0, or returns slot 0 when there is none.
+			await rpc("anvil_setCode", [contract, "0x3615600c57600035600055005b60005460005260206000f3"])
+			await rpc("evm_mine")
+			for (const value of [11, 22]) await send({ to: contract, data: word(value) })
+			await send({ to: contract, data: word(33), value: "0x5" })
+			await rpc("anvil_setBalance", [contract, "0x9"])
+			await rpc("evm_mine")
+			await send({ to: contract, data: word(44) })
+		}
+	}, 60_000)
+	afterAll(() => {
+		for (const { stop } of nodes) stop()
+	})
+
+	it("reads storage, balances, nonces, code and call results at every block", async () => {
+		const [from] = (await same("eth_accounts")) as string[]
+		const values = new Set()
+		for (const block of ["earliest", "0x0", "0x1", "0x2", "0x3", "0x4", "0x5", "0x6", "latest", "pending"]) {
+			values.add(await same("eth_getStorageAt", contract, "0x0", block))
+			await same("eth_call", { to: contract }, block)
+			await same("eth_getBalance", contract, block)
+			await same("eth_getTransactionCount", from, block)
+			await same("eth_getCode", contract, block)
+		}
+		expect(values.size).toBe(5)
+		await same("eth_call", { to: contract }, { blockNumber: "0x3" })
+	})
+
+	it("rejects a block that does not exist with the same code", async () => {
+		for (const node of nodes) {
+			expect((await node.request("eth_getBalance", [contract, "0x99"])).error?.code).toBe(-32602)
+		}
+	})
+
+	it("applies state and block overrides", async () => {
+		const to = `0x${"e0".repeat(20)}`
+		await same("eth_call", { to: contract }, "latest", { [contract]: { stateDiff: { [word(0)]: word(77) } } })
+		await same("eth_call", { to: contract }, "latest", { [contract]: { state: { [word(1)]: word(77) } } })
+		await same("eth_call", { to }, "0x2", { [to]: { code: returning("47"), balance: "0x7b" } })
+		// The value stays above the gas that a call needs, because it also replaces the block gas limit.
+		for (const [opcode, field] of [
+			["43", "number"],
+			["42", "time"],
+			["45", "gasLimit"],
+			["48", "baseFee"],
+			["44", "random"],
+		] as const) {
+			const header = { [field]: field === "random" ? word(999_999) : "0xf423f" }
+			const code = { [to]: { code: returning(opcode) } }
+			expect(await same("eth_call", { to }, "latest", code, header)).toBe(word(999_999))
+		}
+	})
+
+	it("reads the pool, receipts and raw transactions alike", async () => {
+		const [from, to] = (await same("eth_accounts")) as string[]
+		await same("eth_syncing")
+		await same("eth_blobBaseFee")
+		await same("eth_getUncleCountByBlockNumber", "0x1")
+		await same("eth_getBlockReceipts", "0x99")
+		await same("txpool_status")
+		const nonce = Number(await same("eth_getTransactionCount", from, "latest"))
+		const fees = { gas: "0x5208", maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x1" }
+		const tx = (offset: number) => ({ from, to, value: "0x1", nonce: `0x${(nonce + offset).toString(16)}`, ...fees })
+		const filters = await Promise.all(nodes.map(({ rpc }) => rpc("eth_newPendingTransactionFilter")))
+		const changes = () => Promise.all(nodes.map(({ rpc }, i) => rpc("eth_getFilterChanges", [filters[i]])))
+		for (const { rpc } of nodes) await rpc("evm_setAutomine", [false])
+		const hashes = [await same("eth_sendTransaction", tx(0)), await same("eth_sendTransaction", tx(1))]
+		expect(await changes()).toEqual([hashes, hashes])
+		expect(await changes()).toEqual([[], []])
+		await same("txpool_status")
+		await same("txpool_inspect")
+		await same("eth_getRawTransactionByHash", hashes[0])
+		for (const { rpc } of nodes) await rpc("evm_mine")
+		await same("txpool_content")
+		const receipts = await Promise.all(
+			nodes.map(async ({ rpc }) => {
+				const found = (await rpc("eth_getBlockReceipts", ["latest"])) as Record<string, string>[]
+				return found.map(({ transactionHash, transactionIndex, gasUsed, cumulativeGasUsed, status, type }) =>
+					[transactionHash, transactionIndex, status, type].concat(
+						String(BigInt(gasUsed ?? 0)),
+						String(BigInt(cumulativeGasUsed ?? 0)),
+					),
+				)
+			}),
+		)
+		expect(receipts[0]).toEqual(receipts[1])
+		expect(receipts[0]).toHaveLength(2)
+		for (const { rpc } of nodes) await rpc("evm_setAutomine", [true])
+	})
+
+	it("moves the clock alike", async () => {
+		const start = 4_000_000_000
+		// Both clocks also advance with real time, so allow a few seconds.
+		const clock = async (expected: number) => {
+			for (const { rpc } of nodes) {
+				const { timestamp } = (await rpc("eth_getBlockByNumber", ["latest", false])) as { timestamp: string }
+				expect(Number(timestamp)).toBeGreaterThanOrEqual(expected)
+				expect(Number(timestamp)).toBeLessThan(expected + 15)
+			}
+		}
+		const each = async (method: string, ...params: unknown[]) => {
+			for (const { rpc } of nodes) await rpc(method, params)
+		}
+		await each("evm_mine", start)
+		await clock(start)
+		await each("evm_increaseTime", 3600)
+		await each("evm_mine")
+		await clock(start + 3600)
+		await each("anvil_mine", "0x3", "0x64")
+		await clock(start + 3900)
+		await each("evm_setNextBlockTimestamp", start + 10_000)
+		await each("evm_mine")
+		await clock(start + 10_000)
+		await each("evm_mine")
+		await clock(start + 10_000)
+		for (const { request } of nodes) {
+			expect((await request("evm_setNextBlockTimestamp", [start])).error).toBeDefined()
+			expect((await request("evm_mine", [start])).error).toBeDefined()
+		}
+		await each("anvil_setTime", start + 50_000)
+		await each("evm_mine")
+		await clock(start + 50_000)
 	})
 })
 

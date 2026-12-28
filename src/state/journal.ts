@@ -23,6 +23,10 @@ export type JournalSnapshot = number
 export interface JournalApi<K, V> {
 	/** Record a state change. Bulk imports may skip retaining undo data outside snapshots. */
 	readonly append: (entry: JournalEntry<K, V>, options?: { readonly onlyIfSnapshotted: boolean }) => Effect.Effect<void>
+	/** Current position, for `since`. From now on bulk imports keep their undo data. */
+	readonly mark: () => Effect.Effect<number>
+	/** Entries made after a position, oldest first. */
+	readonly since: (position: number) => Effect.Effect<readonly JournalEntry<K, V>[]>
 	/** Mark current position — returns a handle for restore/commit. */
 	readonly snapshot: () => Effect.Effect<JournalSnapshot>
 	/** Undo all entries after the snapshot, calling onRevert in reverse order. */
@@ -54,12 +58,21 @@ export const JournalLive = (): Layer.Layer<JournalService> =>
 	Layer.sync(JournalService, () => {
 		const entries: JournalEntry<string, unknown>[] = []
 		const snapshotStack: number[] = []
+		let marked = false
 
 		return {
 			append: (entry, options) =>
 				Effect.sync(() => {
-					if (!options?.onlyIfSnapshotted || snapshotStack.length > 0) entries.push(entry)
+					if (!options?.onlyIfSnapshotted || marked || snapshotStack.length > 0) entries.push(entry)
 				}),
+
+			mark: () =>
+				Effect.sync(() => {
+					marked = true
+					return entries.length
+				}),
+
+			since: (position) => Effect.sync(() => entries.slice(position)),
 
 			snapshot: () =>
 				Effect.sync(() => {
@@ -111,6 +124,7 @@ export const JournalLive = (): Layer.Layer<JournalService> =>
 				Effect.sync(() => {
 					entries.length = 0
 					snapshotStack.length = 0
+					marked = false
 				}),
 		} satisfies JournalApi<string, unknown>
 	})

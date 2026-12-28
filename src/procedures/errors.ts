@@ -1,4 +1,5 @@
 import { Data, Effect } from "effect"
+import { UnknownBlockError, UnknownSignerError } from "../handlers/errors.js"
 
 // ---------------------------------------------------------------------------
 // JSON-RPC 2.0 error codes
@@ -96,13 +97,26 @@ export const rpcErrorMessage = (error: RpcError): string => {
 // Procedure helpers
 // ---------------------------------------------------------------------------
 
-/** Catch all errors AND defects, wrapping them as InternalError. A rejected parameter keeps its own code. */
+/** Read a non-negative whole number that a client sent as a JSON number, a hex string or a decimal string. */
+export const wholeNumber = (value: unknown, what: string): Effect.Effect<bigint, InvalidParamsError> =>
+	(typeof value === "number" && Number.isSafeInteger(value) && value >= 0) ||
+	(typeof value === "string" && /^(0x[0-9a-fA-F]{1,64}|[0-9]{1,78})$/.test(value))
+		? Effect.succeed(BigInt(value))
+		: Effect.fail(new InvalidParamsError({ message: `${what} must be a whole number` }))
+
+/** Catch all errors AND defects, wrapping them as InternalError. A rejected parameter, block or signer keeps its own code. */
 export const wrapErrors = <A>(
 	effect: Effect.Effect<A, unknown>,
 ): Effect.Effect<A, InternalError | InvalidParamsError> =>
 	effect.pipe(
 		Effect.catchAll((e) =>
-			Effect.fail(e instanceof InvalidParamsError ? e : new InternalError({ message: String(e) })),
+			Effect.fail(
+				e instanceof InvalidParamsError
+					? e
+					: e instanceof UnknownBlockError || e instanceof UnknownSignerError
+						? new InvalidParamsError({ message: e.message })
+						: new InternalError({ message: String(e) }),
+			),
 		),
 		Effect.catchAllDefect((defect) => Effect.fail(new InternalError({ message: String(defect) }))),
 	)

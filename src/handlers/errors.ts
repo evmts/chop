@@ -53,6 +53,16 @@ export class MaxFeePerGasTooLowError extends Data.TaggedError("MaxFeePerGasTooLo
 	readonly baseFee: bigint
 }> {}
 
+/** The requested block does not exist here, or its state is not available. */
+export class UnknownBlockError extends Data.TaggedError("UnknownBlockError")<{
+	readonly message: string
+}> {}
+
+/** The node holds no private key for the address that should sign. */
+export class UnknownSignerError extends Data.TaggedError("UnknownSignerError")<{
+	readonly message: string
+}> {}
+
 /** Transaction not found in the pool or chain. */
 export class TransactionNotFoundError extends Data.TaggedError("TransactionNotFoundError")<{
 	readonly hash: string

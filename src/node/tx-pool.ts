@@ -9,15 +9,17 @@ import { TransactionNotFoundError } from "../handlers/errors.js"
 // Types
 // ---------------------------------------------------------------------------
 
-/** What a signed transaction adds to the request it encodes. */
+/** What signing adds to a request. */
 export interface SignedEnvelope {
-	/** Keccak-256 of the signed bytes. */
+	/** Keccak-256 of the signed bytes. For an impersonated sender, of the unsigned bytes and the sender. */
 	readonly hash: string
+	/** Signed bytes. Absent for an impersonated sender, whose signature is not valid. */
+	readonly raw?: string
 	/** EIP-2718 type. */
 	readonly type: number
 	/** Absent for legacy signatures from before EIP-155. */
 	readonly chainId?: bigint
-	/** `v` as signed for a legacy transaction, and the y parity for later types. */
+	/** `v` as signed for a legacy transaction, and the y parity for later types. All zero for an impersonated sender. */
 	readonly signature: { readonly v: bigint; readonly r: bigint; readonly s: bigint }
 }
 
@@ -58,7 +60,7 @@ export interface PoolTransaction {
 	readonly maxPriorityFeePerGas?: bigint
 	/** Accounts and storage slots that started warm. */
 	readonly accessList?: AccessList
-	/** Signature and chain ID. Absent when the node sent the transaction without one. */
+	/** Hash, signature and chain ID. Absent for a transaction added directly to the pool. */
 	readonly envelope?: SignedEnvelope
 	/** Address created by a successful contract-creation tx (for receipt creation during mining). */
 	readonly contractAddress?: string
@@ -66,6 +68,8 @@ export interface PoolTransaction {
 	readonly logs?: readonly Pick<ReceiptLog, "address" | "topics" | "data">[]
 	/** Inputs of the original execution and the state it read, so a trace replays it exactly. */
 	readonly execution?: { readonly params: ExecuteParams; readonly reads: HostReads }
+	/** Mark of the state before the transaction ran. */
+	readonly stateBefore?: number
 }
 
 /** Transaction receipt — generated after mining. */
@@ -128,6 +132,8 @@ export interface TxPoolApi {
 	readonly addReceipt: (receipt: TransactionReceipt) => Effect.Effect<void>
 	/** Get a receipt by transaction hash. Fails with TransactionNotFoundError if missing. */
 	readonly getReceipt: (hash: string) => Effect.Effect<TransactionReceipt, TransactionNotFoundError>
+	/** Hashes that arrived after a cursor, in order, whether or not they are mined by now. Start at `next`. */
+	readonly arrivals: (cursor: number) => Effect.Effect<{ readonly hashes: readonly string[]; readonly next: number }>
 	/** Get all pending (unmined) transaction hashes. */
 	readonly getPendingHashes: () => Effect.Effect<readonly string[]>
 	/** Get all pending (unmined) transactions (full objects). */
@@ -165,6 +171,8 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 		let receipts = new Map<string, TransactionReceipt>()
 		/** Set of pending (unmined) transaction hashes. */
 		let pending = new Set<string>()
+		/** Every arrival. A snapshot revert keeps it, so cursors stay valid. */
+		const arrived: string[] = []
 
 		return {
 			checkpoint: () =>
@@ -184,6 +192,7 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 				Effect.sync(() => {
 					transactions.set(tx.hash, tx)
 					pending.add(tx.hash)
+					arrived.push(tx.hash)
 				}),
 
 			getTransaction: (hash) =>
@@ -204,6 +213,8 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 						receipt !== undefined ? Effect.succeed(receipt) : Effect.fail(new TransactionNotFoundError({ hash })),
 					),
 				),
+
+			arrivals: (cursor) => Effect.sync(() => ({ hashes: arrived.slice(cursor), next: arrived.length })),
 
 			getPendingHashes: () => Effect.sync(() => Array.from(pending)),
 

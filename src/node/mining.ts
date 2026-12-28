@@ -4,6 +4,7 @@
 import { Context, Effect, FiberHandle, Layer, Option, Ref, SortedMap } from "effect"
 import type { Block } from "../blockchain/block-store.js"
 import { BlockchainService } from "../blockchain/blockchain.js"
+import { HostAdapterService } from "../evm/host-adapter.js"
 import type { NodeConfig } from "./node-config.js"
 import type { StateLock } from "./state-lock.js"
 import type { PoolTransaction, TransactionReceipt } from "./tx-pool.js"
@@ -193,15 +194,30 @@ const buildBlock = (
 }
 
 // ---------------------------------------------------------------------------
-// Layer — depends on BlockchainService + TxPoolService
+// Layer — depends on BlockchainService + TxPoolService + HostAdapterService
 // ---------------------------------------------------------------------------
 
-/** Live layer for MiningService. Requires BlockchainService + TxPoolService. */
-export const MiningServiceLive: Layer.Layer<MiningService, never, BlockchainService | TxPoolService> = Layer.scoped(
+/**
+ * Mark of the state a block starts from. Transactions run when they are sent, so with pending ones
+ * the block starts before the earliest of them. One left over from a full block cannot move the start
+ * to before that block.
+ */
+const startOfBlock = (parent: Block, pending: readonly PoolTransaction[], current: number): number => {
+	const start = pending.reduce((first, { stateBefore = current }) => Math.min(first, stateBefore), current)
+	return Math.max(start, parent.parentState ?? 0)
+}
+
+/** Live layer for MiningService. Reads the state only to mark where each block starts. */
+export const MiningServiceLive: Layer.Layer<
+	MiningService,
+	never,
+	BlockchainService | TxPoolService | HostAdapterService
+> = Layer.scoped(
 	MiningService,
 	Effect.gen(function* () {
 		const blockchain = yield* BlockchainService
 		const txPool = yield* TxPoolService
+		const hostAdapter = yield* HostAdapterService
 
 		const mode = yield* Ref.make<{ mode: MiningMode; interval: number }>({ mode: "auto", interval: 0 })
 		const timer = yield* FiberHandle.make()
@@ -221,7 +237,12 @@ export const MiningServiceLive: Layer.Layer<MiningService, never, BlockchainServ
 					// markMined removes included transactions. Retry any overflow with a fresh gas budget.
 					const pendingTxs = yield* txPool.getPendingTransactions()
 
-					const { block, includedTxs } = buildBlock(parent, pendingTxs, options, i === 0)
+					const built = buildBlock(parent, pendingTxs, options, i === 0)
+					const { includedTxs } = built
+					const block: Block = {
+						...built.block,
+						parentState: startOfBlock(parent, pendingTxs, yield* hostAdapter.mark()),
+					}
 					const blockNumber = block.number
 
 					// Store block in blockchain
@@ -274,6 +295,12 @@ export const MiningServiceLive: Layer.Layer<MiningService, never, BlockchainServ
 					yield* Ref.update(config.nextBlockTimestamp, (time) =>
 						time === options.nextBlockTimestamp ? undefined : time,
 					)
+					// The clock continues from an explicit timestamp. Otherwise a jump far ahead would leave later
+					// blocks one second apart, and evm_increaseTime without effect.
+					const { nextBlockTimestamp, wallClock } = options
+					if (nextBlockTimestamp !== undefined && wallClock !== undefined) {
+						yield* Ref.set(config.timeOffset, nextBlockTimestamp - wallClock)
+					}
 				}
 				return blocks
 			}).pipe(Effect.uninterruptible, production.withPermits(1))

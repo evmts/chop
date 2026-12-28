@@ -53,7 +53,7 @@ export const decodeSignedTransaction = (
 			data: bytesToHex(tx.data),
 			...(tx.to ? { to: bytesToHex(tx.to) } : {}),
 		}
-		const envelope = { hash: bytesToHex(hash(tx)), type: tx.type as number }
+		const envelope = { hash: bytesToHex(hash(tx)), raw: bytesToHex(bytes), type: tx.type as number }
 		if ("v" in tx) {
 			// EIP-155 puts the chain ID in v. Signatures from before it use 27 or 28 and are valid on every chain.
 			const chainId = tx.v >= 35n ? (tx.v - 35n) / 2n : undefined
@@ -70,9 +70,6 @@ export const decodeSignedTransaction = (
 		const signed = { ...envelope, chainId: tx.chainId, signature: { ...signature, v: BigInt(tx.yParity) } }
 		if ("gasPrice" in tx) return { params: { ...typed, gasPrice: tx.gasPrice }, envelope: signed }
 		const { maxFeePerGas, maxPriorityFeePerGas } = tx
-		if (maxPriorityFeePerGas > maxFeePerGas) {
-			return yield* Effect.fail(invalid("maxPriorityFeePerGas is higher than maxFeePerGas"))
-		}
 		return { params: { ...typed, maxFeePerGas, maxPriorityFeePerGas }, envelope: signed }
 	})
 

@@ -1,11 +1,14 @@
 import { Effect } from "effect"
 import type { TevmNodeShape } from "../node/index.js"
 import {
+	anvilAddBalance,
 	anvilAutoImpersonateAccount,
 	anvilDropAllTransactions,
 	anvilDropTransaction,
 	anvilDumpState,
 	anvilEnableTraces,
+	anvilGetAutomine,
+	anvilGetIntervalMining,
 	anvilImpersonateAccount,
 	anvilLoadState,
 	anvilMine,
@@ -23,6 +26,7 @@ import {
 	anvilSetNonce,
 	anvilSetRpcUrl,
 	anvilSetStorageAt,
+	anvilSetTime,
 	anvilStopImpersonatingAccount,
 } from "./anvil.js"
 import { debugTraceBlockByHash, debugTraceBlockByNumber, debugTraceCall, debugTraceTransaction } from "./debug.js"
@@ -57,11 +61,21 @@ import {
 	ethNewPendingTransactionFilter,
 	ethSendRawTransaction,
 	ethSendTransaction,
-	ethSign,
 	ethUninstallFilter,
 	type Procedure,
 	type ProcedureResult,
 } from "./eth.js"
+import {
+	ethBlobBaseFee,
+	ethGetBlockReceipts,
+	ethGetFilterLogs,
+	ethGetRawTransactionByHash,
+	ethGetUncleCount,
+	ethSyncing,
+	txpoolContent,
+	txpoolInspect,
+	txpoolStatus,
+} from "./eth-reads.js"
 import {
 	evmIncreaseTime,
 	evmMine,
@@ -72,6 +86,7 @@ import {
 	evmSnapshot,
 } from "./evm.js"
 import { netListening, netPeerCount, netVersion } from "./net.js"
+import { ethSign, ethSignTransaction, ethSignTypedData, personalSign } from "./signing.js"
 import { web3ClientVersion, web3Sha3 } from "./web3.js"
 
 // ---------------------------------------------------------------------------
@@ -101,6 +116,9 @@ const methods: Record<string, (node: TevmNodeShape) => Procedure> = {
 	eth_feeHistory: ethFeeHistory,
 	eth_getLogs: ethGetLogs,
 	eth_sign: ethSign,
+	eth_signTransaction: ethSignTransaction,
+	eth_signTypedData_v4: ethSignTypedData,
+	personal_sign: personalSign,
 	eth_getProof: ethGetProof,
 	eth_newFilter: ethNewFilter,
 	eth_getFilterChanges: ethGetFilterChanges,
@@ -112,6 +130,17 @@ const methods: Record<string, (node: TevmNodeShape) => Procedure> = {
 	eth_getBlockTransactionCountByNumber: ethGetBlockTransactionCountByNumber,
 	eth_getTransactionByBlockHashAndIndex: ethGetTransactionByBlockHashAndIndex,
 	eth_getTransactionByBlockNumberAndIndex: ethGetTransactionByBlockNumberAndIndex,
+	eth_getBlockReceipts: ethGetBlockReceipts,
+	eth_getUncleCountByBlockHash: ethGetUncleCount,
+	eth_getUncleCountByBlockNumber: ethGetUncleCount,
+	eth_getRawTransactionByHash: ethGetRawTransactionByHash,
+	eth_getFilterLogs: ethGetFilterLogs,
+	eth_blobBaseFee: ethBlobBaseFee,
+	eth_syncing: ethSyncing,
+	// txpool_* methods
+	txpool_content: txpoolContent,
+	txpool_inspect: txpoolInspect,
+	txpool_status: txpoolStatus,
 	// net_* methods
 	net_version: netVersion,
 	net_listening: netListening,
@@ -122,6 +151,10 @@ const methods: Record<string, (node: TevmNodeShape) => Procedure> = {
 	// Anvil methods
 	anvil_mine: anvilMine,
 	anvil_setBalance: anvilSetBalance,
+	anvil_addBalance: anvilAddBalance,
+	anvil_getAutomine: anvilGetAutomine,
+	anvil_getIntervalMining: anvilGetIntervalMining,
+	anvil_setTime: anvilSetTime,
 	anvil_setCode: anvilSetCode,
 	anvil_setNonce: anvilSetNonce,
 	anvil_setStorageAt: anvilSetStorageAt,
@@ -150,6 +183,8 @@ const methods: Record<string, (node: TevmNodeShape) => Procedure> = {
 	debug_traceBlockByHash: debugTraceBlockByHash,
 	// EVM methods
 	evm_mine: evmMine,
+	evm_setAccountNonce: anvilSetNonce,
+	evm_setTime: anvilSetTime,
 	evm_setAutomine: evmSetAutomine,
 	evm_setIntervalMining: evmSetIntervalMining,
 	evm_snapshot: evmSnapshot,

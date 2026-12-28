@@ -183,11 +183,23 @@ storage, balances and return data.
 - `eth_sendRawTransaction` accepts signed legacy, access-list and fee-market transactions from any funded account.
   It rejects blob and set-code transactions, a chain ID that differs from the node's, and a nonce above the
   account's next one, because the node does not queue transactions that arrive early.
+- `eth_sendTransaction` signs with the sender's development key, so the hash and signature are those of a real
+  transaction. It creates a type 2 transaction unless the request has a `gasPrice` or a `type`. An impersonated
+  account has no key, so its transactions have a zero signature.
+- `personal_sign`, `eth_sign`, `eth_signTypedData_v4` and `eth_signTransaction` sign for the addresses in
+  `eth_accounts`. The same request gives the same signature as Anvil.
 - `eth_createAccessList` lists the accounts and storage slots a transaction touches, and its `gasUsed` is what the
   transaction costs with that list. If the transaction reverts, the result has an `error` and the partial list, as in
   Geth. Sends, calls and estimates accept an `accessList`.
 - `eth_call` without `to` runs `data` as code and returns its output. Omitted addresses read as zero.
 - Simulated transfers fail when the caller cannot fund them.
+- `eth_call`, `eth_estimateGas`, `eth_createAccessList` and `debug_traceCall` accept state overrides (`balance`,
+  `nonce`, `code`, `state` and `stateDiff`) and block overrides, with Geth's names and argument positions. A field
+  that the node cannot apply, such as `movePrecompileToAddress`, returns error -32602.
+
+Requests for state accept a block: a tag, a number, or an EIP-1898 object with `blockNumber` or `blockHash`. They read
+the state after that block, including changes from methods such as `anvil_setBalance` made before the next block. The
+node keeps the state of every block since it started or was last reset. Any other block returns error -32602.
 
 The values contracts read from the block depend on how the code runs:
 
@@ -195,12 +207,16 @@ The values contracts read from the block depend on how the code runs:
 |---|---|
 | `eth_sendTransaction` with automatic mining | The block that includes the transaction |
 | `eth_sendTransaction` with manual or interval mining | The next block as configured when the transaction is sent. The mined timestamp can be later |
-| `eth_estimateGas` | The next block, including pending timestamp and base fee overrides |
-| `eth_call`, `debug_traceCall` | The latest block. Mine a block after `evm_increaseTime` to move its clock |
+| `eth_estimateGas`, `eth_createAccessList` | The next block, including pending timestamp and base fee overrides. With an earlier block argument, that block |
+| `eth_call`, `debug_traceCall` | The requested block, or the latest one. Mine a block after `evm_increaseTime` to move its clock |
 | `debug_traceTransaction` | The values from the original execution |
 
+The clock follows real time plus an offset. `evm_increaseTime` and `anvil_setTime` move it. A block with an explicit
+timestamp, from `evm_setNextBlockTimestamp` or `evm_mine`, moves it too, and later blocks continue from there.
+`anvil_mine` with an interval advances the clock by that many seconds before each block.
+
 `anvil_setCoinbase` sets `COINBASE` and the `miner` field of later blocks. It does not credit fees to that address.
-`PREVRANDAO` and `BLOBHASH` return zero, and `BLOBBASEFEE` returns one.
+`PREVRANDAO` and `BLOBHASH` return zero, and `BLOBBASEFEE` returns one. Block overrides can replace all of these but `BLOBHASH`.
 `BLOCKHASH` covers the previous 256 blocks. On a fork it fails for blocks before the starting height,
 because the node does not store them.
 

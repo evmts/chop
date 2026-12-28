@@ -94,7 +94,13 @@ describe("decodeSignedTransaction", () => {
 					value: ETHER,
 					data: "0x",
 				},
-				envelope: { hash: HASH, type: 0, chainId: 1n, signature: { v: 37n, r: BigInt(`0x${R}`), s: BigInt(`0x${S}`) } },
+				envelope: {
+					hash: HASH,
+					raw: RAW,
+					type: 0,
+					chainId: 1n,
+					signature: { v: 37n, r: BigInt(`0x${R}`), s: BigInt(`0x${S}`) },
+				},
 			})
 		}),
 	)

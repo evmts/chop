@@ -1,11 +1,15 @@
 import { Effect } from "effect"
 import { hexToBytes } from "../evm/conversions.js"
 import type { TevmNodeShape } from "../node/index.js"
+import type { UnknownBlockError } from "./errors.js"
+import { type BlockRef, stateAt } from "./stateAt.js"
 
 /** Parameters for getTransactionCountHandler. */
 export interface GetTransactionCountParams {
 	/** 0x-prefixed hex address. */
 	readonly address: string
+	/** Block whose final state to read. Defaults to the current state. */
+	readonly block?: BlockRef
 }
 
 /**
@@ -18,9 +22,10 @@ export interface GetTransactionCountParams {
  */
 export const getTransactionCountHandler =
 	(node: TevmNodeShape) =>
-	(params: GetTransactionCountParams): Effect.Effect<bigint> =>
+	(params: GetTransactionCountParams): Effect.Effect<bigint, UnknownBlockError> =>
 		Effect.gen(function* () {
 			const addrBytes = hexToBytes(params.address)
-			const account = yield* node.hostAdapter.getAccount(addrBytes)
+			const { state } = yield* stateAt(node, params.block)
+			const account = yield* state.getAccount(addrBytes)
 			return account.nonce
 		})

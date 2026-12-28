@@ -3,9 +3,9 @@ import { hexToBytes } from "../evm/conversions.js"
 import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
 import type { ExecuteParams } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { executionCallbacks, pendingContext } from "./blockContext.js"
+import { simulationTarget } from "./blockContext.js"
 import { buildExecuteParams, type CallParams } from "./call.js"
-import { HandlerError } from "./errors.js"
+import { HandlerError, type UnknownBlockError } from "./errors.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -18,7 +18,7 @@ export type EstimateGasParams = CallParams
 // Handler
 // ---------------------------------------------------------------------------
 
-/** Check a transaction for the next block and return a function that runs it without keeping its changes. */
+/** Check a transaction for the next block, or for `params.block`, and return a function that runs it without keeping its changes. */
 export const prepareTrial = (node: TevmNodeShape, params: CallParams) =>
 	Effect.gen(function* () {
 		const calldata = params.data ?? "0x"
@@ -26,7 +26,9 @@ export const prepareTrial = (node: TevmNodeShape, params: CallParams) =>
 			try: () => hexToBytes(calldata),
 			catch: (cause) => new HandlerError({ message: "Invalid transaction calldata", cause }),
 		})
-		const block = yield* pendingContext(node)
+		// The transaction would land in the block after the latest one.
+		const target = params.block === undefined || params.block === "latest" ? "pending" : params.block
+		const { block, host } = yield* simulationTarget(node, { ...params, block: target })
 		const requested = params.gas ?? block.gasLimit
 		const cap = requested < block.gasLimit ? requested : block.gasLimit
 		const base: ExecuteParams = {
@@ -51,7 +53,7 @@ export const prepareTrial = (node: TevmNodeShape, params: CallParams) =>
 				}
 				const limit = cap - standard
 				const result = yield* node.evm
-					.executeAsync({ ...execute, gas: overrides.gas ?? limit }, executionCallbacks(node))
+					.executeAsync({ ...execute, gas: overrides.gas ?? limit }, host)
 					.pipe(Effect.mapError((cause) => new HandlerError({ message: cause.message, cause })))
 				return { result, standard, minimum, limit }
 			})
@@ -71,7 +73,7 @@ export const prepareTrial = (node: TevmNodeShape, params: CallParams) =>
  */
 export const estimateGasHandler =
 	(node: TevmNodeShape) =>
-	(params: EstimateGasParams): Effect.Effect<bigint, HandlerError> =>
+	(params: EstimateGasParams): Effect.Effect<bigint, HandlerError | UnknownBlockError> =>
 		Effect.gen(function* () {
 			// A transaction without a recipient creates a contract, even when it carries no code.
 			if (!params.data && !params.to) {

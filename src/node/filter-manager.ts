@@ -22,7 +22,7 @@ export interface Filter {
 	readonly id: string
 	readonly type: FilterType
 	readonly criteria?: LogFilterCriteria
-	/** Block number when this filter was last polled. */
+	/** Block number when this filter was last polled. A pending transaction filter counts pool arrivals instead. */
 	lastPolledBlock: bigint
 }
 
@@ -35,7 +35,7 @@ export interface FilterManagerApi {
 	/** Create a new block filter. Returns the hex filter ID. */
 	readonly newBlockFilter: (currentBlock: bigint) => string
 	/** Create a new pending transaction filter. Returns the hex filter ID. */
-	readonly newPendingTransactionFilter: (currentBlock: bigint) => string
+	readonly newPendingTransactionFilter: (arrivals: bigint) => string
 	/** Get a filter by ID. Returns undefined if not found. */
 	readonly getFilter: (id: string) => Filter | undefined
 	/** Remove a filter by ID. Returns true if it existed. */
@@ -82,9 +82,9 @@ export const makeFilterManager = (): NodeFilterManager => {
 			return id
 		},
 
-		newPendingTransactionFilter: (currentBlock) => {
+		newPendingTransactionFilter: (arrivals) => {
 			const id = allocateId()
-			filters.set(id, { id, type: "pendingTransaction", lastPolledBlock: currentBlock })
+			filters.set(id, { id, type: "pendingTransaction", lastPolledBlock: arrivals })
 			return id
 		},
 

@@ -21,13 +21,15 @@ import {
 	getTransactionByHashHandler,
 	getTransactionCountHandler,
 	getTransactionReceiptHandler,
+	type SendTransactionParams,
 	sendRawTransactionHandler,
 	sendTransactionHandler,
 } from "../handlers/index.js"
 import type { TevmNodeShape } from "../node/index.js"
 import type { PoolTransaction } from "../node/tx-pool.js"
-import { CallRevertedError, InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
-import { logsBloom, serializeBlock, serializeLog, serializeTransaction } from "./helpers.js"
+import { CallRevertedError, type InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
+import { serializeBlock, serializeLog, serializeReceipt, serializeTransaction } from "./helpers.js"
+import { blockParam, overrideParams } from "./simulation-params.js"
 
 // ---------------------------------------------------------------------------
 // Serialization helpers
@@ -53,7 +55,7 @@ export const parseStorageSlot = (slot: unknown): Effect.Effect<string, InvalidPa
 
 /** A JSON-RPC procedure: takes params array, returns a JSON-serializable result. */
 export type ProcedureResult =
-	string | boolean | readonly string[] | readonly Record<string, unknown>[] | Record<string, unknown> | null
+	string | number | boolean | readonly string[] | readonly Record<string, unknown>[] | Record<string, unknown> | null
 export type Procedure = (
 	params: readonly unknown[],
 ) => Effect.Effect<ProcedureResult, InternalError | CallRevertedError | InvalidParamsError>
@@ -125,13 +127,60 @@ export const callParams = (value: unknown): Effect.Effect<CallParams, InvalidPar
 		}
 	})
 
+const quantityFields = ["value", "gas", "gasPrice", "maxFeePerGas", "maxPriorityFeePerGas", "nonce"] as const
+
+/** Read the transaction object that eth_sendTransaction and eth_signTransaction take. */
+export const transactionParams = (
+	node: TevmNodeShape,
+	value: unknown,
+): Effect.Effect<SendTransactionParams, InvalidParamsError> =>
+	Effect.gen(function* () {
+		const tx = (value ?? {}) as Record<string, unknown>
+		const invalid = (message: string) => Effect.fail(new InvalidParamsError({ message }))
+		if (typeof tx.from !== "string") return yield* invalid("A transaction needs a from address")
+		const quantity = (name: string) =>
+			tx[name] == null
+				? Effect.succeed({})
+				: Effect.try({
+						try: () => ({ [name]: BigInt(tx[name] as string) }),
+						catch: () => new InvalidParamsError({ message: `${name} must be a hex quantity` }),
+					})
+		const quantities = Object.assign({}, ...(yield* Effect.forEach(quantityFields, quantity)))
+		const { type, chainId } = Object.assign({}, yield* quantity("type"), yield* quantity("chainId")) as Record<
+			string,
+			bigint
+		>
+		// Sending these as another type would silently drop what makes them different.
+		if ((type !== undefined && type > 2n) || tx.blobVersionedHashes != null || tx.authorizationList != null) {
+			return yield* invalid("Blob (type 3) and set-code (type 4) transactions are not supported")
+		}
+		const expected = yield* chainIdHandler(node)()
+		if (chainId !== undefined && chainId !== expected) {
+			return yield* invalid(`Transaction is for chain ${chainId}, but this node runs chain ${expected}`)
+		}
+		return {
+			from: tx.from,
+			...(typeof tx.to === "string" ? { to: tx.to } : {}),
+			...quantities,
+			...(type === undefined ? {} : { type: Number(type) }),
+			...(yield* transactionData(tx)),
+			...(yield* accessListParam(tx)),
+		}
+	})
+
+/** Read the arguments that simulations share: transaction, block, state overrides and block overrides. */
+const simulationParams = ([call, block, state, header]: readonly unknown[]) =>
+	Effect.gen(function* () {
+		return { ...(yield* callParams(call)), ...(yield* blockParam(block)), ...(yield* overrideParams(state, header)) }
+	})
+
 /** eth_call → hex return data from EVM execution. */
 export const ethCall =
 	(node: TevmNodeShape): Procedure =>
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				return yield* callHandler(node)(yield* callParams(params[0]))
+				return yield* callHandler(node)(yield* simulationParams(params))
 			}),
 		).pipe(
 			Effect.flatMap((result) => {
@@ -147,7 +196,7 @@ export const ethGetBalance =
 		wrapErrors(
 			Effect.gen(function* () {
 				const address = params[0] as string
-				const balance = yield* getBalanceHandler(node)({ address })
+				const balance = yield* getBalanceHandler(node)({ address, ...(yield* blockParam(params[1])) })
 				return bigintToHex(balance)
 			}),
 		)
@@ -159,7 +208,7 @@ export const ethGetCode =
 		wrapErrors(
 			Effect.gen(function* () {
 				const address = params[0] as string
-				const code = yield* getCodeHandler(node)({ address })
+				const code = yield* getCodeHandler(node)({ address, ...(yield* blockParam(params[1])) })
 				return bytesToHex(code)
 			}),
 		)
@@ -171,7 +220,7 @@ export const ethGetStorageAt =
 		Effect.gen(function* () {
 			const slot = yield* parseStorageSlot(params[1])
 			const address = params[0] as string
-			const value = yield* wrapErrors(getStorageAtHandler(node)({ address, slot }))
+			const value = yield* wrapErrors(getStorageAtHandler(node)({ address, slot, ...(yield* blockParam(params[2])) }))
 			return bigintToHex32(value)
 		})
 
@@ -182,7 +231,7 @@ export const ethGetTransactionCount =
 		wrapErrors(
 			Effect.gen(function* () {
 				const address = params[0] as string
-				const nonce = yield* getTransactionCountHandler(node)({ address })
+				const nonce = yield* getTransactionCountHandler(node)({ address, ...(yield* blockParam(params[1])) })
 				return bigintToHex(nonce)
 			}),
 		)
@@ -199,21 +248,7 @@ export const ethSendTransaction =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const txObj = (params[0] ?? {}) as Record<string, unknown>
-				const result = yield* sendTransactionHandler(node)({
-					from: txObj.from as string,
-					...(typeof txObj.to === "string" ? { to: txObj.to } : {}),
-					...(txObj.value !== undefined ? { value: BigInt(txObj.value as string) } : {}),
-					...(txObj.gas !== undefined ? { gas: BigInt(txObj.gas as string) } : {}),
-					...(txObj.gasPrice !== undefined ? { gasPrice: BigInt(txObj.gasPrice as string) } : {}),
-					...(txObj.maxFeePerGas !== undefined ? { maxFeePerGas: BigInt(txObj.maxFeePerGas as string) } : {}),
-					...(txObj.maxPriorityFeePerGas !== undefined
-						? { maxPriorityFeePerGas: BigInt(txObj.maxPriorityFeePerGas as string) }
-						: {}),
-					...(txObj.nonce !== undefined ? { nonce: BigInt(txObj.nonce as string) } : {}),
-					...(yield* transactionData(txObj)),
-					...(yield* accessListParam(txObj)),
-				})
+				const result = yield* sendTransactionHandler(node)(yield* transactionParams(node, params[0]))
 				return result.hash
 			}),
 		)
@@ -227,33 +262,7 @@ export const ethGetTransactionReceipt =
 				const hash = params[0] as string
 				const receipt = yield* getTransactionReceiptHandler(node)({ hash })
 				if (receipt === null) return null
-				// Serialize receipt to JSON-RPC format (bigints → hex strings)
-				return {
-					transactionHash: receipt.transactionHash,
-					transactionIndex: bigintToHex(BigInt(receipt.transactionIndex)),
-					blockHash: receipt.blockHash,
-					blockNumber: bigintToHex(receipt.blockNumber),
-					from: receipt.from,
-					to: receipt.to,
-					cumulativeGasUsed: bigintToHex(receipt.cumulativeGasUsed),
-					gasUsed: bigintToHex(receipt.gasUsed),
-					contractAddress: receipt.contractAddress,
-					logs: receipt.logs.map((log) => ({
-						address: log.address,
-						topics: log.topics,
-						data: log.data,
-						blockNumber: bigintToHex(log.blockNumber),
-						transactionHash: log.transactionHash,
-						transactionIndex: bigintToHex(BigInt(log.transactionIndex)),
-						blockHash: log.blockHash,
-						logIndex: bigintToHex(BigInt(log.logIndex)),
-						removed: log.removed,
-					})),
-					logsBloom: logsBloom(receipt.logs),
-					status: bigintToHex(BigInt(receipt.status)),
-					effectiveGasPrice: bigintToHex(receipt.effectiveGasPrice),
-					type: bigintToHex(BigInt(receipt.type)),
-				} satisfies Record<string, unknown>
+				return serializeReceipt(receipt)
 			}),
 		)
 
@@ -345,7 +354,7 @@ export const ethEstimateGas =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const gas = yield* estimateGasHandler(node)(yield* callParams(params[0]))
+				const gas = yield* estimateGasHandler(node)(yield* simulationParams(params))
 				return bigintToHex(gas)
 			}),
 		)
@@ -356,7 +365,7 @@ export const ethCreateAccessList =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const { gasUsed, ...result } = yield* createAccessListHandler(node)(yield* callParams(params[0]))
+				const { gasUsed, ...result } = yield* createAccessListHandler(node)(yield* simulationParams(params))
 				return { ...result, gasUsed: bigintToHex(gasUsed) } satisfies Record<string, unknown>
 			}),
 		)
@@ -481,14 +490,8 @@ export const ethGetLogs =
 		)
 
 // ---------------------------------------------------------------------------
-// Signing / proof stubs
+// Proof stub
 // ---------------------------------------------------------------------------
-
-/** eth_sign → error (no private key signing in devnet). */
-export const ethSign =
-	(_node: TevmNodeShape): Procedure =>
-	(_params) =>
-		Effect.fail(new InternalError({ message: "eth_sign is not supported — use eth_sendTransaction instead" }))
 
 /** eth_getProof → proof structure with actual account state (proofs are stubs). */
 export const ethGetProof =
@@ -578,10 +581,10 @@ export const ethGetFilterChanges =
 				}
 
 				if (filter.type === "pendingTransaction") {
-					// Return pending tx hashes
-					const pending = yield* node.txPool.getPendingHashes()
-					node.filterManager.updateLastPolled(filterId, head.number)
-					return pending
+					// A transaction that was mined before this poll still counts as an arrival.
+					const { hashes, next } = yield* node.txPool.arrivals(Number(filter.lastPolledBlock))
+					node.filterManager.updateLastPolled(filterId, BigInt(next))
+					return hashes
 				}
 
 				// Intersect the unpolled interval with the requested inclusive
@@ -632,14 +635,7 @@ export const ethNewBlockFilter =
 export const ethNewPendingTransactionFilter =
 	(node: TevmNodeShape): Procedure =>
 	(_params) =>
-		wrapErrors(
-			Effect.gen(function* () {
-				const head = yield* node.blockchain
-					.getHead()
-					.pipe(Effect.catchTag("GenesisError", () => Effect.succeed({ number: 0n })))
-				return node.filterManager.newPendingTransactionFilter(head.number)
-			}),
-		)
+		Effect.map(node.txPool.arrivals(0), ({ next }) => node.filterManager.newPendingTransactionFilter(BigInt(next)))
 
 // ---------------------------------------------------------------------------
 // Raw transaction
