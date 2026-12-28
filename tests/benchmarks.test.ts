@@ -9,12 +9,13 @@
 
 /// <reference types="node" />
 
-import { execSync } from "node:child_process"
+import { execFile, execSync } from "node:child_process"
 import { readdirSync, statSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
 import { Effect, ManagedRuntime } from "effect"
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 import { abiDecodeHandler, abiEncodeHandler } from "../src/cli/commands/abi.js"
 import { keccakHandler } from "../src/cli/commands/crypto.js"
 import { bytesToHex } from "../src/evm/conversions.js"
@@ -281,18 +282,17 @@ describe("Local eth_call performance", () => {
 // ---------------------------------------------------------------------------
 
 describe("npm package size", () => {
-	it("dist/ directory is smaller than 5MB after build", () => {
-		// Run the build
-		execSync("bun run build", {
-			cwd: PROJECT_ROOT,
-			stdio: "pipe",
-		})
+	beforeAll(async () => {
+		// Keep Vitest responsive during declaration generation on slower runners.
+		await promisify(execFile)("bun", ["run", "build"], { cwd: PROJECT_ROOT })
+	}, 180_000)
 
+	it("dist/ directory is smaller than 5MB after build", () => {
 		const distPath = join(PROJECT_ROOT, "dist")
 		const totalBytes = dirSize(distPath)
 		const totalMB = totalBytes / (1024 * 1024)
 
 		console.log(`  dist/ size: ${totalMB.toFixed(2)}MB (${totalBytes} bytes)`)
 		expect(totalMB).toBeLessThan(5)
-	}, 60_000)
+	})
 })
