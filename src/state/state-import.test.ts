@@ -72,6 +72,27 @@ for (const [label, layer] of [
 				expect(yield* ws.dumpState()).toEqual({})
 			}).pipe(Effect.provide(layer)),
 		)
+		for (const code of ["0xgg", "0x1z", "0xg1", "0x00ff0!", "0x+1", "0x 1", "0x00\n0", "zz", "0x0"]) {
+			it.effect(`rejects invalid bytecode ${JSON.stringify(code)} before publishing any account`, () =>
+				Effect.gen(function* () {
+					const ws = yield* WorldStateService
+					yield* ws.loadState({ [a]: entry(1) })
+					const before = yield* ws.dumpState()
+					const exit = yield* Effect.exit(ws.loadState({ [a]: entry(5), [b]: { ...entry(6), code } }))
+					expect(exit._tag).toBe("Failure")
+					expect(yield* ws.dumpState()).toEqual(before)
+				}).pipe(Effect.provide(layer)),
+			)
+		}
+		it.effect("accepts empty and mixed-case hex bytecode with or without a prefix", () =>
+			Effect.gen(function* () {
+				const ws = yield* WorldStateService
+				for (const code of ["", "0x", "0xaB00Ff", "aB00Ff"]) {
+					yield* ws.loadState({ [a]: { ...entry(1), code } })
+					expect((yield* ws.dumpState())[a]?.code).toBe(code.length > 2 ? "0xab00ff" : "0x")
+				}
+			}).pipe(Effect.provide(layer)),
+		)
 		it.effect("decodes the entire import before writing any part", () =>
 			Effect.gen(function* () {
 				const ws = yield* WorldStateService

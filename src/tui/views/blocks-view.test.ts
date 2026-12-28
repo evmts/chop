@@ -39,6 +39,17 @@ describe("Blocks view reducer", () => {
 	})
 
 	describe("j/k navigation", () => {
+		it.effect("down and up move the selection like j and k", () =>
+			Effect.sync(() => {
+				const state = stateWithBlocks(3, { selectedIndex: 1 })
+				for (const [arrow, letter] of Object.entries({ down: "j", up: "k" })) {
+					const action = keyToAction(arrow)
+					if (action?._tag !== "ViewKey") throw new Error(`No view action for ${arrow}`)
+					expect(blocksReduce(state, action.key)).toEqual(blocksReduce(state, letter))
+				}
+			}),
+		)
+
 		it.effect("j moves selection down", () =>
 			Effect.sync(() => {
 				const state = stateWithBlocks(5)

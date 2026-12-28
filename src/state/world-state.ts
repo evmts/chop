@@ -1,5 +1,6 @@
 import { Context, Effect, Layer } from "effect"
 import { bytesToHex, hexToBytes } from "../evm/conversions.js"
+import { ConversionError } from "../evm/errors.js"
 import { type Account, EMPTY_ACCOUNT, EMPTY_CODE_HASH } from "./account.js"
 import { type InvalidSnapshotError, MissingAccountError } from "./errors.js"
 import { type JournalApi, type JournalEntry, JournalLive, JournalService } from "./journal.js"
@@ -45,10 +46,15 @@ export const makeStateLoader = (
 		Effect.gen(function* () {
 			// Stage all conversions before publishing any change or touching the journal.
 			const changes = Object.entries(dump).map(([address, serialized]) => {
+				// parseInt accepts a valid prefix of a byte, so check every digit before conversion.
+				const code = serialized.code
+				if (typeof code !== "string" || /[^0-9a-fA-F]/.test(code.startsWith("0x") ? code.slice(2) : code)) {
+					throw new ConversionError({ message: "Invalid hex bytecode in state import" })
+				}
 				const account: Account = {
 					nonce: BigInt(serialized.nonce),
 					balance: BigInt(serialized.balance),
-					code: hexToBytes(serialized.code),
+					code: hexToBytes(code),
 					codeHash: EMPTY_CODE_HASH,
 				}
 				const entries = Object.entries(serialized.storage ?? {})

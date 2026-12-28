@@ -254,7 +254,7 @@ export const createApp = (renderer: CliRenderer, node?: TevmNodeShape, compilerR
 				(settings.getState().inputActive || settings.getState().accountRegeneration === "confirm")) ||
 			(state.activeTab === 7 && (stateInspector.getState().searchActive || stateInspector.getState().editActive)) ||
 			(state.activeTab === 8 && compiler.isConfirming())
-		const action = keyToAction(keyName, isInputMode)
+		const action = keyToAction(keyName, isInputMode, state.helpVisible)
 		if (!action) return
 
 		if (action._tag === "Quit") {
@@ -421,8 +421,12 @@ export const createApp = (renderer: CliRenderer, node?: TevmNodeShape, compilerR
 		}
 
 		state = reduce(state, action)
+		if (action._tag === "ToggleHelp") {
+			helpOverlay.setVisible(state.helpVisible)
+			return
+		}
+
 		tabBar.update(state.activeTab)
-		helpOverlay.setVisible(state.helpVisible)
 
 		// Switch view based on active tab
 		switchToView(state.activeTab)

@@ -250,25 +250,59 @@ describe("coerceArgValue", () => {
 // ---------------------------------------------------------------------------
 
 describe("formatValue", () => {
-	it("formats Uint8Array as hex", () => {
-		expect(formatValue(new Uint8Array([0xab, 0xcd]))).toBe("0xabcd")
+	const address = "0x0000000000000000000000000000000000001234"
+	const scalars: [unknown, string][] = [
+		[0n, "0"],
+		[-42n, "-42"],
+		[-123n, "-123"],
+		[1000000000000000000n, "1000000000000000000"],
+		[12345678901234567890n, "12345678901234567890"],
+		[2n ** 256n - 1n, "115792089237316195423570985008687907853269984665640564039457584007913129639935"],
+		[42, "42"],
+		[true, "true"],
+		[false, "false"],
+		[null, "null"],
+		[undefined, "undefined"],
+		["hello", "hello"],
+		["hello world", "hello world"],
+		[address, address],
+	]
+	it.each(scalars)("formats %s as %s", (value, expected) => {
+		expect(formatValue(value)).toBe(expected)
 	})
 
-	it("formats bigint as decimal string", () => {
-		expect(formatValue(1000000000000000000n)).toBe("1000000000000000000")
+	const bytes: [number[], string][] = [
+		[[], "0x"],
+		[[0], "0x00"],
+		[[0, 1, 0x0a, 0xff], "0x00010aff"],
+		[[0xab, 0xcd], "0xabcd"],
+		[[0xde, 0xad], "0xdead"],
+		[[0xde, 0xad, 0xbe, 0xef], "0xdeadbeef"],
+		[Array(32).fill(0xff), `0x${"ff".repeat(32)}`],
+	]
+	it.each(bytes)("formats bytes %j as %s", (value, expected) => {
+		expect(formatValue(new Uint8Array(value))).toBe(expected)
 	})
 
-	it("formats string as is", () => {
-		expect(formatValue("hello")).toBe("hello")
-	})
-
-	it("formats boolean as string", () => {
-		expect(formatValue(true)).toBe("true")
-		expect(formatValue(false)).toBe("false")
-	})
-
-	it("formats hex string address as is", () => {
-		expect(formatValue("0x0000000000000000000000000000000000001234")).toBe("0x0000000000000000000000000000000000001234")
+	const arrays: [unknown[], string][] = [
+		[[], "[]"],
+		[[1n, [2n, 3n]], "[1, [2, 3]]"],
+		[[1n, 2n, [3n, 4n]], "[1, 2, [3, 4]]"],
+		[[new Uint8Array([0xab]), 42n, "hello"], "[0xab, 42, hello]"],
+		[[1n, [new Uint8Array([0xab]), "hello"]], "[1, [0xab, hello]]"],
+		[[42n, new Uint8Array([0xff])], "[42, 0xff]"],
+		[
+			[
+				[1n, 2n],
+				[3n, [4n, 5n]],
+			],
+			"[[1, 2], [3, [4, 5]]]",
+		],
+		[[new Uint8Array([1, 2])], "[0x0102]"],
+		[[[], new Uint8Array(), [0n, false]], "[[], 0x, [0, false]]"],
+	]
+	it.each(arrays)("recursively formats %o as %s", (value, expected) => {
+		expect(formatValue(value)).toBe(expected)
 	})
 })
 
@@ -864,64 +898,6 @@ describe("coerceArgValue — boundary conditions", () => {
 			expect(error.message).toContain("expected JSON array")
 		}),
 	)
-})
-
-// ---------------------------------------------------------------------------
-// formatValue — boundary and edge cases
-// ---------------------------------------------------------------------------
-
-describe("formatValue — boundary conditions", () => {
-	it("formats empty Uint8Array as 0x", () => {
-		expect(formatValue(new Uint8Array([]))).toBe("0x")
-	})
-
-	it("formats zero bigint", () => {
-		expect(formatValue(0n)).toBe("0")
-	})
-
-	it("formats max uint256", () => {
-		const max = 2n ** 256n - 1n
-		expect(formatValue(max)).toBe(max.toString())
-	})
-
-	it("formats negative bigint", () => {
-		expect(formatValue(-42n)).toBe("-42")
-	})
-
-	it("formats nested arrays", () => {
-		const result = formatValue([1n, [2n, 3n]])
-		expect(result).toBe("[1, [2, 3]]")
-	})
-
-	it("formats empty array", () => {
-		expect(formatValue([])).toBe("[]")
-	})
-
-	it("formats mixed array", () => {
-		const result = formatValue([new Uint8Array([0xab]), 42n, "hello"])
-		expect(result).toBe("[0xab, 42, hello]")
-	})
-
-	it("formats number as string", () => {
-		expect(formatValue(42)).toBe("42")
-	})
-
-	it("formats null as string", () => {
-		expect(formatValue(null)).toBe("null")
-	})
-
-	it("formats undefined as string", () => {
-		expect(formatValue(undefined)).toBe("undefined")
-	})
-
-	it("formats single byte Uint8Array", () => {
-		expect(formatValue(new Uint8Array([0x00]))).toBe("0x00")
-	})
-
-	it("formats large Uint8Array (32 bytes)", () => {
-		const bytes = new Uint8Array(32).fill(0xff)
-		expect(formatValue(bytes)).toBe(`0x${"ff".repeat(32)}`)
-	})
 })
 
 // ---------------------------------------------------------------------------
@@ -1994,48 +1970,6 @@ describe("coerceArgValue — edge cases", () => {
 })
 
 // ---------------------------------------------------------------------------
-// formatValue — coverage
-// ---------------------------------------------------------------------------
-
-describe("formatValue — coverage", () => {
-	it("Uint8Array → hex string", () => {
-		expect(formatValue(new Uint8Array([0xde, 0xad]))).toBe("0xdead")
-	})
-
-	it("bigint 0n → 0", () => {
-		expect(formatValue(0n)).toBe("0")
-	})
-
-	it("bigint negative → -123", () => {
-		expect(formatValue(-123n)).toBe("-123")
-	})
-
-	it("nested arrays → [1, 2, [3, 4]]", () => {
-		expect(formatValue([1n, 2n, [3n, 4n]])).toBe("[1, 2, [3, 4]]")
-	})
-
-	it("boolean true → true", () => {
-		expect(formatValue(true)).toBe("true")
-	})
-
-	it("null → null", () => {
-		expect(formatValue(null)).toBe("null")
-	})
-
-	it("undefined → undefined", () => {
-		expect(formatValue(undefined)).toBe("undefined")
-	})
-
-	it("empty array → []", () => {
-		expect(formatValue([])).toBe("[]")
-	})
-
-	it("empty Uint8Array → 0x", () => {
-		expect(formatValue(new Uint8Array([]))).toBe("0x")
-	})
-})
-
-// ---------------------------------------------------------------------------
 // validateHexData — thorough
 // ---------------------------------------------------------------------------
 
@@ -2621,54 +2555,6 @@ describe("parseSignature — additional edge cases", () => {
 			expect(error._tag).toBe("InvalidSignatureError")
 		}),
 	)
-})
-
-// ---------------------------------------------------------------------------
-// formatValue — additional edge cases
-// ---------------------------------------------------------------------------
-
-describe("formatValue — additional edge cases", () => {
-	it("formats nested arrays with mixed types", () => {
-		const result = formatValue([1n, [new Uint8Array([0xab]), "hello"]])
-		expect(result).toBe("[1, [0xab, hello]]")
-	})
-
-	it("formats bigint values as decimal strings", () => {
-		expect(formatValue(12345678901234567890n)).toBe("12345678901234567890")
-	})
-
-	it("formats Uint8Array as hex string", () => {
-		expect(formatValue(new Uint8Array([0xde, 0xad, 0xbe, 0xef]))).toBe("0xdeadbeef")
-	})
-
-	it("formats mixed array of BigInt and Uint8Array", () => {
-		const result = formatValue([42n, new Uint8Array([0xff])])
-		expect(result).toBe("[42, 0xff]")
-	})
-
-	it("formats boolean true as 'true'", () => {
-		expect(formatValue(true)).toBe("true")
-	})
-
-	it("formats boolean false as 'false'", () => {
-		expect(formatValue(false)).toBe("false")
-	})
-
-	it("formats string values as-is", () => {
-		expect(formatValue("hello world")).toBe("hello world")
-	})
-
-	it("formats deeply nested arrays", () => {
-		const result = formatValue([
-			[1n, 2n],
-			[3n, [4n, 5n]],
-		])
-		expect(result).toBe("[[1, 2], [3, [4, 5]]]")
-	})
-
-	it("formats array with single Uint8Array element", () => {
-		expect(formatValue([new Uint8Array([0x01, 0x02])])).toBe("[0x0102]")
-	})
 })
 
 // ---------------------------------------------------------------------------

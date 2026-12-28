@@ -154,6 +154,8 @@ chop node [options]
 | `--fork-url <url>` | Fork from an RPC endpoint |
 | `--fork-block-number <n>` | Pin fork to a specific block |
 
+If startup reports `EADDRINUSE`, release the port or choose another with `chop node --port 8546`. Callers of `startRpcServer` and `startNodeServer` can handle the bind error in the Effect error channel.
+
 The node binds to loopback and uses well-known development keys by default. It rejects browser-originated requests and request bodies over 1 MiB. It supports account funding, balance and block queries, transaction bookkeeping, snapshots, and selected Anvil-compatible methods. Its in-process execution engine runs contract creation init code (installing returned runtime bytecode), persists `SSTORE` writes, records `LOG0`–`LOG4` events in receipts and `eth_getLogs`, and serves `eth_call` reads, but implements a limited opcode subset. For installed event filters, `eth_getFilterChanges` returns each matching log once across sequential polls. Explicit block bounds are inclusive. An omitted start begins after installation, an explicit `fromBlock` can include history, and `toBlock: "latest"` follows the head. Locally mined blocks are immediately safe and final. Use a local Anvil instance for full Solidity contract execution and deployment. Full in-process EVM execution is tracked in [#30](https://github.com/evmts/chop/issues/30).
 
 Mining from the Blocks view uses the current gas limit from Settings.
@@ -206,11 +208,28 @@ these slots to the database.
 
 Only top-level frames run. For raw calls without a target, `ADDRESS` is zero. Omitted senders default to zero. The interpreter uses approximate gas costs and a 4 KiB memory buffer. Memory writes must fit in the buffer. Returned data is limited to 4 KiB. Truncated PUSH instructions produce a bytecode error.
 
-`anvil_loadState` merges accounts and storage slots into the local node or fork overlay. Unmentioned slots are preserved. If a value fails to decode, the entire import is discarded. Use `evm_snapshot` before importing and `evm_revert` to undo the import. A full `anvil_reset` invalidates snapshots.
+`anvil_loadState` merges accounts and storage slots into the local node or fork overlay. Unmentioned slots are preserved. Bytecode must contain complete pairs of hexadecimal digits, with an optional `0x` prefix. If a value fails to decode, the entire import is discarded. Use `evm_snapshot` before importing and `evm_revert` to undo the import. A full `anvil_reset` invalidates snapshots.
 
 A fork starts at the pinned height or the upstream height resolved at startup. The node stores a synthetic header at that height. The `earliest` tag and `anvil_reset` return to this point. Earlier blocks, receipts and logs are unavailable locally.
 
 Local blocks use synthetic hashes based on height. Genesis retains its original hash, and newly mined blocks now use distinct values starting one higher than before. Read the hash from the block or receipt. Mining the same height after a snapshot revert reuses that height’s hash.
+
+#### RPC diagnostics
+
+Request logging is off by default. Run `CHOP_RPC_LOG=1 chop node 2>rpc.jsonl` to collect completion events.
+Collect **stderr only**. The startup banner on stdout includes private test keys.
+Filter stderr for JSON records with `event` equal to `rpc.complete` to exclude unrelated CLI warnings.
+
+A batch with one success and one error produces one line like this even though the HTTP request succeeded.
+
+```json
+{"event":"rpc.complete","status":200,"outcome":"rpc_error","durationMs":1.25,"calls":2,"errors":1}
+```
+
+`calls` counts parsed request entries and `errors` counts JSON-RPC error responses. Invalid JSON and empty batches
+have zero calls and one error. Successful requests report `ok`, HTTP failures report `http_error` and interrupted
+responses report `aborted` with a null status. Events omit URLs, headers, method names, IDs, parameters, results
+and error details. Unset `CHOP_RPC_LOG` and restart the node to stop logging.
 
 ### Solidity Compiler
 
@@ -370,3 +389,11 @@ Handlers are pure Effect programs that take parameters and return results. They 
 ## License
 
 MIT
+
+## In-memory blockchain
+
+Before initialization, `getHead` fails with `GenesisError`. Calling `initGenesis` sets the canonical block at height zero and makes it the head. A second call fails. After a sequential block is added, `getLatestBlock` returns the current head.
+
+The [blockchain tests](src/blockchain/blockchain.test.ts) exercise these transitions through the service. Run `bunx vitest run src/blockchain` from the repository root after installing dependencies.
+
+Update this guide when a [linked test](.smithers/doc-tests.json) changes. [How Smithers checks changes](https://github.com/smithersai/action/blob/201f5da6e2334d60b13ad220f33c391a5403cbab/docs/impact.md)

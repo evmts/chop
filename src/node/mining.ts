@@ -206,8 +206,8 @@ export const MiningServiceLive: Layer.Layer<MiningService, never, BlockchainServ
 				for (let i = 0; i < blockCount; i++) {
 					const parent = yield* blockchain.getHead().pipe(Effect.catchTag("GenesisError", (e) => Effect.die(e)))
 
-					// Only include pending txs in the first block
-					const pendingTxs = i === 0 ? yield* txPool.getPendingTransactions() : []
+					// markMined removes included transactions. Retry any overflow with a fresh gas budget.
+					const pendingTxs = yield* txPool.getPendingTransactions()
 
 					const blockNumber = parent.number + 1n
 					const isFirstBlock = i === 0

@@ -48,7 +48,8 @@ describe("RPC Server - 500 error handler path", () => {
 		Effect.gen(function* () {
 			// The node is not used by the mocked handleRequest, so a stub suffices
 			const stubNode = {} as TevmNodeShape
-			const server = yield* startRpcServer({ port: 0 }, stubNode)
+			const onComplete = vi.fn()
+			const server = yield* startRpcServer({ port: 0, onComplete }, stubNode)
 
 			try {
 				const res: FetchResponse = yield* Effect.tryPromise(() =>
@@ -60,6 +61,8 @@ describe("RPC Server - 500 error handler path", () => {
 				)
 
 				expect(res.status).toBe(500)
+				expect(onComplete).toHaveBeenCalledTimes(1)
+				expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ status: 500, outcome: "http_error" }))
 
 				const body = yield* Effect.tryPromise(() => res.json() as Promise<Record<string, unknown>>)
 				expect(body).toHaveProperty("jsonrpc", "2.0")

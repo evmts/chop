@@ -213,6 +213,19 @@ describe("packaged state imports", () => {
 			},
 			45_000,
 		)
+		it(`${mode} rejects invalid bytecode atomically and accepts a valid retry`, async () => {
+			await withNode(async (url) => {
+				const before = await rpc(url, "anvil_dumpState")
+				const other = `0x${"27".repeat(20)}`
+				for (const code of ["0xgg", "0x1z", "0x6000g1", "0x 1", "0xabc"]) {
+					const broken = { ...state(3), [other]: { ...state(4)[address], code } }
+					expect((await post(url, "anvil_loadState", [broken])).error).toBeDefined()
+					expect(await rpc(url, "anvil_dumpState")).toEqual(before)
+				}
+				expect(await rpc(url, "anvil_loadState", [state(3)])).toBe(true)
+				expect(await rpc(url, "eth_getCode", [address, "latest"])).toBe("0x6003")
+			})
+		}, 45_000)
 		it(`${mode} leaves no partial writes on a malformed import`, async () => {
 			await withNode(async (url) => {
 				const before = await rpc(url, "anvil_dumpState")
