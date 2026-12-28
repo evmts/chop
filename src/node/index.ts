@@ -18,7 +18,7 @@ import { WorldStateLive } from "../state/world-state.js"
 import { fundAccounts, generateTestAccounts, getTestAccounts, type TestAccount } from "./accounts.js"
 import { type FilterManagerApi, makeFilterManager } from "./filter-manager.js"
 import type { ForkDataError } from "./fork/errors.js"
-import { resolveForkConfig } from "./fork/fork-config.js"
+import { fetchForkNonces, resolveForkConfig } from "./fork/fork-config.js"
 import { ForkWorldStateLive } from "./fork/fork-state.js"
 import { HttpTransportLive, HttpTransportService } from "./fork/http-transport.js"
 import { type ImpersonationManagerApi, makeImpersonationManager } from "./impersonation-manager.js"
@@ -113,6 +113,8 @@ export class TevmNodeService extends Context.Tag("TevmNode")<TevmNodeService, Te
 const TevmNodeLive = (
 	options: NodeOptions = {},
 	forkBlockNumber?: bigint,
+	/** Upstream nonces of the development accounts. Starting at zero would deploy to addresses already used upstream. */
+	forkNonces?: readonly bigint[],
 ): Layer.Layer<
 	TevmNodeService,
 	never,
@@ -171,7 +173,7 @@ const TevmNodeLive = (
 
 			// Create and fund deterministic test accounts
 			let accounts = getTestAccounts(options.accounts ?? 10)
-			yield* fundAccounts(hostAdapter, accounts)
+			yield* fundAccounts(hostAdapter, accounts, forkNonces)
 			const accountLock = yield* Effect.makeSemaphore(1)
 			const stateLock = yield* makeStateLock
 
@@ -188,7 +190,7 @@ const TevmNodeLive = (
 							yield* restoreGenesis
 							yield* restoreEmptyPool
 							yield* hostAdapter.clearState()
-							yield* fundAccounts(hostAdapter, accounts)
+							yield* fundAccounts(hostAdapter, accounts, forkNonces)
 							yield* nodeConfig.reset()
 							yield* impersonationManager.clear()
 							filterManager.clear()
@@ -338,7 +340,13 @@ export const TevmNode = {
 				...(options.wasmPath !== undefined ? { wasmPath: options.wasmPath } : {}),
 			}
 
-			return TevmNodeLive(nodeOpts, config.blockNumber).pipe(
+			const nonces = yield* fetchForkNonces(
+				transport,
+				getTestAccounts(options.accounts ?? 10).map(({ address }) => address),
+				config.blockNumber,
+			)
+
+			return TevmNodeLive(nodeOpts, config.blockNumber, nonces).pipe(
 				Layer.provide(forkSharedSubLayers(nodeOpts, config.blockNumber)),
 				Layer.provide(transportLayer),
 				Layer.provide(EvmWasmLive(options.wasmPath, options.hardfork)),
@@ -375,7 +383,13 @@ export const TevmNode = {
 				...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
 			}
 
-			return TevmNodeLive(nodeOpts, config.blockNumber).pipe(
+			const nonces = yield* fetchForkNonces(
+				transport,
+				getTestAccounts(options.accounts ?? 10).map(({ address }) => address),
+				config.blockNumber,
+			)
+
+			return TevmNodeLive(nodeOpts, config.blockNumber, nonces).pipe(
 				Layer.provide(forkSharedSubLayers(nodeOpts, config.blockNumber)),
 				Layer.provide(transportLayer),
 				Layer.provide(EvmLive(options.hardfork)),

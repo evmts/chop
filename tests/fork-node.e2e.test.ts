@@ -115,6 +115,16 @@ it("forks a packaged node, isolates its writes, and recovers from an upstream ou
 		const cliStorage = async (address: string) =>
 			(await run(process.execPath, [cli, "storage", "--rpc-url", fork.url, address, word(0)])).stdout.trim()
 
+		// Development accounts keep their upstream nonce, so a deployment gets the next unused address.
+		expect(await nonce()).toBe("0x2")
+		expect(await rpc(fork.url, "eth_getBalance", [from, "latest"])).toBe("0x21e19e0c9bab2400000")
+		const checkpoint = await rpc(fork.url, "evm_snapshot")
+		const deployHash = await rpc(fork.url, "eth_sendTransaction", [{ from, data: init }])
+		const deployed = (await rpc(fork.url, "eth_getTransactionReceipt", [deployHash])) as { contractAddress: string }
+		expect([used, untouched]).not.toContain(deployed.contractAddress)
+		expect(await slot(fork.url, deployed.contractAddress)).toBe(word(42))
+		expect(await rpc(fork.url, "evm_revert", [checkpoint])).toBe(true)
+
 		// The packaged CLI reads upstream state through the fork.
 		expect(await cliStorage(used)).toBe(word(42))
 		expect(await rpc(fork.url, "eth_getCode", [used, "latest"])).toBe(`0x${runtime}`)
@@ -160,7 +170,7 @@ it("forks a packaged node, isolates its writes, and recovers from an upstream ou
 		expect(await rpc(fork.url, "anvil_reset")).toBeNull()
 		expect(await slot(fork.url, untouched)).toBe(word(42))
 		expect(await slot(fork.url, used)).toBe(word(42))
-		expect(await nonce()).toBe("0x0")
+		expect(await nonce()).toBe("0x2")
 		expect(await increment(fork.url, untouched)).toMatchObject({ status: "0x1" })
 		expect(await slot(fork.url, untouched)).toBe(word(43))
 		expect(await slot(upstream.url, untouched)).toBe(word(42))

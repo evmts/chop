@@ -25,6 +25,7 @@
 - Memory expansion charges only the added words. Contracts that reuse memory cost less gas than in 0.1.0.
 - Mining several blocks at once carries pending transactions that do not fit into the later blocks.
 - Blocks mined from the terminal UI, and blocks mined with default settings, use the configured gas limit, timestamp and base fee.
+- Development accounts on a fork start at their upstream nonce. They started at zero, so a deployment could target an address already used upstream.
 - `evm_revert` undoes `anvil_loadState` imports. An import with one invalid value changes nothing.
 - Installed log and block filters return blocks mined after a snapshot revert.
 - `eth_estimateGas` charges 25,000 gas for each EIP-7702 authorization, and an empty contract creation costs its intrinsic 53,000 gas.
