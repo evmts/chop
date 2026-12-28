@@ -7,6 +7,7 @@
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
+import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import { createTestRuntime } from "../runtime.js"
 import { createServer } from "../server.js"
@@ -268,3 +269,69 @@ describe("devnet tools", () => {
 		expect(revertText).toContain("Reverted:")
 	})
 })
+
+describe("MCP storage keys", () => {
+	const address = `0x${"33".repeat(20)}`
+	const padded = (slot: string) => `0x${slot.slice(2).padStart(64, "0")}`
+	it.each(["0x0", "0x0a", "0xA", "0x100", "0x00000001"])(
+		"maps %s to one full slot in both directions",
+		async (slot) => {
+			const { client, runtime } = await setupClient()
+			try {
+				for (const [key, alias, value] of [
+					[slot, padded(slot), "0x2a"],
+					[padded(slot), slot, "0x25"],
+				] as const) {
+					const result = await callTool(client, "anvil_setStorageAt", { address, slot: key, value })
+					expect(result.isError).not.toBe(true)
+					expect(getText(await callTool(client, "eth_getStorageAt", { address, slot: alias }))).toBe(value)
+				}
+			} finally {
+				await client.close()
+				await runtime.dispose()
+			}
+		},
+	)
+	it.each(["0x", "-1", "1", "0x00gg", `0x${"ff".repeat(33)}`])(
+		"rejects invalid key %s without creating a slot",
+		async (slot) => {
+			const { client, runtime } = await setupClient()
+			try {
+				const write = await callTool(client, "anvil_setStorageAt", { address, slot, value: "0x2a" })
+				expect(write.isError).toBe(true)
+				expect(getText(write)).toMatch(/storage slot/i)
+				expect((await callTool(client, "eth_getStorageAt", { address, slot })).isError).toBe(true)
+				expect(getText(await callTool(client, "eth_getStorageAt", { address, slot: padded("0x0") }))).toBe("0x0")
+			} finally {
+				await client.close()
+				await runtime.dispose()
+			}
+		},
+	)
+})
+
+it("MCP storage keys map random widths to the same 256-bit slot", async () => {
+	const { client, runtime } = await setupClient()
+	const address = `0x${"44".repeat(20)}`
+	try {
+		await fc.assert(
+			fc.asyncProperty(
+				fc.integer({ min: 1, max: 64 }),
+				fc.bigInt({ min: 0n, max: (1n << 256n) - 1n }),
+				async (width, bits) => {
+					const n = BigInt.asUintN(4 * width, bits)
+					const slot = `0x${n.toString(16).padStart(width, "0").toUpperCase()}`
+					const padded = `0x${n.toString(16).padStart(64, "0")}`
+					const value = `0x${((n + 1n) & ((1n << 256n) - 1n)).toString(16)}`
+					const result = await callTool(client, "anvil_setStorageAt", { address, slot, value })
+					expect(result.isError).not.toBe(true)
+					expect(getText(await callTool(client, "eth_getStorageAt", { address, slot: padded }))).toBe(value)
+				},
+			),
+			{ numRuns: 256, seed: 20261227 },
+		)
+	} finally {
+		await client.close()
+		await runtime.dispose()
+	}
+}, 30_000)

@@ -171,6 +171,33 @@ describe("TUI state", () => {
 		)
 	})
 
+	describe("modal help", () => {
+		it.effect("only ? and escape dismiss help without forwarding any view or tab action", () =>
+			Effect.sync(() => {
+				const blocks = reduce(initialState, { _tag: "SetTab", tab: 4 })
+				const shown = reduce(blocks, { _tag: "ToggleHelp" })
+				for (const key of ["m", "1", "j", "down", "return", "q", "f", "i", "e", "d", "x", "/"]) {
+					expect(keyToAction(key, false, shown.helpVisible)).toBeNull()
+				}
+				for (const key of ["?", "escape"]) {
+					const action = keyToAction(key, false, shown.helpVisible)
+					expect(action).toEqual({ _tag: "ToggleHelp" })
+					if (action) expect(reduce(shown, action)).toEqual(blocks)
+				}
+				expect(keyToAction("m", false, blocks.helpVisible)).toEqual({ _tag: "ViewKey", key: "m" })
+			}),
+		)
+
+		it.effect("maps arrow keys to view navigation outside text input", () =>
+			Effect.sync(() => {
+				for (const [arrow, letter] of Object.entries({ down: "j", up: "k", left: "h", right: "l" })) {
+					expect(keyToAction(arrow)).toEqual(keyToAction(letter))
+					expect(keyToAction(arrow, true)).toEqual({ _tag: "ViewKey", key: arrow })
+				}
+			}),
+		)
+	})
+
 	describe("keyToAction inputMode", () => {
 		it.effect("inputMode forwards 'q' as ViewKey instead of Quit", () =>
 			Effect.sync(() => {

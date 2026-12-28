@@ -2,8 +2,8 @@ import { Effect } from "effect"
 import type { TraceResult } from "../evm/trace-types.js"
 import type { TevmNodeShape } from "../node/index.js"
 import type { TransactionNotFoundError } from "./errors.js"
-import { traceCallHandler } from "./traceCall.js"
 import type { TraceCallParams } from "./traceCall.js"
+import { traceCallHandler } from "./traceCall.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -44,7 +44,17 @@ export const traceTransactionHandler =
 			}
 
 			// 3. Delegate to traceCallHandler for the actual execution + tracing
-			const result = yield* traceCallHandler(node)(traceParams).pipe(
+			// The pool reflects final fees and only successful transfers. Reconstruct
+			// this transaction's own deltas, without claiming a historical snapshot.
+			const unusedGas = tx.gasUsed === undefined ? 0n : tx.gas - tx.gasUsed
+			const replay = {
+				outstandingValue: tx.status === 0 ? tx.value : 0n,
+				refundedGas: unusedGas * (tx.effectiveGasPrice ?? tx.gasPrice),
+			}
+			const result = yield* traceCallHandler(
+				node,
+				replay,
+			)(traceParams).pipe(
 				Effect.catchTag("HandlerError", () =>
 					Effect.succeed({
 						gas: 0n,

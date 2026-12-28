@@ -9,7 +9,7 @@
 import type { BoxRenderable, CliRenderer, TextRenderable } from "@opentui/core"
 import { getOpenTui } from "../opentui.js"
 import { DRACULA, SEMANTIC } from "../theme.js"
-import { type TransactionDetail, filterTransactions } from "./transactions-data.js"
+import { filterTransactions, type TransactionDetail } from "./transactions-data.js"
 import {
 	addCommas,
 	formatGasPrice,
@@ -415,10 +415,10 @@ export const createTransactions = (renderer: CliRenderer): TransactionsHandle =>
 		// Switch containers if mode changed
 		if (viewState.viewMode !== currentMode) {
 			if (viewState.viewMode === "detail") {
-				container.remove(listBox.id)
+				container.remove(listBox)
 				container.add(detailBox)
 			} else {
-				container.remove(detailBox.id)
+				container.remove(detailBox)
 				container.add(listBox)
 			}
 			currentMode = viewState.viewMode

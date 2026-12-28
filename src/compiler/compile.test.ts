@@ -2,7 +2,7 @@ import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
-import { compileSolidity } from "./compile.js"
+import { compileSolidity, watchSolidity } from "./compile.js"
 import { localRpcUrl } from "./deploy.js"
 
 const options = { optimize: true, runs: 200, evmVersion: "cancun" }
@@ -50,6 +50,40 @@ it("tracks local imports and refuses to read symlinks outside the project", asyn
 		)
 	} finally {
 		await rm(scratch, { recursive: true, force: true })
+	}
+})
+
+it("recompiles when a missing normalized import appears without editing the entry", async () => {
+	const root = await mkdtemp(join(tmpdir(), "chop-solidity-watch-"))
+	const entry = join(root, "Entry.sol")
+	const dependency = join(root, "Base.sol")
+	const base = `${preamble} contract Base {}`
+	const controller = new AbortController()
+	const timeout = setTimeout(() => controller.abort(), 10_000)
+	try {
+		await writeFile(entry, `${preamble} import "./lib/../Base.sol"; contract Entry is Base {}`)
+		let attempts = 0
+		await watchSolidity(async (files) => {
+			const result = await compileSolidity({ path: entry }, options, files)
+			attempts++
+			if (attempts === 1) {
+				expect(result.contracts).toEqual([])
+				expect(result.diagnostics).toContainEqual(expect.objectContaining({ severity: "error" }))
+				expect(files.has(dependency)).toBe(true)
+				expect(files.get(dependency)).toBeUndefined()
+				await writeFile(dependency, base)
+				return
+			}
+			expect(files.get(dependency)).toBe(base)
+			expect(result.diagnostics).toEqual([])
+			expect(result.contracts.map(({ name }) => name)).toEqual(["Entry"])
+			controller.abort()
+		}, controller.signal)
+		expect(attempts).toBe(2)
+	} finally {
+		clearTimeout(timeout)
+		controller.abort()
+		await rm(root, { recursive: true, force: true })
 	}
 })
 

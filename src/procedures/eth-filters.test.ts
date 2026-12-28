@@ -58,7 +58,7 @@ describe("ethNewFilter — filter creation", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
-	it.effect("creates a filter with toBlock 'latest' (resolves to current head)", () =>
+	it.effect("creates a filter with toBlock 'latest' (follows the head)", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const result = yield* ethNewFilter(node)([{ toBlock: "latest" }])

@@ -18,7 +18,7 @@ import { FetchHttpClient, type HttpClient } from "@effect/platform"
 import { Console, Data, Effect } from "effect"
 import { type RpcClientError, rpcCall } from "../../rpc/client.js"
 import { handleCommandErrors, hexToDecimal, jsonOption, rpcUrlOption } from "../shared.js"
-import { EventFilterError, type EventSignature, buildTopicFilter, decodeEventLog, firstLine } from "./events.js"
+import { buildTopicFilter, decodeEventLog, EventFilterError, type EventSignature, firstLine } from "./events.js"
 
 // ============================================================================
 // Error Types

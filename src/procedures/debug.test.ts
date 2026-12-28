@@ -90,7 +90,7 @@ describe("debug_traceBlockByNumber", () => {
 			const results = (yield* router("debug_traceBlockByNumber", ["0x1"])) as Record<string, unknown>[]
 			expect(results.length).toBe(1)
 			expect(results[0]?.txHash).toBeDefined()
-			expect((results[0]?.result as Record<string, unknown>).failed).toBe(false)
+			expect(results[0]?.result).toMatchObject({ failed: false })
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })
@@ -115,7 +115,7 @@ describe("debug_traceBlockByHash", () => {
 			const results = (yield* router("debug_traceBlockByHash", [blockHash])) as Record<string, unknown>[]
 			expect(results.length).toBe(1)
 			expect(results[0]?.txHash).toBeDefined()
-			expect((results[0]?.result as Record<string, unknown>).failed).toBe(false)
+			expect(results[0]?.result).toMatchObject({ failed: false })
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })

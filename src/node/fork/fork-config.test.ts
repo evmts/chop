@@ -118,3 +118,14 @@ describe("ForkConfigService — tag", () => {
 		expect(ForkConfigService.key).toBe("ForkConfig")
 	})
 })
+
+it.effect("rejects negative pinned and upstream fork heights", () =>
+	Effect.gen(function* () {
+		const transport = mockTransport({ eth_chainId: "0x1", eth_blockNumber: "-1" })
+		const url = "http://localhost:8545"
+		for (const options of [{ url, blockNumber: -1n }, { url }]) {
+			const failure = yield* Effect.flip(resolveForkConfig(transport, options))
+			expect(failure._tag).toBe("ForkDataError")
+		}
+	}),
+)
