@@ -2,7 +2,7 @@ import { Effect } from "effect"
 import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { ConversionError } from "../evm/errors.js"
 import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
-import type { AccessList, BlockContext, ExecuteParams, ExecuteResult } from "../evm/wasm.js"
+import type { AccessList, BlockContext, ExecuteParams, ExecuteResult, HostCallbacks } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { nextHeader } from "../node/mining.js"
 import type { PoolTransaction, SignedEnvelope } from "../node/tx-pool.js"
@@ -71,7 +71,7 @@ export interface SendTransactionResult {
 // ---------------------------------------------------------------------------
 
 /** Price of a unit of gas: the base fee and the tip, up to the cap. A legacy transaction pays its whole gas price. */
-const effectivePrice = (fees: TransactionFees, baseFee: bigint): bigint => {
+export const effectivePrice = (fees: TransactionFees, baseFee: bigint): bigint => {
 	if ("gasPrice" in fees) return fees.gasPrice
 	const wanted = baseFee + fees.maxPriorityFeePerGas
 	return fees.maxFeePerGas < wanted ? fees.maxFeePerGas : wanted
@@ -81,7 +81,7 @@ const effectivePrice = (fees: TransactionFees, baseFee: bigint): bigint => {
  * Wrap hexToBytes in Effect.try so ConversionError becomes a typed failure
  * rather than a thrown defect inside Effect.gen.
  */
-const safeHexToBytes = (hex: string): Effect.Effect<Uint8Array, ConversionError> =>
+export const safeHexToBytes = (hex: string): Effect.Effect<Uint8Array, ConversionError> =>
 	Effect.try({
 		try: () => hexToBytes(hex),
 		catch: (e) => e as ConversionError,
@@ -92,7 +92,7 @@ const safeHexToBytes = (hex: string): Effect.Effect<Uint8Array, ConversionError>
  * the code or precompile at `to`, and is a plain transfer when there is neither.
  * REVERT keeps the unspent gas. Any other halt consumes it all.
  */
-const executeTransaction = (
+export const executeTransaction = (
 	node: TevmNodeShape,
 	tx: {
 		readonly from: Uint8Array
@@ -106,7 +106,10 @@ const executeTransaction = (
 		readonly block: BlockContext
 		readonly accessList?: AccessList
 		readonly delegations: Delegations
+		readonly recordCalls?: boolean
 	},
+	/** State to run on. Defaults to the current state. */
+	host: HostCallbacks = executionCallbacks(node),
 ) =>
 	Effect.gen(function* () {
 		const { from, to, data, value, delegations, ...rest } = tx
@@ -118,7 +121,7 @@ const executeTransaction = (
 			...(to === undefined ? { create: true, bytecode: data } : { address: yield* safeHexToBytes(to), calldata: data }),
 		}
 		const result = yield* node.evm
-			.executeAsync(params, delegatedHost(executionCallbacks(node), delegations))
+			.executeAsync(params, delegatedHost(host, delegations))
 			.pipe(Effect.mapError((cause) => new HandlerError({ message: cause.message, cause })))
 		// A failed execution returns no refund of its own, but keeps the one for its delegations.
 		return { params, result: { ...result, refund: (result.refund ?? 0n) + delegations.refund } }

@@ -820,6 +820,49 @@ describe("state at a block matches Anvil", { timeout: 60_000 }, () => {
 		expect(await same("eth_getTransactionCount", from, "latest")).toBe(`0x${(nonce + 3).toString(16)}`)
 	})
 
+	it("simulate calls alike", async () => {
+		const [from, to] = (await same("eth_accounts")) as [string, string]
+		const [register, forward, reverts] = ["c1", "c2", "c3"].map((byte) => `0x${byte.repeat(20)}`) as [
+			string,
+			string,
+			string,
+		]
+		const stateOverrides = {
+			// Stores the first word of calldata in slot 0 and logs it. Without calldata it returns slot 0.
+			[register]: { code: "0x36600c575f545f5260205ff35b5f35805f555f5fa100" },
+			// Sends its value on to an account, then logs.
+			[forward]: { code: `0x5f5f5f5f3473${to.slice(2)}5af15060075f5fa100` },
+			[reverts]: { code: "0x5f5ffd" },
+		}
+		const blocks = [
+			{ stateOverrides, calls: [{ from, to: register, data: word(5) }, { to: register }, { to: reverts }] },
+			{ calls: [{ to: register }, { from, to: forward, value: "0x5" }, { from, to, value: "0x1" }] },
+			{
+				calls: [
+					{ from, to: register, data: word(0) },
+					{ from, data: "0x60015f5360015ff3" },
+				],
+			},
+		]
+		type Call = { returnData: string; gasUsed: string; status: string; logs: Record<string, unknown>[] }
+		for (const traceTransfers of [false, true]) {
+			const [ours, theirs] = await Promise.all(
+				nodes.map(async ({ rpc }) => {
+					const result = await rpc("eth_simulateV1", [{ blockStateCalls: blocks, traceTransfers }, "latest"])
+					return (result as { gasUsed: string; calls: Call[] }[]).map(({ gasUsed, calls }) => ({
+						gasUsed,
+						calls: calls.map(({ returnData, gasUsed, status, logs }) => ({
+							...{ returnData, gasUsed, status },
+							logs: logs.map(({ address, topics, data }) => ({ address, topics, data })),
+						})),
+					}))
+				}),
+			)
+			expect(ours).toEqual(theirs)
+			expect(ours?.[1]?.calls[1]?.logs).toHaveLength(traceTransfers ? 3 : 1)
+		}
+	})
+
 	it("fail with the codes and words that clients look for", async () => {
 		const [from, to] = (await same("eth_accounts")) as [string, string]
 		const [reverts, silent] = [`0x${"e1".repeat(20)}`, `0x${"e2".repeat(20)}`]

@@ -87,6 +87,7 @@ import {
 } from "./evm.js"
 import { netListening, netPeerCount, netVersion } from "./net.js"
 import { ethSign, ethSignTransaction, ethSignTypedData, personalSign } from "./signing.js"
+import { ethSimulateV1 } from "./simulate.js"
 import { web3ClientVersion, web3Sha3 } from "./web3.js"
 
 // ---------------------------------------------------------------------------
@@ -113,6 +114,7 @@ const methods: Record<string, (node: TevmNodeShape) => Procedure> = {
 	eth_maxPriorityFeePerGas: ethMaxPriorityFeePerGas,
 	eth_estimateGas: ethEstimateGas,
 	eth_createAccessList: ethCreateAccessList,
+	eth_simulateV1: ethSimulateV1,
 	eth_feeHistory: ethFeeHistory,
 	eth_getLogs: ethGetLogs,
 	eth_sign: ethSign,

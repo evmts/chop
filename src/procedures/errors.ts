@@ -8,6 +8,7 @@ import {
 	MaxFeePerGasTooLowError,
 	NonceTooLowError,
 	NotImpersonatedError,
+	SimulationError,
 	TransactionRejectedError,
 	UnknownBlockError,
 	UnknownSignerError,
@@ -68,7 +69,7 @@ export class CallRevertedError extends Data.TaggedError("CallRevertedError")<{
 export type RpcError = ParseError | InvalidRequestError | MethodNotFoundError | InvalidParamsError | ExecutionError
 
 /** What can go wrong once the parameters are read. */
-export type ExecutionError = InternalError | CallRevertedError | TransactionRejectedError
+export type ExecutionError = InternalError | CallRevertedError | TransactionRejectedError | SimulationError
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -89,10 +90,16 @@ export const rpcErrorCode = (error: RpcError): number => {
 			return RpcErrorCode.EXECUTION_REVERTED
 		case "TransactionRejectedError":
 			return RpcErrorCode.TRANSACTION_REJECTED
+		case "SimulationError":
+			return error.code
 		case "InternalError":
 			return RpcErrorCode.INTERNAL_ERROR
 	}
 }
+
+/** Describe a revert, with the reason if its data holds one. */
+export const revertMessage = (data: string): string =>
+	["execution reverted", revertReason(hexToBytes(data))].filter(Boolean).join(": ")
 
 /** Map an RpcError to a human-readable message string. */
 export const rpcErrorMessage = (error: RpcError): string => {
@@ -106,8 +113,10 @@ export const rpcErrorMessage = (error: RpcError): string => {
 		case "InvalidParamsError":
 			return error.message
 		case "CallRevertedError":
-			return ["execution reverted", revertReason(hexToBytes(error.data))].filter(Boolean).join(": ")
+			return revertMessage(error.data)
 		case "TransactionRejectedError":
+			return error.message
+		case "SimulationError":
 			return error.message
 		case "InternalError":
 			return error.message
@@ -130,7 +139,7 @@ const isAny = (error: unknown, ...types: readonly (abstract new (...args: never[
 
 /** Choose the code that tells a client who has to act: the caller, the sender of the transaction or the node. */
 const toRpcError = (error: unknown): InvalidParamsError | ExecutionError => {
-	if (error instanceof InvalidParamsError) return error
+	if (error instanceof InvalidParamsError || error instanceof SimulationError) return error
 	if (error instanceof ExecutionRevertedError) return new CallRevertedError({ data: error.data })
 	const message = (error instanceof Error && error.message) || String(error)
 	if (isAny(error, UnknownBlockError, UnknownSignerError, NotImpersonatedError, InvalidTransactionError)) {

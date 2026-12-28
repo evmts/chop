@@ -64,6 +64,12 @@ export class InvalidTransactionError extends Data.TaggedError("InvalidTransactio
 	readonly cause?: unknown
 }> {}
 
+/** A simulated block or call breaks a rule of eth_simulateV1, which gives each one its own code. */
+export class SimulationError extends Data.TaggedError("SimulationError")<{
+	readonly message: string
+	readonly code: number
+}> {}
+
 /** Code gave up with REVERT and returned this data. */
 export class ExecutionRevertedError extends Data.TaggedError("ExecutionRevertedError")<{
 	readonly message: string

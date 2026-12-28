@@ -203,6 +203,10 @@ storage, balances and return data.
   Geth. Sends, calls and estimates accept an `accessList`.
 - `eth_call` without `to` runs `data` as code and returns its output. Omitted addresses read as zero.
 - Simulated transfers fail when the caller cannot fund them.
+- `eth_simulateV1` runs lists of calls in blocks that do not exist yet, each on the state the previous ones left. It
+  builds on the block you name and stores nothing. Without `validation`, calls are free and need no matching nonce.
+  `traceTransfers` lists transfers of ether as logs of the token `0xeeee…eeee`. One request can span 256 blocks and
+  use 50,000,000 gas. Defaults and error codes follow Geth.
 - `eth_call`, `eth_estimateGas`, `eth_createAccessList` and `debug_traceCall` accept state overrides (`balance`,
   `nonce`, `code`, `state` and `stateDiff`) and block overrides, with Geth's names and argument positions. A field
   that the node cannot apply, such as `movePrecompileToAddress`, returns error -32602.
