@@ -47,6 +47,27 @@ const stackCases: Case[] = [
 ]
 
 const cases: Case[] = [
+	{
+		op: "KECCAK256",
+		code: `5f7f${MAX}20`,
+		result: "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+		gas: 30,
+		note: "ignores a maximal offset for empty input",
+	},
+	{
+		op: "KECCAK256",
+		code: "626162635f526003601d20",
+		result: "4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45",
+		gas: 36,
+		note: "hashes only abc at the end of an allocated word",
+	},
+	{
+		op: "KECCAK256",
+		code: "60215f20",
+		result: "f39a869f62e75cf5f0bf914688a6b289caf2049435d8e68c5c5e6d05e44913f3",
+		gas: 48,
+		note: "reads 33 zero bytes from fresh memory",
+	},
 	{ op: "EXP", code: "5f5f0a", result: "01", gas: 10, note: "zero to zero" },
 	{ op: "EXP", code: "60015f0a", result: "00", gas: 60, note: "zero base" },
 	{ op: "EXP", code: "600260030a", result: "09", gas: 60, note: "base on top" },
@@ -685,6 +706,38 @@ describe("EXP boundaries", () => {
 			expect(result.gasUsed).toBe(116n)
 			expect(result.structLogs.at(-1)?.gas).toBe(0n)
 			expect((yield* Effect.flip(evm.execute({ bytecode, gas: 115n }))).message).toBe("Out of gas")
+		}).pipe(Effect.provide(EvmWasmTest)),
+	)
+})
+
+describe("KECCAK256 boundaries", () => {
+	for (const [code, reason] of [
+		["20", "stack underflow"],
+		["5f20", "stack underflow"],
+		["6002610fff20", "memory out of range"],
+		[`60017f${MAX}20`, "memory out of range"],
+		[`7f${MAX}5f20`, "memory out of range"],
+	] as const) {
+		it.effect(`rejects ${code}`, () =>
+			Effect.gen(function* () {
+				const evm = yield* EvmWasmService
+				const params = { bytecode: bytes(code) }
+				expect((yield* Effect.flip(evm.execute(params))).message).toBe(`KECCAK256: ${reason}`)
+				expect((yield* Effect.flip(evm.executeWithTrace(params, {}))).message).toBe(`KECCAK256: ${reason}`)
+			}).pipe(Effect.provide(EvmWasmTest)),
+		)
+	}
+
+	it.effect("charges the final byte of memory once and bills the exact gas boundary", () =>
+		Effect.gen(function* () {
+			const evm = yield* EvmWasmService
+			const bytecode = bytes("6001610fff205900")
+			// Two pushes, one word hashed, 128 words of memory expansion, then MSIZE.
+			const gas = 6n + 36n + 416n + 2n
+			const result = yield* evm.executeWithTrace({ bytecode, gas }, {})
+			expect(result.gasUsed).toBe(gas)
+			expect(result.structLogs.at(-1)?.stack.at(-1)).toBe(word("1000"))
+			expect((yield* Effect.flip(evm.execute({ bytecode, gas: gas - 1n }))).message).toBe("Out of gas")
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
 })
