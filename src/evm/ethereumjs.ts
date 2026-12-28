@@ -2,7 +2,7 @@ import { type CustomCrypto, createCustomCommon, Mainnet } from "@ethereumjs/comm
 import type { InterpreterStep } from "@ethereumjs/evm"
 import { Address } from "@ethereumjs/util"
 import { Effect, Layer } from "effect"
-import { bytesToBigint, hexToBytes } from "./conversions.js"
+import { bytesToBigint, bytesToHex, hexToBytes } from "./conversions.js"
 import { WasmExecutionError } from "./errors.js"
 import { HostState } from "./host-state.js"
 import { supportedHardfork } from "./release-spec.js"
@@ -122,6 +122,10 @@ export const EvmLive = (hardfork = "prague"): Layer.Layer<EvmWasmService> =>
 							evm.journal.addAlwaysWarmAddress(address.toString())
 						}
 						for (const address of evm.precompiles.keys()) evm.journal.addAlwaysWarmAddress(address)
+						for (const { address, storageKeys } of params.accessList ?? []) {
+							evm.journal.addAlwaysWarmAddress(bytesToHex(address))
+							for (const key of storageKeys) evm.journal.addAlwaysWarmSlot(bytesToHex(address), bytesToHex(key))
+						}
 
 						const { createdAddress, execResult } = await evm.runCall({
 							caller,

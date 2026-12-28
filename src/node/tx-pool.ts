@@ -2,12 +2,25 @@
 // Uses Context.Tag + Layer pattern matching BlockStoreLive().
 
 import { Context, Effect, Layer } from "effect"
-import type { ExecuteParams, HostReads } from "../evm/wasm.js"
+import type { AccessList, ExecuteParams, HostReads } from "../evm/wasm.js"
 import { TransactionNotFoundError } from "../handlers/errors.js"
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+
+/** What a signed transaction adds to the request it encodes. */
+export interface SignedEnvelope {
+	/** Keccak-256 of the signed bytes. */
+	readonly hash: string
+	/** EIP-2718 type. */
+	readonly type: number
+	/** Absent for legacy signatures from before EIP-155. */
+	readonly chainId?: bigint
+	readonly accessList?: AccessList
+	/** `v` as signed for a legacy transaction, and the y parity for later types. */
+	readonly signature: { readonly v: bigint; readonly r: bigint; readonly s: bigint }
+}
 
 /** Minimal transaction representation stored in the pool. */
 export interface PoolTransaction {
@@ -39,8 +52,13 @@ export interface PoolTransaction {
 	readonly effectiveGasPrice?: bigint
 	/** Execution status: 1 for success, 0 for failure (for receipt creation during mining). */
 	readonly status?: number
-	/** Transaction type: 0 = legacy, 2 = EIP-1559 (for receipt creation during mining). */
+	/** Transaction type: 0 = legacy, 1 = access list, 2 = EIP-1559 (for receipt creation during mining). */
 	readonly type?: number
+	/** Fee caps of an EIP-1559 transaction. */
+	readonly maxFeePerGas?: bigint
+	readonly maxPriorityFeePerGas?: bigint
+	/** Signature, chain ID and access list. Absent when the node sent the transaction without one. */
+	readonly envelope?: SignedEnvelope
 	/** Address created by a successful contract-creation tx (for receipt creation during mining). */
 	readonly contractAddress?: string
 	/** Logs emitted by a successful execution (block position is assigned during mining). */

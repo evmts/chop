@@ -2,9 +2,10 @@ import { Effect } from "effect"
 import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { ConversionError } from "../evm/errors.js"
 import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
-import type { BlockContext, ExecuteParams, ExecuteResult } from "../evm/wasm.js"
+import type { AccessList, BlockContext, ExecuteParams, ExecuteResult } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { nextHeader } from "../node/mining.js"
+import type { SignedEnvelope } from "../node/tx-pool.js"
 import { contextFor, executionCallbacks } from "./blockContext.js"
 import {
 	HandlerError,
@@ -118,6 +119,7 @@ const executeTransaction = (
 		readonly gas: bigint
 		readonly gasPrice: bigint
 		readonly block: BlockContext
+		readonly accessList?: AccessList
 	},
 ) =>
 	Effect.gen(function* () {
@@ -157,8 +159,32 @@ const commitExecution = (node: TevmNodeShape, result: ExecuteResult): Effect.Eff
 // Handler
 // ---------------------------------------------------------------------------
 
+export type TransactionError =
+	| HandlerError
+	| InsufficientBalanceError
+	| NonceTooLowError
+	| IntrinsicGasTooLowError
+	| MaxFeePerGasTooLowError
+	| ConversionError
+
 /**
- * Handler for eth_sendTransaction.
+ * Handler for eth_sendTransaction. The node signs for its own accounts and for impersonated ones.
+ */
+export const sendTransactionHandler =
+	(node: TevmNodeShape) =>
+	(params: SendTransactionParams): Effect.Effect<SendTransactionResult, TransactionError | NotImpersonatedError> =>
+		Effect.gen(function* () {
+			yield* safeHexToBytes(params.from)
+			const fromLower = params.from.toLowerCase()
+			const isKnownAccount = node.accounts.some((a) => a.address.toLowerCase() === fromLower)
+			if (!isKnownAccount && !node.impersonationManager.isImpersonated(fromLower)) {
+				return yield* Effect.fail(new NotImpersonatedError({ address: params.from }))
+			}
+			return yield* runTransaction(node)(params)
+		})
+
+/**
+ * Run a transaction whose sender is already authorized.
  *
  * Full validation pipeline:
  * 1. Get sender account
@@ -168,38 +194,18 @@ const commitExecution = (node: TevmNodeShape, result: ExecuteResult): Effect.Eff
  * 5. Calculate intrinsic gas
  * 6. Validate gas >= intrinsic
  * 7. Validate balance >= value + gas * maxFeePerGas (worst-case reservation)
- * 8. Compute the deterministic tx hash
+ * 8. Choose the transaction hash
  * 9. Execute, then apply refunds and the calldata floor
  * 10. Commit the state changes of a successful execution
  * 11. Charge the sender and advance its nonce
  * 12. Store tx in pool as pending
  * 13. If auto-mine mode: mine(1) → creates block, marks mined, creates receipt
  */
-export const sendTransactionHandler =
+export const runTransaction =
 	(node: TevmNodeShape) =>
-	(
-		params: SendTransactionParams,
-	): Effect.Effect<
-		SendTransactionResult,
-		| HandlerError
-		| InsufficientBalanceError
-		| NonceTooLowError
-		| IntrinsicGasTooLowError
-		| MaxFeePerGasTooLowError
-		| ConversionError
-		| NotImpersonatedError
-	> =>
+	(params: SendTransactionParams, envelope?: SignedEnvelope): Effect.Effect<SendTransactionResult, TransactionError> =>
 		Effect.gen(function* () {
 			const fromBytes = yield* safeHexToBytes(params.from)
-
-			// 0. Validate sender is authorized (known account or impersonated)
-			const fromLower = params.from.toLowerCase()
-			const isKnownAccount = node.accounts.some((a) => a.address.toLowerCase() === fromLower)
-			const isImpersonated = node.impersonationManager.isImpersonated(fromLower)
-			if (!isKnownAccount && !isImpersonated) {
-				return yield* Effect.fail(new NotImpersonatedError({ address: params.from }))
-			}
-
 			const value = params.value ?? 0n
 			const gasLimit = params.gas ?? DEFAULT_GAS
 			const calldataBytes = params.data ? yield* safeHexToBytes(params.data) : new Uint8Array(0)
@@ -219,6 +225,13 @@ export const sendTransactionHandler =
 				)
 			}
 
+			// A signed nonce cannot be adjusted, and the node keeps no queue for the transactions that must come first.
+			if (envelope && txNonce > senderAccount.nonce) {
+				return yield* Effect.fail(
+					new HandlerError({ message: `nonce too high: expected ${senderAccount.nonce}, got ${txNonce}` }),
+				)
+			}
+
 			// 3. Price an automatic transaction with the same settings as its block.
 			const latestBlock = yield* node.blockchain
 				.getHead()
@@ -231,11 +244,13 @@ export const sendTransactionHandler =
 			const baseFee = options?.baseFeePerGas ?? latestBlock.baseFeePerGas
 
 			// 4. Validate maxFeePerGas >= baseFee (reject underpriced EIP-1559 txs)
-			if (params.maxFeePerGas !== undefined && params.maxFeePerGas < baseFee) {
+			//    A signed gas price is a cap as well. An unsigned one may be below the base fee, for convenience.
+			const maxFeePerGas = params.maxFeePerGas ?? (envelope ? params.gasPrice : undefined)
+			if (maxFeePerGas !== undefined && maxFeePerGas < baseFee) {
 				return yield* Effect.fail(
 					new MaxFeePerGasTooLowError({
-						message: `maxFeePerGas (${params.maxFeePerGas}) < baseFee (${baseFee})`,
-						maxFeePerGas: params.maxFeePerGas,
+						message: `maxFeePerGas (${maxFeePerGas}) < baseFee (${baseFee})`,
+						maxFeePerGas,
 						baseFee,
 					}),
 				)
@@ -253,6 +268,7 @@ export const sendTransactionHandler =
 				{
 					data: calldataBytes,
 					isCreate: params.to === undefined,
+					...(envelope?.accessList ? { accessList: envelope.accessList } : {}),
 				},
 				node.releaseSpec,
 			)
@@ -291,8 +307,8 @@ export const sendTransactionHandler =
 				)
 			}
 
-			// 8. Compute tx hash (deterministic from sender + nonce)
-			const txHash = computeTxHash(params.from, txNonce)
+			// 8. Unsigned transactions get a deterministic hash from sender + nonce
+			const txHash = envelope?.hash ?? computeTxHash(params.from, txNonce)
 
 			// 9. Run the transaction against current state. Nothing is stored yet.
 			const prepaidGas = gasLimit * effectiveGasPrice
@@ -306,6 +322,7 @@ export const sendTransactionHandler =
 				prepaidGas,
 				gasPrice: effectiveGasPrice,
 				block: blockContext,
+				...(envelope?.accessList ? { accessList: envelope.accessList } : {}),
 			})
 			const { result } = execution
 			const spentGas = standard + result.gasUsed
@@ -343,7 +360,11 @@ export const sendTransactionHandler =
 				gasUsed,
 				effectiveGasPrice,
 				status: result.success ? 1 : 0,
-				type: params.maxFeePerGas !== undefined ? 2 : 0,
+				type: envelope?.type ?? (params.maxFeePerGas !== undefined ? 2 : 0),
+				...(params.maxFeePerGas !== undefined
+					? { maxFeePerGas: params.maxFeePerGas, maxPriorityFeePerGas: params.maxPriorityFeePerGas ?? 0n }
+					: {}),
+				...(envelope ? { envelope } : {}),
 				...(result.reads ? { execution: { params: execution.params, reads: result.reads } } : {}),
 				...(result.createdAddress ? { contractAddress: bytesToHex(result.createdAddress) } : {}),
 				logs: (result.logs ?? []).map((log) => ({

@@ -55,10 +55,10 @@ const AUTHORIZATION_GAS = 25000n
 // Types
 // ---------------------------------------------------------------------------
 
-/** Access list entry for EIP-2930. */
+/** Access list entry for EIP-2930. Only the number of entries and keys affects the price. */
 export interface AccessListEntry {
-	readonly address: string
-	readonly storageKeys: readonly string[]
+	readonly address: string | Uint8Array
+	readonly storageKeys: readonly (string | Uint8Array)[]
 }
 
 /** Parameters for intrinsic gas calculation. */

@@ -180,6 +180,9 @@ storage, balances and return data.
   rejected before it runs.
 - `debug_traceTransaction` replays the original execution against the state it read, even after later transactions.
   Its `gas` equals `gasUsed` in the receipt. Traces hold every step in memory, so trace long loops with a low `gas`.
+- `eth_sendRawTransaction` accepts signed legacy, access-list and fee-market transactions from any funded account.
+  It rejects blob and set-code transactions, a chain ID that differs from the node's, and a nonce above the
+  account's next one, because the node does not queue transactions that arrive early.
 - `eth_call` without `to` runs `data` as code and returns its output. Omitted addresses read as zero.
 - Simulated transfers fail when the caller cannot fund them.
 

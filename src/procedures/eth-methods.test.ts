@@ -303,18 +303,18 @@ describe("ethUninstallFilter", () => {
 })
 
 // ---------------------------------------------------------------------------
-// Raw transaction stub
+// Raw transaction
 // ---------------------------------------------------------------------------
 
 describe("ethSendRawTransaction", () => {
-	it.effect("returns error (not implemented)", () =>
+	it.effect("rejects parameters that are not signed bytes", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const result = yield* ethSendRawTransaction(node)(["0xf800..."]).pipe(
-				Effect.map(() => "success" as const),
-				Effect.catchTag("InternalError", (e) => Effect.succeed(e.message)),
-			)
-			expect(result).toContain("not yet implemented")
+			const missing = yield* Effect.flip(ethSendRawTransaction(node)([{ from: "0x00" }]))
+			expect(missing._tag).toBe("InvalidParamsError")
+			const garbage = yield* Effect.flip(ethSendRawTransaction(node)(["0xf800..."]))
+			expect(garbage).toMatchObject({ _tag: "InternalError" })
+			expect(garbage.message).toContain("Invalid signed transaction")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })

@@ -91,8 +91,10 @@ contract Workload {
 
 interface Receipt {
 	readonly status: string
+	readonly type: string
 	readonly gasUsed: string
 	readonly contractAddress: string | null
+	readonly logsBloom: string
 	readonly logs: readonly { address: string; topics: string[]; data: string }[]
 }
 
@@ -131,9 +133,7 @@ const launch = async (command: string, args: readonly string[]) => {
 		if (reply.error) throw new Error(`${method}: ${JSON.stringify(reply.error)}`)
 		return reply.result
 	}
-	const send = async (tx: Record<string, unknown>) => {
-		const [from] = (await rpc("eth_accounts")) as string[]
-		const hash = await rpc("eth_sendTransaction", [{ from, gas: "0x4c4b40", ...tx }])
+	const mined = async (hash: unknown) => {
 		// Anvil mines shortly after it returns the hash.
 		return vi.waitFor(async () => {
 			const receipt = (await rpc("eth_getTransactionReceipt", [hash])) as Receipt | null
@@ -154,12 +154,18 @@ const launch = async (command: string, args: readonly string[]) => {
 			),
 		}
 	}
-	return { request, rpc, send, trace, stop: () => child.kill("SIGTERM") }
+	const send = async (tx: Record<string, unknown>) => {
+		const [from] = (await rpc("eth_accounts")) as string[]
+		return mined(await rpc("eth_sendTransaction", [{ from, gas: "0x4c4b40", ...tx }]))
+	}
+	const sendRaw = async (raw: unknown) => mined(await rpc("eth_sendRawTransaction", [raw]))
+	return { url, request, rpc, send, sendRaw, trace, stop: () => child.kill("SIGTERM") }
 }
 
 const selector = (name: string, types = "") =>
 	bytesToHex(keccak256(new TextEncoder().encode(`${name}(${types})`))).slice(0, 10)
-const outcome = ({ status, gasUsed, contractAddress, logs }: Receipt) => ({
+const outcome = ({ status, gasUsed, contractAddress, logs, logsBloom }: Receipt) => ({
+	logsBloom,
 	status,
 	gasUsed: BigInt(gasUsed),
 	contractAddress: contractAddress?.toLowerCase() ?? null,
@@ -360,6 +366,74 @@ describe("contract execution matches Anvil", { timeout: 60_000 }, () => {
 		}
 		// 0x12 is not a precompile.
 		expect([...succeeded]).toEqual(Array.from({ length: 17 }, (_, i) => i + 1))
+	})
+
+	it.each([
+		["legacy", { gasPrice: "0x77359400" }, "0x0"],
+		["access list", { gasPrice: "0x77359400", accessList: true }, "0x1"],
+		["fee market", { maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x1" }, "0x2"],
+		[
+			"fee market with an access list",
+			{ maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x0", accessList: true },
+			"0x2",
+		],
+	] as const)("accepts a signed %s transaction", async (_name, fees, type) => {
+		// Anvil signs, so the encoding, signature and hash come from another implementation.
+		const [from] = (await anvil.rpc("eth_accounts")) as string[]
+		const nonce = await same("eth_getTransactionCount", [from, "latest"])
+		const slot = `0x${"2".padStart(64, "0")}`
+		const accessList = "accessList" in fees ? { accessList: [{ address: workload, storageKeys: [slot] }] } : {}
+		const tx = {
+			from,
+			to: workload,
+			data: selector("nested"),
+			gas: "0x4c4b40",
+			nonce,
+			chainId: "0x7a69",
+			...fees,
+			...accessList,
+		}
+		const raw = await anvil.rpc("eth_signTransaction", [tx])
+		const [ours, theirs] = await Promise.all([chop.sendRaw(raw), anvil.sendRaw(raw)])
+		expect(ours.hash).toBe(theirs.hash)
+		expect(ours.receipt.type).toBe(type)
+		expect(outcome(ours.receipt)).toEqual(outcome(theirs.receipt))
+
+		const signed = async (node: typeof chop) => {
+			const found = (await node.rpc("eth_getTransactionByHash", [ours.hash])) as Record<string, unknown>
+			const fields = [
+				"hash",
+				"type",
+				"nonce",
+				"from",
+				"to",
+				"gas",
+				"value",
+				"input",
+				"chainId",
+				"v",
+				"r",
+				"s",
+				"accessList",
+			]
+			const caps = type === "0x2" ? ["maxFeePerGas", "maxPriorityFeePerGas"] : []
+			return [...fields, ...caps].map((field) => [field, found[field]])
+		}
+		expect(await signed(chop)).toEqual(await signed(anvil))
+	})
+
+	it("serves cast with a private key that the node does not manage", async () => {
+		// Development key 5. Both nodes start with one account.
+		const key = "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba"
+		const sender = "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
+		await chop.rpc("anvil_setBalance", [sender, "0xde0b6b3a7640000"])
+		const output = execFileSync(
+			"cast",
+			["send", "--json", "--rpc-url", chop.url, "--private-key", key, workload, "nested()"],
+			{ encoding: "utf8" },
+		)
+		expect(JSON.parse(output)).toMatchObject({ status: "0x1", type: "0x2", from: sender.toLowerCase() })
+		expect(await chop.rpc("eth_getTransactionCount", [sender, "latest"])).toBe("0x1")
 	})
 
 	it("calls a precompile directly", async () => {

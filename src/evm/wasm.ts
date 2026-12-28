@@ -19,6 +19,9 @@ export interface BlockContext {
 	readonly chainId: bigint
 }
 
+/** EIP-2930 accounts and storage slots that start warm. */
+export type AccessList = readonly { readonly address: Uint8Array; readonly storageKeys: readonly Uint8Array[] }[]
+
 /** Parameters for EVM bytecode execution. */
 export interface ExecuteParams {
 	/** Code to run, or init code when `create` is set. Defaults to the code stored at `address`. */
@@ -43,6 +46,7 @@ export interface ExecuteParams {
 	readonly nonce?: bigint
 	/** Gas payment withheld from the caller's balance while the code runs. */
 	readonly prepaidGas?: bigint
+	readonly accessList?: AccessList
 }
 
 /** Result of EVM execution. */

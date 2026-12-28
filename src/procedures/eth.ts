@@ -17,11 +17,12 @@ import {
 	getTransactionByHashHandler,
 	getTransactionCountHandler,
 	getTransactionReceiptHandler,
+	sendRawTransactionHandler,
 	sendTransactionHandler,
 } from "../handlers/index.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { CallRevertedError, InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
-import { serializeBlock, serializeLog, serializeTransaction } from "./helpers.js"
+import { logsBloom, serializeBlock, serializeLog, serializeTransaction } from "./helpers.js"
 
 // ---------------------------------------------------------------------------
 // Serialization helpers
@@ -215,6 +216,7 @@ export const ethGetTransactionReceipt =
 						logIndex: bigintToHex(BigInt(log.logIndex)),
 						removed: log.removed,
 					})),
+					logsBloom: logsBloom(receipt.logs),
 					status: bigintToHex(BigInt(receipt.status)),
 					effectiveGasPrice: bigintToHex(receipt.effectiveGasPrice),
 					type: bigintToHex(BigInt(receipt.type)),
@@ -565,16 +567,16 @@ export const ethNewPendingTransactionFilter =
 		)
 
 // ---------------------------------------------------------------------------
-// Raw transaction stub
+// Raw transaction
 // ---------------------------------------------------------------------------
 
-/** eth_sendRawTransaction → error (needs RLP tx decoding, not yet implemented). */
+/** eth_sendRawTransaction → hash of the signed transaction. */
 export const ethSendRawTransaction =
-	(_node: TevmNodeShape): Procedure =>
-	(_params) =>
-		Effect.fail(
-			new InternalError({ message: "eth_sendRawTransaction is not yet implemented — use eth_sendTransaction instead" }),
-		)
+	(node: TevmNodeShape): Procedure =>
+	(params) =>
+		typeof params[0] === "string"
+			? wrapErrors(sendRawTransactionHandler(node)(params[0]).pipe(Effect.map(({ hash }) => hash)))
+			: Effect.fail(new InvalidParamsError({ message: "eth_sendRawTransaction expects the signed transaction as hex" }))
 
 // ---------------------------------------------------------------------------
 // Block transaction count procedures
