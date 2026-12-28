@@ -11,8 +11,8 @@
     {
       "path": "src/evm/intrinsic-gas.ts",
       "start": "const TX_BASE_COST",
-      "end": "const AUTHORIZATION_GAS = 12500n",
-      "sha256": "31332d75e344c012c48c94eb50e31b1d78616ebcdee5ed0231a752d9e0e9be67"
+      "end": "const AUTHORIZATION_GAS = 25000n",
+      "sha256": "7b5b2a33d98515114b0d9c16a307ed4b8074f0d9dfb2afd5721a5f8fbaa2b2b8"
     },
     {
       "path": "src/evm/intrinsic-gas.ts",
