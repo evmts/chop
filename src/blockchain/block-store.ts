@@ -20,6 +20,9 @@ export interface Block {
 
 /** Shape of the BlockStore service API. */
 export interface BlockStoreApi {
+	/** Capture the current indexes and return an effect that restores them. */
+	readonly checkpoint: () => Effect.Effect<Effect.Effect<void>>
+
 	/** Store a block by its hash. Overwrites if hash already present. */
 	readonly putBlock: (block: Block) => Effect.Effect<void>
 	/** Retrieve a block by hash. Fails with BlockNotFoundError if not present. */
@@ -59,11 +62,11 @@ export class BlockStoreService extends Context.Tag("BlockStore")<BlockStoreServi
 export const BlockStoreLive = (): Layer.Layer<BlockStoreService> =>
 	Layer.sync(BlockStoreService, () => {
 		/** Blocks stored by hash. */
-		const blocks = new Map<string, Block>()
+		let blocks = new Map<string, Block>()
 		/** Canonical chain index: block number → hash. */
-		const canonicalIndex = new Map<bigint, string>()
+		let canonicalIndex = new Map<bigint, string>()
 		/** Set of orphan block hashes. */
-		const orphans = new Set<string>()
+		let orphans = new Set<string>()
 
 		const getBlock: BlockStoreApi["getBlock"] = (hash) =>
 			Effect.sync(() => blocks.get(hash)).pipe(
@@ -82,6 +85,19 @@ export const BlockStoreLive = (): Layer.Layer<BlockStoreService> =>
 			)
 
 		return {
+			checkpoint: () =>
+				Effect.sync(() => {
+					// Entries are immutable. Rewind the canonical and orphan indexes alongside the hash lookup.
+					const savedBlocks = new Map(blocks)
+					const savedCanonicalIndex = new Map(canonicalIndex)
+					const savedOrphans = new Set(orphans)
+					return Effect.sync(() => {
+						blocks = new Map(savedBlocks)
+						canonicalIndex = new Map(savedCanonicalIndex)
+						orphans = new Set(savedOrphans)
+					})
+				}),
+
 			putBlock: (block) =>
 				Effect.sync(() => {
 					blocks.set(block.hash, block)

@@ -1,0 +1,10 @@
+{
+  "README.md": [
+    "src/blockchain/block-store.test.ts",
+    "src/blockchain/blockchain-boundary.test.ts",
+    "src/blockchain/blockchain.test.ts",
+    "src/blockchain/errors.test.ts",
+    "src/blockchain/header-validator-boundary.test.ts",
+    "src/blockchain/header-validator.test.ts"
+  ]
+}

@@ -9,7 +9,7 @@
  *
  */
 
-import { Effect } from "effect"
+import { Context, Effect, Layer, type Scope } from "effect"
 import type { TevmNodeShape } from "../node/index.js"
 import { TuiError } from "./errors.js"
 import { DRACULA } from "./theme.js"
@@ -84,13 +84,13 @@ export const startTui = (node?: TevmNodeShape, compilerRpcUrl?: string): Effect.
 			}),
 			Effect.sync(() => renderer.destroy()),
 		)
-	})
+	}).pipe(Effect.scoped)
 
 /**
  * Create a default TevmNode when none is provided.
  * Uses TevmNode.LocalTest() (no WASM dependency — safe for all environments).
  */
-const resolveDefaultNode = (): Effect.Effect<TevmNodeShape, TuiError> =>
+const resolveDefaultNode = (): Effect.Effect<TevmNodeShape, TuiError, Scope.Scope> =>
 	Effect.gen(function* () {
 		// Dynamic import to avoid circular dependencies at module load time
 		const nodeModule = yield* Effect.tryPromise({
@@ -103,13 +103,5 @@ const resolveDefaultNode = (): Effect.Effect<TevmNodeShape, TuiError> =>
 		})
 
 		const layer = nodeModule.TevmNode.LocalTest()
-		return yield* Effect.provide(nodeModule.TevmNodeService, layer).pipe(
-			Effect.mapError(
-				(e) =>
-					new TuiError({
-						message: "Failed to create local node for TUI",
-						cause: e,
-					}),
-			),
-		)
+		return Context.get(yield* Layer.build(layer), nodeModule.TevmNodeService)
 	})

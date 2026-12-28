@@ -2,16 +2,19 @@ import { Effect } from "effect"
 import { Address } from "voltaire-effect"
 import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { ConversionError } from "../evm/errors.js"
+import { frameBalances } from "../evm/host-adapter.js"
 import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
 import type { ExecutionLog, StorageWrite } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import {
+	HandlerError,
 	InsufficientBalanceError,
 	IntrinsicGasTooLowError,
 	MaxFeePerGasTooLowError,
 	NonceTooLowError,
 	NotImpersonatedError,
 } from "./errors.js"
+import { configuredBlockOptions, mineConfiguredBlocks } from "./mine.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -133,6 +136,7 @@ const executeTransaction = (
 		readonly nonce: bigint
 		readonly data: Uint8Array
 		readonly value: bigint
+		readonly prepaidGas: bigint
 		readonly gas: bigint
 	},
 ): Effect.Effect<ExecutionOutcome | undefined, ConversionError> =>
@@ -159,18 +163,16 @@ const executeTransaction = (
 			logs: [],
 		}
 
+		const frame = {
+			bytecode,
+			caller: yield* safeHexToBytes(tx.from),
+			address: target,
+			value: bigintToBytes32(tx.value),
+			gas: tx.gas,
+			...(isCreate ? {} : { calldata: tx.data }),
+		}
 		const result = yield* node.evm
-			.executeAsync(
-				{
-					bytecode,
-					caller: yield* safeHexToBytes(tx.from),
-					address: target,
-					value: bigintToBytes32(tx.value),
-					gas: tx.gas,
-					...(isCreate ? {} : { calldata: tx.data }),
-				},
-				node.hostAdapter.hostCallbacks,
-			)
+			.executeAsync(frame, frameBalances(node.hostAdapter.hostCallbacks, frame, tx.prepaidGas))
 			.pipe(Effect.option)
 
 		if (result._tag === "None") return halted
@@ -210,6 +212,7 @@ export const sendTransactionHandler =
 		params: SendTransactionParams,
 	): Effect.Effect<
 		SendTransactionResult,
+		| HandlerError
 		| InsufficientBalanceError
 		| NonceTooLowError
 		| IntrinsicGasTooLowError
@@ -248,11 +251,13 @@ export const sendTransactionHandler =
 				)
 			}
 
-			// 3. Get base fee from latest block for EIP-1559
+			// 3. Price an automatic transaction with the same settings as its block.
 			const latestBlock = yield* node.blockchain
 				.getHead()
 				.pipe(Effect.catchTag("GenesisError", () => Effect.die("Chain not initialized")))
-			const baseFee = latestBlock.baseFeePerGas
+			const mode = yield* node.mining.getMode()
+			const options = mode === "auto" ? yield* configuredBlockOptions(node) : undefined
+			const baseFee = options?.baseFeePerGas ?? latestBlock.baseFeePerGas
 
 			// 4. Validate maxFeePerGas >= baseFee (reject underpriced EIP-1559 txs)
 			if (params.maxFeePerGas !== undefined && params.maxFeePerGas < baseFee) {
@@ -322,11 +327,15 @@ export const sendTransactionHandler =
 				data: calldataBytes,
 				value,
 				gas: gasLimit - standard,
+				prepaidGas: gasLimit * effectiveGasPrice,
 			})
 			const standardGasUsed = standard + (execution?.gasUsed ?? 0n)
 			const gasUsed = standardGasUsed < minimum ? minimum : standardGasUsed
 			const succeeded = execution === undefined || execution.status === 1
 			const transferred = succeeded ? value : 0n
+			if (options && gasUsed > (options.gasLimit ?? latestBlock.gasLimit)) {
+				return yield* Effect.fail(new HandlerError({ message: "Transaction exceeds the block gas limit" }))
+			}
 
 			// 10. Update sender: nonce = txNonce + 1, balance -= (value + gasUsed * effectiveGasPrice)
 			const actualCost = transferred + gasUsed * effectiveGasPrice
@@ -388,9 +397,8 @@ export const sendTransactionHandler =
 			})
 
 			// 13. Auto-mine if in auto mode — mine(1) creates block, marks tx mined, creates receipt.
-			const mode = yield* node.mining.getMode()
-			if (mode === "auto") {
-				yield* node.mining.mine(1)
+			if (options) {
+				yield* mineConfiguredBlocks(node, 1, options)
 			}
 
 			return { hash: txHash } satisfies SendTransactionResult

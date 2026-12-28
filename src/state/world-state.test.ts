@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
-import { type Account, EMPTY_ACCOUNT, accountEquals } from "./account.js"
+import { type Account, accountEquals, EMPTY_ACCOUNT } from "./account.js"
 import { InvalidSnapshotError, MissingAccountError } from "./errors.js"
 import { WorldStateService, WorldStateTest } from "./world-state.js"
 

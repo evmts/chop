@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { bigintToBytes32, bytesToBigint, bytesToHex, hexToBytes } from "./conversions.js"
+import { ConversionError } from "./errors.js"
 
 // ---------------------------------------------------------------------------
 // bytesToHex
@@ -72,6 +73,14 @@ describe("hexToBytes", () => {
 
 	it("throws on odd-length hex", () => {
 		expect(() => hexToBytes("0xabc")).toThrow("odd-length hex string")
+	})
+
+	it.each(["0xgg", "0x0g", "fZ", "0x12 3", "+1", "-1", "0x1\n"])("rejects malformed byte pairs in %j", (hex) => {
+		expect(() => hexToBytes(hex)).toThrow(ConversionError)
+	})
+
+	it("accepts mixed-case digits with or without the prefix", () => {
+		expect(hexToBytes("0xaBCd")).toEqual(hexToBytes("ABcd"))
 	})
 
 	it("handles empty hex", () => {

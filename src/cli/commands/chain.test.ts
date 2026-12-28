@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { afterAll, beforeAll, expect } from "vitest"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
-import { type TestServer, runCli, startTestServer } from "../test-helpers.js"
+import { runCli, startTestServer, type TestServer } from "../test-helpers.js"
 import { baseFeeHandler, blockHandler, findBlockHandler, gasPriceHandler, logsHandler, parseBlockId } from "./chain.js"
 
 // ============================================================================

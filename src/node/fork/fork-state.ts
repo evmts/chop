@@ -12,11 +12,11 @@
  */
 
 import { Effect, Layer } from "effect"
-import { bytesToHex, hexToBytes } from "../../evm/conversions.js"
+import { bytesToHex } from "../../evm/conversions.js"
 import { type Account, EMPTY_ACCOUNT, EMPTY_CODE_HASH } from "../../state/account.js"
 import { MissingAccountError } from "../../state/errors.js"
 import { type JournalEntry, JournalLive, JournalService } from "../../state/journal.js"
-import { type WorldStateApi, type WorldStateDump, WorldStateService } from "../../state/world-state.js"
+import { makeStateLoader, type WorldStateApi, type WorldStateDump, WorldStateService } from "../../state/world-state.js"
 import { ForkDataError } from "./errors.js"
 import { makeForkCache } from "./fork-cache.js"
 import { type HttpTransportApi, HttpTransportService } from "./http-transport.js"
@@ -116,22 +116,14 @@ const fetchRemoteStorage = (
 	})
 
 // ---------------------------------------------------------------------------
-// Bulk changes (loadState / clearState)
-// ---------------------------------------------------------------------------
-
-/** What the local overlay held for one address before a bulk change. */
-interface PreviousOverlay {
-	readonly account: Account | undefined
-	readonly slots: Map<string, bigint> | undefined
-	readonly deleted: boolean
-}
-
-/** Journal key for bulk changes. Single-address keys start with "account:", "storage:" or "deleted:". */
-const BULK_KEY = "bulk"
-
-// ---------------------------------------------------------------------------
 // Layer — ForkWorldStateLive
 // ---------------------------------------------------------------------------
+
+/** What the local overlay held for an account when it was deleted. */
+interface DeletedAccount {
+	readonly account: Account | null
+	readonly slots: Map<string, bigint> | undefined
+}
 
 /**
  * Fork-mode WorldStateService layer.
@@ -214,45 +206,16 @@ export const ForkWorldStateLive = (
 					return remote
 				})
 
-			/**
-			 * Journal everything held at `addresses` as one entry, so restore can undo a bulk change.
-			 * The entry keeps the live slot maps: callers must replace them afterwards, not mutate them.
-			 */
-			const recordBulk = (addresses: Iterable<string>): Effect.Effect<void> => {
-				const previous = new Map<string, PreviousOverlay>()
-				for (const address of addresses) {
-					previous.set(address, {
-						account: localAccounts.get(address),
-						slots: localStorage.get(address),
-						deleted: localDeleted.has(address),
-					})
-				}
-				return journal.append({ key: BULK_KEY, previousValue: previous, tag: "Update" })
-			}
-
-			const revertBulk = (previous: ReadonlyMap<string, PreviousOverlay>): void => {
-				for (const [address, { account, slots, deleted }] of previous) {
-					if (account === undefined) localAccounts.delete(address)
-					else localAccounts.set(address, account)
-					if (slots === undefined) localStorage.delete(address)
-					else localStorage.set(address, slots)
-					if (deleted) localDeleted.add(address)
-					else localDeleted.delete(address)
-				}
-			}
-
 			// --- Journal revert helpers (extracted to reduce cognitive complexity) ---
 			const revertAccountEntry = (addr: string, entry: JournalEntry<string, unknown>): void => {
-				if (entry.previousValue === null) {
-					// Leave localStorage alone: a remote account can have local slots written before
-					// this entry, and slots written after it have their own journal entries.
+				// "deleted:" and "storage:" entries undo their own changes, so leave those maps alone here.
+				// A remote account can hold local slots that are older than this entry.
+				if (entry.tag === "Delete") {
+					const { account, slots } = entry.previousValue as DeletedAccount
+					if (account !== null) localAccounts.set(addr, account)
+					if (slots !== undefined) localStorage.set(addr, slots)
+				} else if (entry.previousValue === null) {
 					localAccounts.delete(addr)
-					localDeleted.delete(addr)
-				} else if (entry.tag === "Delete") {
-					localDeleted.delete(addr)
-					if (entry.previousValue !== undefined) {
-						localAccounts.set(addr, entry.previousValue as Account)
-					}
 				} else {
 					localAccounts.set(addr, entry.previousValue as Account)
 				}
@@ -279,10 +242,11 @@ export const ForkWorldStateLive = (
 				}
 			}
 
+			const imports = makeStateLoader(journal, localAccounts, localStorage, localDeleted)
 			const revertEntry = (entry: JournalEntry<string, unknown>): Effect.Effect<void> =>
 				Effect.sync(() => {
-					if (entry.key === BULK_KEY) {
-						revertBulk(entry.previousValue as ReadonlyMap<string, PreviousOverlay>)
+					if (entry.key === "loadState") {
+						imports.undo(entry.previousValue)
 					} else if (entry.key.startsWith("account:")) {
 						revertAccountEntry(entry.key.slice(8), entry)
 					} else if (entry.key.startsWith("storage:")) {
@@ -321,7 +285,8 @@ export const ForkWorldStateLive = (
 						if (previous !== null || cache.hasAccount(address) || !localDeleted.has(address)) {
 							yield* journal.append({
 								key: `account:${address}`,
-								previousValue: previous,
+								// The detached map stays untouched when the address is re-created.
+								previousValue: { account: previous, slots: localStorage.get(address) } satisfies DeletedAccount,
 								tag: "Delete",
 							})
 							// Track deletion in journal
@@ -393,36 +358,14 @@ export const ForkWorldStateLive = (
 						return dump
 					}),
 
-				loadState: (dump) =>
-					Effect.gen(function* () {
-						yield* recordBulk(Object.keys(dump))
-						for (const [address, serialized] of Object.entries(dump)) {
-							const code = hexToBytes(serialized.code)
-							const account: Account = {
-								nonce: BigInt(serialized.nonce),
-								balance: BigInt(serialized.balance),
-								code,
-								codeHash: code.length === 0 ? EMPTY_CODE_HASH : EMPTY_CODE_HASH,
-							}
-							localAccounts.set(address, account)
-							localDeleted.delete(address)
-							if (serialized.storage && Object.keys(serialized.storage).length > 0) {
-								const addrStorage = new Map(localStorage.get(address))
-								for (const [slot, value] of Object.entries(serialized.storage)) {
-									addrStorage.set(slot, BigInt(value))
-								}
-								localStorage.set(address, addrStorage)
-							}
-						}
-					}),
+				loadState: imports.loadState,
 
 				clearState: () =>
-					Effect.gen(function* () {
-						yield* recordBulk(new Set([...localAccounts.keys(), ...localStorage.keys(), ...localDeleted]))
+					Effect.sync(() => {
 						localAccounts.clear()
 						localStorage.clear()
 						localDeleted.clear()
-					}),
+					}).pipe(Effect.zipRight(journal.clear())),
 			} satisfies WorldStateApi
 		}),
 	)

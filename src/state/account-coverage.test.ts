@@ -1,6 +1,5 @@
-import { describe, it } from "vitest"
-import { expect } from "vitest"
-import { EMPTY_ACCOUNT, EMPTY_CODE_HASH, accountEquals, isEmptyAccount } from "./account.js"
+import { describe, expect, it } from "vitest"
+import { accountEquals, EMPTY_ACCOUNT, EMPTY_CODE_HASH, isEmptyAccount } from "./account.js"
 
 // ---------------------------------------------------------------------------
 // EMPTY_CODE_HASH — previously untested

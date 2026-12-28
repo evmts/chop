@@ -8,7 +8,7 @@
  */
 
 import { Args, Command } from "@effect/cli"
-import { Console, Data, Effect } from "effect"
+import { Console, Data, Effect, Predicate } from "effect"
 import { handleCommandErrors, jsonOption } from "../shared.js"
 
 // Fetch is available globally in Bun and Node 18+ but not in ES2022 lib
@@ -248,6 +248,23 @@ export const disassembleHandler = (
 			}),
 	})
 
+const signatureNames = (body: unknown, type: "function" | "event", hash: string): string[] => {
+	if (!Predicate.isRecord(body) || body.ok !== true) {
+		throw new Error("API returned ok: false")
+	}
+	const group = Predicate.isRecord(body.result) ? body.result[type] : undefined
+	if (!Predicate.isRecord(group)) throw new Error("Invalid signature response")
+	const matches = group[hash]
+	if (matches == null) return []
+	if (!Array.isArray(matches)) throw new Error("Invalid signature list")
+	return matches.map((entry: unknown) => {
+		if (!Predicate.isRecord(entry) || typeof entry.name !== "string" || !entry.name.trim()) {
+			throw new Error("Invalid signature name")
+		}
+		return entry.name
+	})
+}
+
 /**
  * Look up a function or event signature from the openchain.xyz database.
  *
@@ -266,21 +283,7 @@ const lookupSignature = (
 				throw new Error(`HTTP ${response.status}: ${response.statusText}`)
 			}
 
-			const json = (await response.json()) as {
-				ok: boolean
-				result: Record<string, Record<string, Array<{ name: string }> | null>>
-			}
-
-			if (!json.ok) {
-				throw new Error("API returned ok: false")
-			}
-
-			const results = json.result?.[type]?.[hashHex]
-			if (!results || results.length === 0) {
-				return [] as ReadonlyArray<string>
-			}
-
-			return results.map((r) => r.name) as ReadonlyArray<string>
+			return signatureNames(await response.json(), type, hashHex)
 		},
 		catch: (e) =>
 			new SelectorLookupError({

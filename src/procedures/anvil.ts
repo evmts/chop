@@ -6,14 +6,14 @@ import {
 	impersonateAccountHandler,
 	stopImpersonatingAccountHandler,
 } from "../handlers/impersonate.js"
-import { mineHandler } from "../handlers/mine.js"
+import { mineConfiguredBlocks } from "../handlers/mine.js"
 import { setBalanceHandler } from "../handlers/setBalance.js"
 import { setCodeHandler } from "../handlers/setCode.js"
 import { setNonceHandler } from "../handlers/setNonce.js"
 import { setStorageAtHandler } from "../handlers/setStorageAt.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { wrapErrors } from "./errors.js"
-import { type Procedure, bigintToHex } from "./eth.js"
+import { bigintToHex, type Procedure, parseStorageSlot } from "./eth.js"
 
 // ---------------------------------------------------------------------------
 // Procedures
@@ -33,32 +33,7 @@ export const anvilMine =
 			Effect.gen(function* () {
 				const blockCount = params[0] !== undefined ? Number(params[0]) : 1
 
-				// Read nodeConfig overrides
-				const baseFeePerGas = yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)
-				const gasLimit = yield* Ref.get(node.nodeConfig.blockGasLimit)
-				const nextBlockTimestamp = yield* Ref.get(node.nodeConfig.nextBlockTimestamp)
-				const timeOffset = yield* Ref.get(node.nodeConfig.timeOffset)
-				const blockTimestampInterval = yield* Ref.get(node.nodeConfig.blockTimestampInterval)
-
-				yield* mineHandler(node)({
-					blockCount,
-					options: {
-						...(baseFeePerGas !== undefined ? { baseFeePerGas } : {}),
-						...(gasLimit !== undefined ? { gasLimit } : {}),
-						...(nextBlockTimestamp !== undefined ? { nextBlockTimestamp } : {}),
-						...(timeOffset !== 0n ? { timeOffset } : {}),
-						...(blockTimestampInterval !== undefined ? { blockTimestampInterval } : {}),
-					},
-				})
-
-				// Consume one-shot overrides
-				if (baseFeePerGas !== undefined) {
-					yield* Ref.set(node.nodeConfig.nextBlockBaseFeePerGas, undefined)
-				}
-				if (nextBlockTimestamp !== undefined) {
-					yield* Ref.set(node.nodeConfig.nextBlockTimestamp, undefined)
-				}
-
+				yield* mineConfiguredBlocks(node, blockCount)
 				return null
 			}),
 		)
@@ -122,15 +97,12 @@ export const anvilSetNonce =
 export const anvilSetStorageAt =
 	(node: TevmNodeShape): Procedure =>
 	(params) =>
-		wrapErrors(
-			Effect.gen(function* () {
-				const address = params[0] as string
-				const slot = params[1] as string
-				const value = params[2] as string
-				yield* setStorageAtHandler(node)({ address, slot, value })
-				return true
-			}),
-		)
+		Effect.gen(function* () {
+			const slot = yield* parseStorageSlot(params[1])
+			const address = params[0] as string
+			const value = params[2] as string
+			return yield* wrapErrors(setStorageAtHandler(node)({ address, slot, value }))
+		})
 
 /**
  * anvil_impersonateAccount → start impersonating an address.
@@ -225,10 +197,7 @@ export const anvilReset =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				// Clear all world state
-				yield* node.hostAdapter.clearState()
-				// Clear pending transactions
-				yield* node.txPool.dropAllTransactions()
+				yield* node.reset()
 
 				// If forking params provided, update the RPC URL
 				const forkOpts = params[0] as { jsonRpcUrl?: string; blockNumber?: string } | undefined

@@ -22,24 +22,24 @@ import { createHelpOverlay } from "./components/HelpOverlay.js"
 import { createStatusBar } from "./components/StatusBar.js"
 import { createTabBar } from "./components/TabBar.js"
 import { getOpenTui } from "./opentui.js"
-import { type TuiState, initialState, keyToAction, reduce } from "./state.js"
+import { initialState, keyToAction, reduce, type TuiState } from "./state.js"
 import { DRACULA } from "./theme.js"
 import { createAccounts } from "./views/Accounts.js"
+import { fundAccount, getAccountDetails, impersonateAccount } from "./views/accounts-data.js"
 import { createBlocks } from "./views/Blocks.js"
+import { getBlocksData, mineBlock } from "./views/blocks-data.js"
 import { createCallHistory } from "./views/CallHistory.js"
 import { createCompiler } from "./views/Compiler.js"
 import { createContracts } from "./views/Contracts.js"
-import { createDashboard } from "./views/Dashboard.js"
-import { createSettings } from "./views/Settings.js"
-import { buildFlatTree, createStateInspector } from "./views/StateInspector.js"
-import { createTransactions } from "./views/Transactions.js"
-import { fundAccount, getAccountDetails, impersonateAccount } from "./views/accounts-data.js"
-import { getBlocksData, mineBlock } from "./views/blocks-data.js"
 import { getCallHistory } from "./views/call-history-data.js"
 import { getContractDetail, getContractsData } from "./views/contracts-data.js"
+import { createDashboard } from "./views/Dashboard.js"
 import { getDashboardData } from "./views/dashboard-data.js"
+import { createSettings } from "./views/Settings.js"
+import { buildFlatTree, createStateInspector } from "./views/StateInspector.js"
 import { cycleMiningMode, getSettingsData, setBlockGasLimit } from "./views/settings-data.js"
 import { getStateInspectorData, setStorageValue } from "./views/state-inspector-data.js"
+import { createTransactions } from "./views/Transactions.js"
 import { getTransactionsData } from "./views/transactions-data.js"
 
 /** Handle returned by createApp. */
@@ -106,7 +106,7 @@ export const createApp = (renderer: CliRenderer, node?: TevmNodeShape, compilerR
 	const switchToView = (tab: number): void => {
 		const next = views[tab]?.container
 		if (!next || next === currentView) return
-		contentArea.remove(currentView.id)
+		contentArea.remove(currentView)
 		contentArea.add(next)
 		currentView = next
 		if (tab === 8) compiler.refresh()
@@ -254,7 +254,7 @@ export const createApp = (renderer: CliRenderer, node?: TevmNodeShape, compilerR
 				(settings.getState().inputActive || settings.getState().accountRegeneration === "confirm")) ||
 			(state.activeTab === 7 && (stateInspector.getState().searchActive || stateInspector.getState().editActive)) ||
 			(state.activeTab === 8 && compiler.isConfirming())
-		const action = keyToAction(keyName, isInputMode)
+		const action = keyToAction(keyName, isInputMode, state.helpVisible)
 		if (!action) return
 
 		if (action._tag === "Quit") {
@@ -421,8 +421,12 @@ export const createApp = (renderer: CliRenderer, node?: TevmNodeShape, compilerR
 		}
 
 		state = reduce(state, action)
+		if (action._tag === "ToggleHelp") {
+			helpOverlay.setVisible(state.helpVisible)
+			return
+		}
+
 		tabBar.update(state.activeTab)
-		helpOverlay.setVisible(state.helpVisible)
 
 		// Switch view based on active tab
 		switchToView(state.activeTab)

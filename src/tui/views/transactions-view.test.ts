@@ -2,8 +2,8 @@ import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
 import { keyToAction } from "../state.js"
-import { type TransactionsViewState, initialTransactionsState, transactionsReduce } from "./Transactions.js"
-import { type TransactionDetail, filterTransactions } from "./transactions-data.js"
+import { initialTransactionsState, type TransactionsViewState, transactionsReduce } from "./Transactions.js"
+import { filterTransactions, type TransactionDetail } from "./transactions-data.js"
 
 /** Helper to create a minimal TransactionDetail. */
 const makeTx = (overrides: Partial<TransactionDetail> = {}): TransactionDetail => ({

@@ -134,7 +134,7 @@ describe("ForkWorldState — dumpState / loadState", () => {
 
 			const dump = yield* ws.dumpState()
 			expect(dump[addr1]?.storage).toBeDefined()
-			expect(Object.keys(dump[addr1]?.storage!).length).toBe(2)
+			expect(Object.keys(dump[addr1]?.storage ?? {}).length).toBe(2)
 		}).pipe(Effect.provide(ForkWorldStateTest({ blockNumber: 100n }))),
 	)
 })
@@ -158,48 +158,61 @@ describe("ForkWorldStateTest — request fallback to 0x0", () => {
 	)
 })
 
-describe("ForkWorldState: restore returns to the snapshot overlay", () => {
-	const addr2 = "0x0000000000000000000000000000000000000002"
-	const addr3 = "0x0000000000000000000000000000000000000003"
-	const RemoteLayer = ForkWorldStateTest({ blockNumber: 100n }, { eth_getStorageAt: "0x3" })
-	const entry = { nonce: "0x9", balance: "0x1", code: "0x", storage: { [slot1]: "0x63" } }
-	const slots = (ws: WorldStateApi) => Effect.forEach([addr1, addr2, addr3], (addr) => ws.getStorage(addr, slot1))
+describe("ForkWorldState: restore returns to the snapshot", () => {
+	const Remote = ForkWorldStateTest({ blockNumber: 100n }, { eth_getBalance: "0x64", eth_getStorageAt: "0x3" })
+	const read = (ws: WorldStateApi) => Effect.all([ws.getAccount(addr1), ws.getStorage(addr1, slot1)])
 
-	for (const method of ["loadState", "clearState"] as const) {
-		it.effect(`restore undoes ${method}`, () =>
-			Effect.gen(function* () {
-				const ws = yield* WorldStateService
-				// addr1 has a local overlay, addr2 is locally deleted, addr3 is only known remotely.
-				yield* ws.setAccount(addr1, makeAccount({ balance: 500n }))
-				yield* ws.setStorage(addr1, slot1, 42n)
-				yield* ws.deleteAccount(addr2)
-				const before = yield* ws.dumpState()
-				const snap = yield* ws.snapshot()
-
-				yield* method === "loadState"
-					? ws.loadState({ [addr1]: entry, [addr2]: entry, [addr3]: entry })
-					: ws.clearState()
-				expect(yield* slots(ws)).toEqual(Array(3).fill(method === "loadState" ? 99n : 3n))
-
-				yield* ws.restore(snap)
-				expect(yield* ws.dumpState()).toEqual(before)
-				expect(yield* slots(ws)).toEqual([42n, 0n, 3n])
-			}).pipe(Effect.provide(RemoteLayer)),
-		)
-	}
-
-	it.effect("restore keeps slots written before the snapshot to an account known only remotely", () =>
+	it.effect("keeps slots written before the snapshot to an account known only remotely", () =>
 		Effect.gen(function* () {
 			const ws = yield* WorldStateService
-			// A transaction that calls a forked contract writes its slots without a local account.
-			yield* ws.setStorage(addr3, slot1, 42n)
+			// A transaction that calls a forked contract writes its slots without a local account
+			yield* ws.setStorage(addr1, slot1, 42n)
+			const before = yield* read(ws)
 			const snap = yield* ws.snapshot()
-			yield* ws.setAccount(addr3, makeAccount())
-			yield* ws.setStorage(addr3, slot1, 43n)
+			yield* ws.setAccount(addr1, makeAccount())
+			yield* ws.setStorage(addr1, slot1, 43n)
 
 			yield* ws.restore(snap)
-			expect(yield* ws.getStorage(addr3, slot1)).toBe(42n)
-			expect((yield* ws.getAccount(addr3)).balance).toBe(0n)
-		}).pipe(Effect.provide(RemoteLayer)),
+			expect(before[1]).toBe(42n)
+			expect(yield* read(ws)).toEqual(before)
+		}).pipe(Effect.provide(Remote)),
+	)
+
+	it.effect("brings back the slots of a deleted account, also after it was created again", () =>
+		Effect.gen(function* () {
+			const ws = yield* WorldStateService
+			yield* ws.setAccount(addr1, makeAccount({ balance: 500n }))
+			yield* ws.setStorage(addr1, slot1, 42n)
+			const before = yield* read(ws)
+			for (const recreate of [false, true]) {
+				const snap = yield* ws.snapshot()
+				yield* ws.deleteAccount(addr1)
+				expect(yield* ws.getStorage(addr1, slot1)).toBe(0n)
+				if (recreate) {
+					yield* ws.setAccount(addr1, makeAccount())
+					yield* ws.setStorage(addr1, slot1, 43n)
+				}
+				yield* ws.restore(snap)
+				expect(yield* read(ws)).toEqual(before)
+			}
+		}).pipe(Effect.provide(Remote)),
+	)
+
+	it.effect("keeps an account deleted when it was deleted before the snapshot", () =>
+		Effect.gen(function* () {
+			const ws = yield* WorldStateService
+			// Read it first, so that the remote account is cached
+			expect((yield* ws.getAccount(addr1)).balance).toBe(100n)
+			yield* ws.deleteAccount(addr1)
+			const before = yield* read(ws)
+			for (const change of [ws.setAccount(addr1, makeAccount()), ws.deleteAccount(addr1)]) {
+				const snap = yield* ws.snapshot()
+				yield* change
+				yield* ws.restore(snap)
+				expect(yield* read(ws)).toEqual(before)
+			}
+			expect(before[0].balance).toBe(0n)
+			expect(before[1]).toBe(0n)
+		}).pipe(Effect.provide(Remote)),
 	)
 })
