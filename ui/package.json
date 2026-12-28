@@ -7,7 +7,7 @@
 	"scripts": {
 		"start": "vite",
 		"dev": "vite",
-		"build": "vite build",
+		"build": "vite build && node --experimental-vm-modules ../bench/frontend.mjs",
 		"serve": "vite preview",
 		"lint": "biome check . --write --unsafe && biome format . --write",
 		"test": "vitest",
