@@ -1,10 +1,11 @@
 import MoonIcon from 'lucide-solid/icons/moon'
 import SettingsIcon from 'lucide-solid/icons/settings'
 import SunIcon from 'lucide-solid/icons/sun'
-import { type Accessor, type Component, type Setter, Show } from 'solid-js'
+import { type Accessor, type Component, For, type Setter, Show } from 'solid-js'
 import { Button } from '~/components/ui/button'
 import { ToggleButton } from '~/components/ui/toggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
+import { panels } from '~/lib/panels'
 import MobileMenu from './MobileMenu'
 
 /**
@@ -28,8 +29,8 @@ const TOGGLE_BUTTON_CLASS =
 const Header: Component<HeaderProps> = (props) => {
 	return (
 		<header class="sticky top-2 z-20 mx-auto w-full max-w-7xl px-3 sm:px-6">
-			<div class="flex items-center justify-between gap-2 rounded-sm border border-border/30 bg-amber-50/50 px-4 py-2 backdrop-blur-md dark:bg-amber-950/30 sm:gap-8">
-				<div class="flex items-center gap-3 sm:gap-12">
+			<div class="flex items-center justify-between gap-2 rounded-sm border border-border/30 bg-shell px-4 py-2 backdrop-blur-md sm:gap-8 md:gap-4 lg:gap-8">
+				<div class="flex items-center gap-3 sm:gap-12 md:gap-4 lg:gap-12">
 					<div class="flex items-center gap-3">
 						<div class="flex h-7 w-7 items-center justify-center rounded-sm bg-gradient-to-br from-amber-200 to-amber-600 text-white shadow-md">
 							<svg
@@ -53,69 +54,19 @@ const Header: Component<HeaderProps> = (props) => {
 					</div>
 
 					<nav class="hidden gap-1 md:flex" aria-label="Panel view selection">
-						<ToggleButton
-							pressed={props.activePanel === 'all'}
-							onChange={() => props.setActivePanel('all')}
-							size="sm"
-							class={TOGGLE_BUTTON_CLASS}
-							aria-label="Show all panels"
-						>
-							All panels
-						</ToggleButton>
-						<ToggleButton
-							pressed={props.activePanel === 'stack'}
-							onChange={() => props.setActivePanel('stack')}
-							size="sm"
-							class={TOGGLE_BUTTON_CLASS}
-							aria-label="Show stack panel only"
-						>
-							Stack
-						</ToggleButton>
-						<ToggleButton
-							pressed={props.activePanel === 'memory'}
-							onChange={() => props.setActivePanel('memory')}
-							size="sm"
-							class={TOGGLE_BUTTON_CLASS}
-							aria-label="Show memory panel only"
-						>
-							Memory
-						</ToggleButton>
-						<ToggleButton
-							pressed={props.activePanel === 'storage'}
-							onChange={() => props.setActivePanel('storage')}
-							size="sm"
-							class={TOGGLE_BUTTON_CLASS}
-							aria-label="Show storage panel only"
-						>
-							Storage
-						</ToggleButton>
-						<ToggleButton
-							pressed={props.activePanel === 'logs'}
-							onChange={() => props.setActivePanel('logs')}
-							size="sm"
-							class={TOGGLE_BUTTON_CLASS}
-							aria-label="Show logs panel only"
-						>
-							Logs
-						</ToggleButton>
-						<ToggleButton
-							pressed={props.activePanel === 'bytecode'}
-							onChange={() => props.setActivePanel('bytecode')}
-							size="sm"
-							class={TOGGLE_BUTTON_CLASS}
-							aria-label="Show bytecode panel only"
-						>
-							Bytecode
-						</ToggleButton>
-						<ToggleButton
-							pressed={props.activePanel === 'gas'}
-							onChange={() => props.setActivePanel('gas')}
-							size="sm"
-							class={TOGGLE_BUTTON_CLASS}
-							aria-label="Show gas panel only"
-						>
-							Gas
-						</ToggleButton>
+						<For each={panels}>
+							{(panel) => (
+								<ToggleButton
+									pressed={props.activePanel === panel.id}
+									onChange={() => props.setActivePanel(panel.id)}
+									size="sm"
+									class={TOGGLE_BUTTON_CLASS}
+									aria-label={panel.id === 'all' ? 'Show all panels' : `Show ${panel.id} panel only`}
+								>
+									{panel.label}
+								</ToggleButton>
+							)}
+						</For>
 					</nav>
 				</div>
 				<div class="flex items-center gap-2 border-border/50 border-l pl-3 sm:gap-3 sm:pl-4">
@@ -123,6 +74,7 @@ const Header: Component<HeaderProps> = (props) => {
 						variant="ghost"
 						size="icon"
 						onClick={() => props.setIsDarkMode(!props.isDarkMode())}
+						class="pointer-coarse:size-10"
 						aria-label={props.isDarkMode() ? 'Switch to light mode' : 'Switch to dark mode'}
 					>
 						<Show when={props.isDarkMode()} fallback={<MoonIcon class="h-4 w-4" aria-hidden="true" />}>
@@ -130,8 +82,8 @@ const Header: Component<HeaderProps> = (props) => {
 						</Show>
 					</Button>
 					<Tooltip openDelay={0}>
-						<TooltipTrigger as="span" tabindex="0" aria-label="Settings availability">
-							<Button variant="ghost" size="icon" disabled aria-label="Settings">
+						<TooltipTrigger as="span" tabindex="0" class="rounded-sm" aria-label="Settings availability">
+							<Button variant="ghost" size="icon" disabled class="pointer-coarse:size-10" aria-label="Settings">
 								<SettingsIcon class="h-4 w-4" aria-hidden="true" />
 							</Button>
 						</TooltipTrigger>

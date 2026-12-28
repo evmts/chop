@@ -415,4 +415,28 @@ describe('MobileMenu', () => {
 			})
 		})
 	})
+
+	describe('Focus management', () => {
+		const openMenu = async () => {
+			render(() => <MobileMenu activePanel="memory" setActivePanel={vi.fn()} />)
+			const trigger = screen.getByLabelText('Open menu')
+			trigger.focus()
+			fireEvent.click(trigger)
+			await waitFor(() => expect(screen.getByRole('button', { name: 'Memory' })).toHaveFocus())
+			return trigger
+		}
+
+		it('should close on Escape and return focus to the menu button', async () => {
+			const trigger = await openMenu()
+			fireEvent.keyDown(screen.getByRole('button', { name: 'Memory' }), { key: 'Escape' })
+			expect(screen.queryByText('Select Panel')).not.toBeInTheDocument()
+			expect(trigger).toHaveFocus()
+		})
+
+		it('should return focus to the menu button after a selection', async () => {
+			const trigger = await openMenu()
+			fireEvent.click(screen.getByRole('button', { name: 'Gas' }))
+			expect(trigger).toHaveFocus()
+		})
+	})
 })

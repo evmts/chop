@@ -61,7 +61,7 @@ export const ComboboxTrigger = <T extends ValidComponent = 'button'>(
 		<ComboboxPrimitive.Control>
 			<ComboboxPrimitive.Trigger
 				class={cn(
-					'flex h-9 w-full items-center justify-between rounded-md border border-input px-3 shadow-sm',
+					'flex h-9 w-full items-center justify-between rounded-md border border-input px-3 shadow-sm transition-shadow focus-within:ring-[1.5px] focus-within:ring-ring',
 					local.class,
 				)}
 				{...rest}

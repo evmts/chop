@@ -18,10 +18,11 @@ html,
 body {
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
+}
 
-	@media (prefers-color-scheme: dark) {
-		color-scheme: dark;
-	}
+html {
+	/* Keep keyboard focus and anchors clear of the sticky header and controls. */
+	scroll-padding-top: var(--shell-height);
 }
 
 ::-webkit-scrollbar {
@@ -58,7 +59,7 @@ body {
 }
 
 ::-webkit-scrollbar-corner {
-	background-color: oklch(99 0 282.863007);
+	background-color: transparent;
 }
 
 @theme inline {
@@ -82,6 +83,8 @@ body {
 	--color-accent: var(--accent);
 	--color-accent-foreground: var(--accent-foreground);
 	--color-destructive: var(--destructive);
+	--color-destructive-foreground: var(--destructive-foreground);
+	--color-shell: var(--shell);
 	--color-border: var(--border);
 	--color-input: var(--input);
 	--color-ring: var(--ring);
@@ -101,6 +104,7 @@ body {
 }
 
 :root {
+	color-scheme: light;
 	--radius: 0.4rem;
 	--background: oklch(1 0 0);
 	--foreground: oklch(0.145 0 0);
@@ -113,13 +117,14 @@ body {
 	--secondary: oklch(0.97 0 0);
 	--secondary-foreground: oklch(0.205 0 0);
 	--muted: oklch(0.97 0 0);
-	--muted-foreground: oklch(0.556 0 0);
+	--muted-foreground: oklch(0.54 0 0);
 	--accent: oklch(0.97 0 0);
 	--accent-foreground: oklch(0.205 0 0);
 	--destructive: oklch(0.577 0.245 27.325);
+	--destructive-foreground: oklch(0.985 0 0);
 	--border: oklch(0.922 0 0);
 	--input: oklch(0.922 0 0);
-	--ring: oklch(0.708 0 0);
+	--ring: oklch(0.556 0 0);
 	--box-shadow-value: oklch(0 0 0 / 0.022) 0px 3px 6px -2px, oklch(0 0 0 / 0.044) 0px 1px 1px;
 	--chart-1: oklch(0.646 0.222 41.116);
 	--chart-2: oklch(0.6 0.118 184.704);
@@ -135,11 +140,23 @@ body {
 	--sidebar-border: oklch(0.922 0 0);
 	--sidebar-ring: oklch(0.708 0 0);
 
+	/* Header and controls surface: mostly opaque so scrolled content does not show through labels. */
+	--shell: color-mix(in oklab, color-mix(in oklab, var(--color-amber-50) 50%, var(--background)) 90%, transparent);
+	/* Sticky header plus the controls row, which wraps to two rows below the xs breakpoint. */
+	--shell-height: 9rem;
+
 	--scrollbar-width: 12px;
 	--scrollbar-color: oklch(0.8 0.001 286.37);
 }
 
+@media (width < 30rem) {
+	:root {
+		--shell-height: 12rem;
+	}
+}
+
 .dark {
+	color-scheme: dark;
 	--background: oklch(0.145 0 0);
 	--foreground: oklch(0.985 0 0);
 	--card: oklch(0.16 0 0);
@@ -155,6 +172,7 @@ body {
 	--accent: oklch(0.269 0 0);
 	--accent-foreground: oklch(0.985 0 0);
 	--destructive: oklch(0.704 0.191 22.216);
+	--destructive-foreground: oklch(0.205 0 0);
 	--border: oklch(1 0 0 / 10%);
 	--input: oklch(1 0 0 / 15%);
 	--ring: oklch(0.556 0 0);
@@ -173,12 +191,14 @@ body {
 	--sidebar-border: oklch(1 0 0 / 10%);
 	--sidebar-ring: oklch(0.556 0 0);
 
-	--scrollbar-color: oklch(0.985 0 0);
+	--shell: color-mix(in oklab, color-mix(in oklab, var(--color-amber-950) 30%, var(--background)) 90%, transparent);
+
+	--scrollbar-color: oklch(0.45 0 0);
 }
 
 @layer base {
 	* {
-		@apply border-border outline-ring/50;
+		@apply border-border outline-ring;
 	}
 	body {
 		@apply bg-background text-foreground font-sans;
@@ -193,5 +213,12 @@ body {
 
 	.animate-pulse, .animate-spin, .animate-ping {
 		animation: none;
+	}
+
+	*,
+	::before,
+	::after {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
 	}
 }

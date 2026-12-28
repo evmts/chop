@@ -7,8 +7,8 @@ interface ErrorBoundaryProps extends ParentProps {
 
 function DefaultFallback(props: { error: Error; reset: () => void }) {
 	return (
-		<div class="flex h-screen items-center justify-center bg-gray-50 dark:bg-gray-900">
-			<div class="max-w-md rounded-lg border border-red-300 bg-red-50 p-6 shadow-lg dark:border-red-800 dark:bg-red-950">
+		<div class="flex min-h-dvh items-center justify-center bg-background p-4">
+			<div class="w-full max-w-md rounded-lg border border-red-300 bg-red-50 p-6 shadow-lg dark:border-red-800 dark:bg-red-950">
 				<div class="flex items-start gap-4">
 					<div class="flex-shrink-0">
 						<svg
@@ -25,11 +25,11 @@ function DefaultFallback(props: { error: Error; reset: () => void }) {
 							/>
 						</svg>
 					</div>
-					<div class="flex-1">
+					<div class="min-w-0 flex-1">
 						<h3 class="text-lg font-semibold text-red-900 dark:text-red-100">
 							Something went wrong
 						</h3>
-						<p class="mt-2 text-sm text-red-800 dark:text-red-200">
+						<p class="mt-2 wrap-anywhere text-sm text-red-800 dark:text-red-200">
 							{props.error.message || 'An unexpected error occurred'}
 						</p>
 						{props.error.stack && (
@@ -42,7 +42,7 @@ function DefaultFallback(props: { error: Error; reset: () => void }) {
 								</pre>
 							</details>
 						)}
-						<div class="mt-4 flex gap-3">
+						<div class="mt-4 flex flex-wrap gap-3">
 							<button
 								type="button"
 								onClick={() => props.reset()}

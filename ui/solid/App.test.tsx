@@ -453,6 +453,21 @@ describe('App Component', () => {
 	})
 
 	describe('Keyboard Shortcuts', () => {
+		it('should let Space activate a focused button instead of toggling execution', () => {
+			render(() => <App />)
+			const event = new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true })
+			screen.getByTestId('step-btn').dispatchEvent(event)
+			expect(event.defaultPrevented).toBe(false)
+			expect(screen.getByTestId('run-pause-btn')).toHaveTextContent('Run')
+		})
+
+		it('should not intercept browser shortcuts such as Ctrl+R', () => {
+			render(() => <App />)
+			const event = new KeyboardEvent('keydown', { key: 'r', ctrlKey: true, bubbles: true, cancelable: true })
+			window.dispatchEvent(event)
+			expect(event.defaultPrevented).toBe(false)
+		})
+
 		it('should toggle run/pause on Space key', async () => {
 			render(() => <App />)
 			const button = screen.getByTestId('run-pause-btn')

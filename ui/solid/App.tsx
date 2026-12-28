@@ -111,13 +111,20 @@ function App() {
 		}
 
 		const handleKeyDown = (event: KeyboardEvent) => {
+			// Leave browser and system shortcuts (such as reload) alone
+			if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+
 			// Check if user is typing in an input/textarea
 			const target = event.target as HTMLElement
 			if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
 				return
 			}
 
-			if (event.code === 'Space' || event.key === ' ') {
+			// Space activates a focused control instead of toggling execution
+			const isSpace = event.code === 'Space' || event.key === ' '
+			if (isSpace && target instanceof Element && target.closest('button, a[href], summary, [role="button"]')) return
+
+			if (isSpace) {
 				event.preventDefault()
 				handleRunPause()
 			} else if (event.key === 'r' || event.key === 'R') {

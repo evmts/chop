@@ -449,4 +449,31 @@ describe('Controls Component', () => {
 			expect(() => fireEvent.click(resetButton)).not.toThrow()
 		})
 	})
+
+	describe('Speed menu dismissal', () => {
+		const openMenu = () => {
+			render(() => <Controls {...defaultProps} />)
+			const trigger = screen.getByLabelText('Speed Control')
+			expect(trigger).toHaveAttribute('aria-expanded', 'false')
+			fireEvent.click(trigger)
+			expect(trigger).toHaveAttribute('aria-expanded', 'true')
+			return trigger
+		}
+
+		it('should close on Escape and return focus to the trigger', () => {
+			const trigger = openMenu()
+			fireEvent.keyDown(screen.getByText(/Very Fast/), { key: 'Escape' })
+			expect(screen.queryByText(/Very Fast/)).not.toBeInTheDocument()
+			expect(trigger).toHaveFocus()
+		})
+
+		it('should close when the pointer goes down or focus moves outside', () => {
+			const trigger = openMenu()
+			fireEvent.pointerDown(document.body)
+			expect(trigger).toHaveAttribute('aria-expanded', 'false')
+			fireEvent.click(trigger)
+			screen.getByLabelText('Reset EVM (R)').focus()
+			expect(trigger).toHaveAttribute('aria-expanded', 'false')
+		})
+	})
 })

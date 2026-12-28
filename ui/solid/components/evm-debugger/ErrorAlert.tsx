@@ -10,12 +10,12 @@ interface ErrorAlertProps {
 const ErrorAlert: Component<ErrorAlertProps> = (props) => {
 	return (
 		<Show when={props.error}>
-			<Card class="border-red-100 bg-red-50 text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
-				<div class="flex items-center justify-between p-4">
-					<div class="flex items-center">
+			<Card role="alert" class="border-red-100 bg-red-50 text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+				<div class="flex items-center justify-between gap-3 p-4">
+					<div class="flex min-w-0 items-center">
 						<svg
 							xmlns="http://www.w3.org/2000/svg"
-							class="mr-3 h-5 w-5 text-red-500 dark:text-red-400"
+							class="mr-3 h-5 w-5 shrink-0 text-red-500 dark:text-red-400"
 							viewBox="0 0 24 24"
 							fill="none"
 							stroke="currentColor"
@@ -29,13 +29,13 @@ const ErrorAlert: Component<ErrorAlertProps> = (props) => {
 							<line x1="12" y1="8" x2="12" y2="12" />
 							<line x1="12" y1="16" x2="12.01" y2="16" />
 						</svg>
-						<span>{props.error}</span>
+						<span class="min-w-0 wrap-anywhere">{props.error}</span>
 					</div>
 					<Button
 						variant="ghost"
 						size="icon"
 						onClick={() => props.setError('')}
-						class="h-8 w-8 text-red-500 hover:bg-red-100 hover:text-red-600 dark:text-red-400 dark:hover:bg-red-500/20 dark:hover:text-red-300"
+						class="h-8 w-8 shrink-0 text-red-500 hover:bg-red-100 hover:text-red-600 dark:text-red-400 dark:hover:bg-red-500/20 dark:hover:text-red-300"
 						aria-label="Dismiss error"
 					>
 						<svg
