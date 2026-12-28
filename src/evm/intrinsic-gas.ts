@@ -84,7 +84,7 @@ export interface IntrinsicGasParams {
  *
  * @param params - Transaction parameters for gas calculation.
  * @param spec - Release spec with hardfork feature flags.
- * @returns Standard intrinsic gas and the minimum admissible transaction gas limit.
+ * @returns Standard intrinsic gas, the calldata floor and the minimum admissible transaction gas limit.
  */
 export const intrinsicGasCosts = (params: IntrinsicGasParams, spec: ReleaseSpecShape) => {
 	let gas = TX_BASE_COST
@@ -124,18 +124,19 @@ export const intrinsicGasCosts = (params: IntrinsicGasParams, spec: ReleaseSpecS
 	}
 
 	const floorGas = spec.isEip7623Enabled ? TX_BASE_COST + FLOOR_COST_MULTIPLIER * (zeroBytes + 4n * nonZeroBytes) : 0n
-	return { standard: gas, minimum: floorGas > gas ? floorGas : gas }
+	return { standard: gas, floor: floorGas, minimum: floorGas > gas ? floorGas : gas }
 }
 
 export const calculateIntrinsicGas = (params: IntrinsicGasParams, spec: ReleaseSpecShape): bigint =>
 	intrinsicGasCosts(params, spec).minimum
 
-/** Gas a transaction pays for. EIP-3529 caps the refund at a fifth of the gas spent. The calldata floor applies after it. */
+/** Gas a transaction pays for. EIP-3529 caps the refund at a fifth of the gas spent. The calldata floor applies after it.
+ * A refund can bring the total below the intrinsic gas. */
 export const chargedGas = (
-	{ standard, minimum }: ReturnType<typeof intrinsicGasCosts>,
+	{ standard, floor }: Pick<ReturnType<typeof intrinsicGasCosts>, "standard" | "floor">,
 	{ gasUsed, refund = 0n }: { readonly gasUsed: bigint; readonly refund?: bigint },
 ): bigint => {
 	const spent = standard + gasUsed
 	const net = spent - (refund < spent / 5n ? refund : spent / 5n)
-	return net < minimum ? minimum : net
+	return net < floor ? floor : net
 }

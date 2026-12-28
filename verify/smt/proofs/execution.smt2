@@ -12,9 +12,11 @@
 ; EIP-3529 caps the refund at a fifth of the gas spent.
 (define-fun cap () Int (div cost 5))
 (define-fun net () Int (- cost (ite (< refund cap) refund cap)))
-(define-fun charged () Int (ite (< net minimum) minimum net))
+; EIP-7623 sets the calldata floor, not the intrinsic gas, as the least a transaction pays.
+(define-fun charged () Int (ite (< net floorGas) floorGas net))
 (check-sat)
 ; Settlement honors the floor, stays within the reservation and returns at most a fifth.
-(assert (not (and (<= minimum charged) (<= charged gasLimit) (<= (- cost charged) cap)
+(assert (not (and (<= floorGas charged) (=> (>= net floorGas) (= charged net))
+                  (<= charged gasLimit) (<= (- cost charged) cap)
                   (=> (= refund 0) (= charged (ite (< cost floorGas) floorGas cost))))))
 (check-sat)

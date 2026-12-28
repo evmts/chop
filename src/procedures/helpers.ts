@@ -69,16 +69,26 @@ export const serializeTransaction = (tx: PoolTransaction): Record<string, unknow
 	from: tx.from,
 	to: tx.to ?? null,
 	value: bigintToHex(tx.value),
-	gasPrice: bigintToHex(tx.gasPrice),
+	// Until a block fixes the price, Geth shows the most that the transaction would pay.
+	gasPrice: bigintToHex(tx.blockHash === undefined ? (tx.maxFeePerGas ?? tx.gasPrice) : tx.gasPrice),
 	gas: bigintToHex(tx.gas),
 	...(tx.maxFeePerGas !== undefined ? { maxFeePerGas: bigintToHex(tx.maxFeePerGas) } : {}),
 	...(tx.maxPriorityFeePerGas !== undefined ? { maxPriorityFeePerGas: bigintToHex(tx.maxPriorityFeePerGas) } : {}),
 	input: tx.data,
-	...(tx.accessList
+	// Always present for the types that can have one. Foundry does not recognize the transaction without it.
+	...(tx.accessList || tx.type
 		? {
-				accessList: tx.accessList.map(({ address, storageKeys }) => ({
+				accessList: (tx.accessList ?? []).map(({ address, storageKeys }) => ({
 					address: bytesToHex(address),
 					storageKeys: storageKeys.map(bytesToHex),
+				})),
+			}
+		: {}),
+	...(tx.authorizationList
+		? {
+				authorizationList: tx.authorizationList.map(({ chainId, address, nonce, yParity, r, s }) => ({
+					...{ chainId: bigintToHex(chainId), address: address.toLowerCase(), nonce: bigintToHex(nonce) },
+					...{ yParity: bigintToHex(BigInt(yParity)), r: bigintToHex(r), s: bigintToHex(s) },
 				})),
 			}
 		: {}),

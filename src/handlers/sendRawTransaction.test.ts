@@ -61,7 +61,6 @@ describe("sendRawTransactionHandler", () => {
 					expect(after.nonce).toBe(nonce)
 					return String("message" in error ? error.message : error)
 				})
-			expect(yield* rejection(8n)).toBe("nonce too high: expected 8, got 9")
 			expect(yield* rejection(10n)).toBe("nonce too low: expected 10, got 9")
 			expect(yield* rejection(9n, ETHER)).toMatch(/^insufficient balance/)
 
@@ -69,6 +68,38 @@ describe("sendRawTransactionHandler", () => {
 			const node = yield* TevmNodeService
 			yield* methodRouter(node)("anvil_setNextBlockBaseFeePerGas", ["0x4e3b29200"])
 			expect(yield* rejection(9n)).toBe("maxFeePerGas (20000000000) < baseFee (21000000000)")
+		}).pipe(onChainOne),
+	)
+
+	it.effect("keeps a transaction for a later nonce until its turn", () =>
+		Effect.gen(function* () {
+			const node = yield* fund(8n)
+			const route = methodRouter(node)
+			expect(yield* sendRawTransactionHandler(node)(RAW)).toEqual({ hash: HASH })
+			expect(yield* route("txpool_status", [])).toEqual({ pending: "0x0", queued: "0x1" })
+			expect(yield* route("eth_getTransactionByHash", [HASH])).toMatchObject({ nonce: "0x9", blockHash: null })
+			expect(yield* route("eth_getTransactionReceipt", [HASH])).toBeNull()
+			expect((yield* node.hostAdapter.getAccount(hexToBytes(RECIPIENT))).balance).toBe(0n)
+
+			// The transaction in between comes from an unlocked account instead of the same key.
+			yield* route("anvil_impersonateAccount", [SENDER])
+			yield* route("eth_sendTransaction", [{ from: SENDER, to: RECIPIENT, gas: "0x5208", nonce: "0x8" }])
+			expect(yield* route("eth_getTransactionReceipt", [HASH])).toMatchObject({ status: "0x1", blockNumber: "0x2" })
+			expect(yield* route("txpool_status", [])).toEqual({ pending: "0x0", queued: "0x0" })
+			expect((yield* node.hostAdapter.getAccount(hexToBytes(SENDER))).nonce).toBe(10n)
+		}).pipe(onChainOne),
+	)
+
+	it.effect("drops a queued transaction that can no longer pay", () =>
+		Effect.gen(function* () {
+			const node = yield* fund(8n)
+			const route = methodRouter(node)
+			yield* sendRawTransactionHandler(node)(RAW)
+			yield* route("anvil_impersonateAccount", [SENDER])
+			const spend = { from: SENDER, to: RECIPIENT, gas: "0x5208", value: "0xde0b6b3a7640000", nonce: "0x8" }
+			expect(yield* route("eth_sendTransaction", [spend])).toMatch(/^0x/)
+			expect(yield* route("eth_getTransactionByHash", [HASH])).toBeNull()
+			expect(yield* route("txpool_status", [])).toEqual({ pending: "0x0", queued: "0x0" })
 		}).pipe(onChainOne),
 	)
 
@@ -120,7 +151,7 @@ describe("decodeSignedTransaction", () => {
 		Effect.gen(function* () {
 			const reason = (raw: string) => Effect.map(Effect.flip(decodeSignedTransaction(raw)), ({ message }) => message)
 			expect(yield* reason("0x03c0")).toBe("Blob (type 3) transactions are not supported")
-			expect(yield* reason("0x04c0")).toBe("Set-code (type 4) transactions are not supported")
+			expect(yield* reason("0x04c0")).toMatch(/^Invalid signed transaction/)
 			for (const raw of ["0x", "0xzz", "0x05c0", "0x02c0", RAW.slice(0, -2)]) {
 				expect(yield* reason(raw)).toMatch(/^Invalid signed transaction: /)
 			}

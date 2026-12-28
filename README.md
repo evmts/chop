@@ -184,9 +184,14 @@ storage, balances and return data.
   returns accounts and slots before the transaction, or what changed. It leaves out the block producer. Any other
   tracer returns error -32602. With a tracer, `debug_traceCall` includes intrinsic gas, and a call without `to`
   creates a contract. A trace holds at most 64 MiB of calls.
-- `eth_sendRawTransaction` accepts signed legacy, access-list and fee-market transactions from any funded account.
-  It rejects blob and set-code transactions, a chain ID that differs from the node's, and a nonce above the
-  account's next one, because the node does not queue transactions that arrive early.
+- `eth_sendRawTransaction` accepts signed legacy, access-list, fee-market and set-code (EIP-7702) transactions from any
+  funded account. It rejects blob transactions, and a chain ID that differs from the node's.
+- `authorizationList` makes accounts delegate to a contract. `eth_sendTransaction`, `eth_call`, `eth_estimateGas`,
+  `eth_createAccessList` and `debug_traceCall` accept it. As on mainnet, a delegation stays when its transaction
+  reverts, and an authorization with a wrong nonce, chain or signature has no effect.
+- A transaction whose nonce is above the account's next one waits in the pool. It runs in a block of its own once the
+  transactions before it have arrived. `txpool_content` lists it as queued. Sending the same nonce again with a higher
+  fee cap and a higher tip replaces it.
 - `eth_sendTransaction` signs with the sender's development key, so the hash and signature are those of a real
   transaction. It creates a type 2 transaction unless the request has a `gasPrice` or a `type`. An impersonated
   account has no key, so its transactions have a zero signature.

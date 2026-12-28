@@ -3,7 +3,8 @@
 
 import { Context, Effect, Layer } from "effect"
 import type { AccessList, ExecuteParams, HostReads } from "../evm/wasm.js"
-import { TransactionNotFoundError } from "../handlers/errors.js"
+import type { Authorization, Delegations } from "../handlers/authorizations.js"
+import { HandlerError, TransactionNotFoundError } from "../handlers/errors.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -58,6 +59,8 @@ export interface PoolTransaction {
 	/** Fee caps of an EIP-1559 transaction. */
 	readonly maxFeePerGas?: bigint
 	readonly maxPriorityFeePerGas?: bigint
+	/** Delegations that an EIP-7702 transaction asks for. */
+	readonly authorizationList?: readonly Authorization[]
 	/** Accounts and storage slots that started warm. */
 	readonly accessList?: AccessList
 	/** Hash, signature and chain ID. Absent for a transaction added directly to the pool. */
@@ -67,7 +70,12 @@ export interface PoolTransaction {
 	/** Logs emitted by a successful execution (block position is assigned during mining). */
 	readonly logs?: readonly Pick<ReceiptLog, "address" | "topics" | "data">[]
 	/** Inputs of the original execution and the state it read, so a trace replays it exactly. */
-	readonly execution?: { readonly params: ExecuteParams; readonly reads: HostReads }
+	readonly execution?: {
+		readonly params: ExecuteParams
+		readonly reads: HostReads
+		/** Accounts that the transaction made delegate, before and after. The reads hold them after. */
+		readonly delegated?: Delegations["accounts"]
+	}
 	/** Mark of the state before the transaction ran. */
 	readonly stateBefore?: number
 }
@@ -134,6 +142,15 @@ export interface TxPoolApi {
 	readonly getReceipt: (hash: string) => Effect.Effect<TransactionReceipt, TransactionNotFoundError>
 	/** Hashes that arrived after a cursor, in order, whether or not they are mined by now. Start at `next`. */
 	readonly arrivals: (cursor: number) => Effect.Effect<{ readonly hashes: readonly string[]; readonly next: number }>
+	/**
+	 * Keep a transaction that has to wait for earlier nonces of its sender. It replaces one with the same nonce if it
+	 * pays more, and fails otherwise.
+	 */
+	readonly queueTransaction: (tx: PoolTransaction) => Effect.Effect<void, HandlerError>
+	/** Remove and return the queued transaction of a sender with this nonce. Drops those with an earlier one. */
+	readonly takeQueued: (from: string, nonce: bigint) => Effect.Effect<PoolTransaction | undefined>
+	/** Get all queued transactions. */
+	readonly getQueuedTransactions: () => Effect.Effect<readonly PoolTransaction[]>
 	/** Get all pending (unmined) transaction hashes. */
 	readonly getPendingHashes: () => Effect.Effect<readonly string[]>
 	/** Get all pending (unmined) transactions (full objects). */
@@ -145,9 +162,9 @@ export interface TxPoolApi {
 		blockNumber: bigint,
 		transactionIndex: number,
 	) => Effect.Effect<void, TransactionNotFoundError>
-	/** Remove a pending transaction by hash. Fails with TransactionNotFoundError if not pending. */
+	/** Remove a pending or queued transaction by hash. Fails with TransactionNotFoundError if it is neither. */
 	readonly dropTransaction: (hash: string) => Effect.Effect<boolean, TransactionNotFoundError>
-	/** Remove all pending (unmined) transactions from the pool. */
+	/** Remove all pending (unmined) and queued transactions from the pool. */
 	readonly dropAllTransactions: () => Effect.Effect<void>
 }
 
@@ -162,6 +179,9 @@ export class TxPoolService extends Context.Tag("TxPool")<TxPoolService, TxPoolAp
 // Layer — factory function for test isolation
 // ---------------------------------------------------------------------------
 
+const maxFee = (tx: PoolTransaction) => tx.maxFeePerGas ?? tx.gasPrice
+const maxTip = (tx: PoolTransaction) => tx.maxPriorityFeePerGas ?? tx.gasPrice
+
 /** Create a fresh TxPool layer with in-memory storage. */
 export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 	Layer.sync(TxPoolService, () => {
@@ -171,8 +191,21 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 		let receipts = new Map<string, TransactionReceipt>()
 		/** Set of pending (unmined) transaction hashes. */
 		let pending = new Set<string>()
+		/** Hashes of transactions that wait for an earlier nonce. */
+		let queued = new Set<string>()
 		/** Every arrival. A snapshot revert keeps it, so cursors stay valid. */
 		const arrived: string[] = []
+
+		const find = (hashes: Iterable<string>) =>
+			Array.from(hashes)
+				.map((hash) => transactions.get(hash))
+				.filter((tx): tx is PoolTransaction => tx !== undefined)
+		const queuedTransactions = () => find(queued)
+		const remove = (hash: string) => {
+			transactions.delete(hash)
+			pending.delete(hash)
+			queued.delete(hash)
+		}
 
 		return {
 			checkpoint: () =>
@@ -181,10 +214,12 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 					const savedTransactions = new Map(transactions)
 					const savedReceipts = new Map(receipts)
 					const savedPending = new Set(pending)
+					const savedQueued = new Set(queued)
 					return Effect.sync(() => {
 						transactions = new Map(savedTransactions)
 						receipts = new Map(savedReceipts)
 						pending = new Set(savedPending)
+						queued = new Set(savedQueued)
 					})
 				}),
 
@@ -194,6 +229,30 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 					pending.add(tx.hash)
 					arrived.push(tx.hash)
 				}),
+
+			queueTransaction: (tx) =>
+				Effect.suspend(() => {
+					const previous = queuedTransactions().find(({ from, nonce }) => from === tx.from && nonce === tx.nonce)
+					if (previous && previous.hash !== tx.hash) {
+						const pays = (price: (tx: PoolTransaction) => bigint) => price(tx) > price(previous)
+						if (!pays(maxFee) || !pays(maxTip)) {
+							return Effect.fail(new HandlerError({ message: "replacement transaction underpriced" }))
+						}
+						remove(previous.hash)
+					}
+					transactions.set(tx.hash, tx)
+					queued.add(tx.hash)
+					return Effect.void
+				}),
+
+			takeQueued: (from, nonce) =>
+				Effect.sync(() => {
+					const ready = queuedTransactions().filter((tx) => tx.from === from && tx.nonce <= nonce)
+					for (const { hash } of ready) remove(hash)
+					return ready.find((tx) => tx.nonce === nonce)
+				}),
+
+			getQueuedTransactions: () => Effect.sync(queuedTransactions),
 
 			getTransaction: (hash) =>
 				Effect.sync(() => transactions.get(hash)).pipe(
@@ -218,12 +277,7 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 
 			getPendingHashes: () => Effect.sync(() => Array.from(pending)),
 
-			getPendingTransactions: () =>
-				Effect.sync(() =>
-					Array.from(pending)
-						.map((hash) => transactions.get(hash))
-						.filter((tx): tx is PoolTransaction => tx !== undefined),
-				),
+			getPendingTransactions: () => Effect.sync(() => find(pending)),
 
 			markMined: (hash, blockHash, blockNumber, transactionIndex) =>
 				Effect.sync(() => transactions.get(hash)).pipe(
@@ -240,23 +294,15 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 				),
 
 			dropTransaction: (hash) =>
-				Effect.sync(() => pending.has(hash)).pipe(
-					Effect.flatMap((isPending) => {
-						if (!isPending) {
-							return Effect.fail(new TransactionNotFoundError({ hash }))
-						}
-						pending.delete(hash)
-						transactions.delete(hash)
-						return Effect.succeed(true as boolean)
-					}),
-				),
+				Effect.suspend(() => {
+					if (!pending.has(hash) && !queued.has(hash)) return Effect.fail(new TransactionNotFoundError({ hash }))
+					remove(hash)
+					return Effect.succeed(true as boolean)
+				}),
 
 			dropAllTransactions: () =>
 				Effect.sync(() => {
-					for (const hash of pending) {
-						transactions.delete(hash)
-					}
-					pending.clear()
+					for (const hash of [...pending, ...queued]) remove(hash)
 				}),
 		} satisfies TxPoolApi
 	})

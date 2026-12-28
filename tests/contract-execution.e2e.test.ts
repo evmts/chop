@@ -6,6 +6,7 @@ import { execFileSync, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { resolve } from "node:path"
 import { hash as keccak256 } from "@tevm/voltaire/Keccak256"
+import { addr, authorization } from "micro-eth-signer"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { bytesToHex } from "../src/evm/conversions.js"
 
@@ -260,6 +261,18 @@ describe("contract execution matches Anvil", { timeout: 60_000 }, () => {
 		const result = await both({ to: workload, data: selector(name), gas: "0x30d40" })
 		expect(result).toMatchObject({ status: "0x0", logs: [] })
 		await settled()
+	})
+
+	it("pays a refund that brings the total below the intrinsic gas", async () => {
+		// Clears slot 0. The access list pays for the cold slot in advance, so the refund exceeds what the code uses.
+		const to = `0x${"c1ea".repeat(10)}`
+		const slot = word(0)
+		for (const { rpc } of [chop, anvil]) {
+			await rpc("anvil_setCode", [to, "0x5f5f5500"])
+			await rpc("anvil_setStorageAt", [to, slot, word(1)])
+		}
+		const { gasUsed } = await both({ to, accessList: [{ address: to, storageKeys: [slot] }] })
+		expect(gasUsed).toBe(21_000n + 2_400n + 1_900n + 2_904n - 4_800n)
 	})
 
 	describe("named tracers", () => {
@@ -749,6 +762,205 @@ describe("state at a block matches Anvil", { timeout: 60_000 }, () => {
 		expect(receipts[0]).toEqual(receipts[1])
 		expect(receipts[0]).toHaveLength(2)
 		for (const { rpc } of nodes) await rpc("evm_setAutomine", [true])
+	})
+
+	it("reports the same transaction fields alike, so that Foundry can replay them", async () => {
+		const [from, to] = (await same("eth_accounts")) as string[]
+		for (const fees of [{}, { gasPrice: "0x77359400" }, { gasPrice: "0x77359400", type: "0x1" }]) {
+			const fields = await Promise.all(
+				nodes.map(async ({ rpc }) => {
+					const hash = await rpc("eth_sendTransaction", [{ from, to, value: "0x1", gas: "0x5208", ...fees }])
+					const mined = await vi.waitFor(async () => {
+						const tx = (await rpc("eth_getTransactionByHash", [hash])) as Record<string, unknown>
+						expect(tx.blockHash).not.toBeNull()
+						return tx
+					})
+					return { hash: String(hash), names: Object.keys(mined).sort() }
+				}),
+			)
+			expect(fields[0]?.names).toEqual(fields[1]?.names)
+			const replay = execFileSync("cast", ["run", fields[0]?.hash ?? "", "--rpc-url", nodes[0]?.url ?? ""])
+			expect(replay.toString()).toContain("Transaction successfully executed")
+		}
+	})
+
+	it("queues transactions that arrive out of order alike", async () => {
+		const [from, to] = (await same("eth_accounts")) as string[]
+		const nonce = Number(await same("eth_getTransactionCount", from, "latest"))
+		const sign = (offset: number, maxFeePerGas = "0x77359400") =>
+			same("eth_signTransaction", {
+				...{ from, to, value: "0x1", nonce: `0x${(nonce + offset).toString(16)}`, chainId: "0x7a69" },
+				...{ gas: "0x5208", maxFeePerGas, maxPriorityFeePerGas: maxFeePerGas === "0x77359400" ? "0x1" : "0x2" },
+			})
+		const third = await same("eth_sendRawTransaction", await sign(2))
+		const replaced = await same("eth_sendRawTransaction", await sign(1))
+		await same("txpool_status")
+		// Anvil counts these as queued but lists them as pending. Geth lists them as queued.
+		for (const method of ["txpool_content", "txpool_inspect"]) {
+			const [ours, theirs] = (await Promise.all(nodes.map(({ rpc }) => rpc(method)))) as Record<string, object>[]
+			expect(ours).toEqual({ pending: {}, queued: theirs?.pending })
+		}
+		const second = await same("eth_sendRawTransaction", await sign(1, "0x77359800"))
+		// Anvil still finds the transaction that was replaced. The pool of Geth forgets it.
+		expect(await nodes[0]?.rpc("eth_getTransactionByHash", [replaced])).toBeNull()
+		await same("eth_getTransactionReceipt", second)
+		expect(await nodes[0]?.rpc("txpool_status")).toEqual({ pending: "0x0", queued: "0x2" })
+		const cheap = await sign(1, "0x77359401")
+		for (const { rpc } of nodes) await expect(rpc("eth_sendRawTransaction", [cheap])).rejects.toThrow("underpriced")
+
+		const first = await same("eth_sendRawTransaction", await sign(0))
+		for (const { rpc } of nodes) {
+			await vi.waitFor(async () => {
+				for (const hash of [first, second, third]) {
+					expect(await rpc("eth_getTransactionReceipt", [hash])).toMatchObject({ status: "0x1" })
+				}
+			})
+		}
+		expect(await nodes[0]?.rpc("txpool_status")).toEqual({ pending: "0x0", queued: "0x0" })
+		expect(await same("eth_getTransactionCount", from, "latest")).toBe(`0x${(nonce + 3).toString(16)}`)
+	})
+
+	describe("set-code transactions", () => {
+		// Stores the first word of its calldata in slot 0. Without calldata it returns the slot, and with one byte it reverts.
+		const wallet = `0x${"7a".repeat(20)}`
+		const program = "3680600d575f545f5260205ff35b600114601957" + "5f355f55005b5f5ffd"
+		const keys = [11, 12, 13].map((value) => word(value))
+		const signer = (key: string) => addr.fromPrivateKey(key).toLowerCase()
+		const authorize = (key: string, nonce: number, address = wallet, chainId = 31337n) => {
+			const { r, s, yParity } = authorization.sign({ chainId, address, nonce: BigInt(nonce) }, key, false)
+			const hex = (value: bigint | number) => `0x${value.toString(16)}`
+			return { chainId: hex(chainId), address, nonce: hex(nonce), yParity: hex(yParity ?? 0), r: hex(r), s: hex(s) }
+		}
+		let from: string
+		const fees = { gas: "0x493e0", maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x1" }
+
+		/** Send to both nodes and require the same receipt, code, nonces and traces. */
+		const send = async (tx: { to: string; data?: string; authorizationList: object[] }, accounts: string[]) => {
+			const call = { from, ...fees, ...tx }
+			for (const { rpc } of nodes) await rpc("anvil_setNextBlockBaseFeePerGas", ["0x3b9aca00"])
+			const [estimate, reference] = await Promise.all(
+				nodes.map(async ({ request }) => (await request("eth_estimateGas", [call])).result),
+			)
+			const hash = await same("eth_sendTransaction", { ...call, type: "0x4" })
+			const receipts = await Promise.all(
+				nodes.map(({ rpc }) =>
+					vi.waitFor(async () => {
+						const receipt = (await rpc("eth_getTransactionReceipt", [hash])) as Receipt | null
+						if (!receipt) throw new Error("no receipt")
+						return receipt
+					}),
+				),
+			)
+			const [ours, theirs] = receipts.map((receipt) => outcome(receipt))
+			expect(ours).toEqual(theirs)
+			for (const address of accounts) {
+				await same("eth_getCode", address, "latest")
+				await same("eth_getTransactionCount", address, "latest")
+				await same("eth_getStorageAt", address, "0x0", "latest")
+			}
+			const [mine, other] = await Promise.all(
+				nodes.map(async ({ rpc }) => {
+					const calls = (await rpc("debug_traceTransaction", [hash, { tracer: "callTracer" }])) as Record<
+						string,
+						unknown
+					>
+					const tx = (await rpc("eth_getTransactionByHash", [hash])) as Record<string, unknown>
+					return [
+						{ ...calls, gas: undefined },
+						{ ...tx, blockHash: undefined, blockNumber: undefined, gasPrice: undefined },
+					]
+				}),
+			)
+			expect(mine).toEqual(other)
+			return {
+				status: ours?.status,
+				gasUsed: Number(ours?.gasUsed),
+				estimate: Number(estimate),
+				reference: Number(reference),
+			}
+		}
+
+		beforeAll(async () => {
+			;[from] = (await same("eth_accounts")) as [string]
+			for (const { rpc } of nodes) {
+				await rpc("anvil_setCode", [wallet, `0x${program}`])
+				// Anvil pays the refund for an existing account even when there was none, so give each a balance.
+				for (const key of keys) await rpc("anvil_setBalance", [signer(key), "0xde0b6b3a7640000"])
+			}
+		})
+
+		it("delegate accounts, and run their code", async () => {
+			const [first = "", second = ""] = keys
+			const list = [authorize(first, 0), authorize(second, 0, wallet, 0n)]
+			const accounts = [signer(first), signer(second)]
+			const sent = await send({ to: signer(first), data: word(5), authorizationList: list }, accounts)
+			expect(sent.status).toBe("0x1")
+			expect(await same("eth_getCode", signer(first), "latest")).toBe(`0xef0100${wallet.slice(2)}`)
+			expect(await same("eth_call", { to: signer(first) }, "latest")).toBe(word(5))
+			// The estimate is the least that works, and the refund arrives only at the end.
+			expect(sent.estimate).toBeGreaterThanOrEqual(sent.gasUsed)
+			expect(Math.abs(sent.estimate - sent.reference)).toBeLessThan(sent.reference / 50)
+		})
+
+		it("keep the delegation when the call reverts, and take it back later", async () => {
+			const key = keys[2] ?? ""
+			const failed = await send({ to: signer(key), data: "0x01", authorizationList: [authorize(key, 0)] }, [
+				signer(key),
+			])
+			expect(failed.status).toBe("0x0")
+			expect(await same("eth_getCode", signer(key), "latest")).not.toBe("0x")
+			const zero = `0x${"0".repeat(40)}`
+			await send({ to: wallet, authorizationList: [authorize(key, 1, zero)] }, [signer(key)])
+			expect(await same("eth_getCode", signer(key), "latest")).toBe("0x")
+		})
+
+		it("skip authorizations that do not apply", async () => {
+			const key = keys[2] ?? ""
+			const list = [authorize(key, 9), authorize(key, 2, wallet, 5n), { ...authorize(key, 2), r: "0x1" }]
+			const { status } = await send({ to: wallet, authorizationList: list }, [signer(key)])
+			expect(status).toBe("0x1")
+			expect(await same("eth_getCode", signer(key), "latest")).toBe("0x")
+			// The second one replaces the first.
+			await send({ to: wallet, authorizationList: [authorize(key, 2), authorize(key, 3, signer(key))] }, [signer(key)])
+		})
+
+		it("let a sender delegate its own account", async () => {
+			const key = keys[1] ?? ""
+			const { Transaction } = await import("micro-eth-signer")
+			const nonce = Number(await same("eth_getTransactionCount", signer(key), "latest"))
+			for (const data of [word(6), "0x01"]) {
+				const offset = data === "0x01" ? 2 : 0
+				const item = authorization.sign(
+					{ chainId: 31337n, address: wallet, nonce: BigInt(nonce + offset + 1) },
+					key,
+					false,
+				)
+				const tx = new Transaction("eip7702", {
+					...{ chainId: 31337n, nonce: BigInt(nonce + offset), to: signer(key), value: 1n, data, gasLimit: 200_000n },
+					...{ maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 1n, accessList: [], authorizationList: [item] },
+				})
+				const hash = await same("eth_sendRawTransaction", tx.signBy(key, false).toHex())
+				const [ours, theirs] = await Promise.all(
+					nodes.map(({ rpc }) =>
+						vi.waitFor(async () => outcome((await rpc("eth_getTransactionReceipt", [hash])) as Receipt)),
+					),
+				)
+				expect(ours).toEqual(theirs)
+				expect(await same("eth_getTransactionCount", signer(key), "latest")).toBe(
+					`0x${(nonce + offset + 2).toString(16)}`,
+				)
+				await same("eth_getStorageAt", signer(key), "0x0", "latest")
+			}
+		})
+
+		it("apply in simulations without changing anything", async () => {
+			const key = word(14)
+			const authorizationList = [authorize(key, 0)]
+			const code = { [signer(key)]: { stateDiff: { [word(0)]: word(9) } } }
+			const call = { from, to: signer(key), authorizationList }
+			expect(await same("eth_call", call, "latest", code)).toBe(word(9))
+			expect(await same("eth_getCode", signer(key), "latest")).toBe("0x")
+		})
 	})
 
 	it("moves the clock alike", async () => {

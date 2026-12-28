@@ -7,6 +7,7 @@ import { hostFromReads } from "../evm/host-state.js"
 import { chargedGas, intrinsicGasCosts } from "../evm/intrinsic-gas.js"
 import type { ExecuteParams, ExecuteResult, HostCallbacks, HostReads } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
+import { type Delegations, NO_DELEGATIONS, warmList } from "./authorizations.js"
 import { simulationTarget } from "./blockContext.js"
 import { buildExecuteParams, type CallParams, MAX_SIMULATION_GAS } from "./call.js"
 import { HandlerError, type TransactionNotFoundError, type UnknownBlockError } from "./errors.js"
@@ -54,6 +55,7 @@ const touchedAccounts = (
 	result: ExecuteResult,
 	reads: HostReads,
 	fee: bigint,
+	delegated: Delegations["accounts"],
 ): ReadonlyMap<string, TouchedAccount> => {
 	// Keys hold an address and a slot, each with its own 0x prefix.
 	const slotsBefore = groupSlots([...reads.slots].map(([key, value]) => [key.slice(0, 42), key.slice(42), value]))
@@ -82,13 +84,22 @@ const touchedAccounts = (
 		return { ...after, nonce: after.nonce > nonce ? after.nonce : nonce, balance: after.balance + prepaid - fee }
 	}
 
+	// The execution read accounts with their delegations in place, and did not have to read every signer.
+	const started = new Map([...[...delegated].map(([key, { after }]) => [key, after] as const), ...reads.accounts])
 	return new Map(
-		[...reads.accounts].map(([address, account]) => {
+		[...started].map(([address, account]) => {
 			// A new contract writes slots without reading them first.
 			const unread = [...(slotsAfter.get(address)?.keys() ?? [])].map((slot) => [slot, 0n] as const)
-			const before = { ...account, storage: new Map([...unread, ...(slotsBefore.get(address) ?? [])]) }
-			const after = stateAfter(address, before)
-			return [address, { before, after: address === sender ? settled(before, after) : after }]
+			const storage = new Map([...unread, ...(slotsBefore.get(address) ?? [])])
+			const start = { ...account, storage }
+			const after = stateAfter(address, start)
+			return [
+				address,
+				{
+					before: { ...(delegated.get(address)?.before ?? account), storage },
+					after: address === sender ? settled(start, after) : after,
+				},
+			]
 		}),
 	)
 }
@@ -97,6 +108,7 @@ const run = (
 	node: TevmNodeShape,
 	params: ExecuteParams,
 	host: HostCallbacks,
+	delegated: Delegations["accounts"],
 	/** Gas limit, gas used, fee and first log of the transaction around the execution. */
 	settle: (result: ExecuteResult) => { gas: bigint; gasUsed: bigint; fee: bigint; firstLog: number },
 ): Effect.Effect<TracedExecution, HandlerError> =>
@@ -108,7 +120,7 @@ const run = (
 			const { gas, gasUsed, fee, firstLog } = settle(result)
 			return Effect.succeed({
 				call: { ...call, gas, gasUsed },
-				accounts: touchedAccounts(params, result, reads, fee),
+				accounts: touchedAccounts(params, result, reads, fee, delegated),
 				firstLog,
 			})
 		}),
@@ -119,7 +131,7 @@ export const traceCallTree =
 	(node: TevmNodeShape) =>
 	(params: CallParams): Effect.Effect<TracedExecution, HandlerError | UnknownBlockError> =>
 		Effect.gen(function* () {
-			const { block, host } = yield* simulationTarget(node, params)
+			const { block, host, delegations } = yield* simulationTarget(node, params)
 			const base = yield* buildExecuteParams({ ...params, data: params.data ?? "0x" }, "traceCall")
 			const isCreate = params.to === undefined
 			const costs = intrinsicGasCosts(
@@ -127,6 +139,7 @@ export const traceCallTree =
 					data: (isCreate ? base.bytecode : base.calldata) ?? new Uint8Array(0),
 					isCreate,
 					...(params.accessList ? { accessList: params.accessList } : {}),
+					authorizationCount: params.authorizationList?.length ?? 0,
 				},
 				node.releaseSpec,
 			)
@@ -139,9 +152,21 @@ export const traceCallTree =
 			}
 			return yield* run(
 				node,
-				{ ...base, ...(isCreate ? { create: true } : {}), gas: gas - costs.standard, block },
+				{
+					...base,
+					...warmList(params.accessList, delegations),
+					...(isCreate ? { create: true } : {}),
+					gas: gas - costs.standard,
+					block,
+				},
 				host,
-				(result) => ({ gas, gasUsed: chargedGas(costs, result), fee: 0n, firstLog: 0 }),
+				delegations.accounts,
+				({ gasUsed, refund = 0n }) => ({
+					gas,
+					gasUsed: chargedGas(costs, { gasUsed, refund: refund + delegations.refund }),
+					fee: 0n,
+					firstLog: 0,
+				}),
 			)
 		})
 
@@ -158,10 +183,16 @@ export const traceTransactionTree =
 			}
 			const receipt = yield* node.txPool.getReceipt(hash).pipe(Effect.option)
 			const firstLog = receipt._tag === "Some" ? (receipt.value.logs[0]?.logIndex ?? 0) : 0
-			return yield* run(node, execution.params, hostFromReads(execution.reads), () => ({
-				gas: tx.gas,
-				gasUsed,
-				fee: gasUsed * (execution.params.gasPrice ?? 0n),
-				firstLog,
-			}))
+			return yield* run(
+				node,
+				execution.params,
+				hostFromReads(execution.reads),
+				execution.delegated ?? NO_DELEGATIONS.accounts,
+				() => ({
+					gas: tx.gas,
+					gasUsed,
+					fee: gasUsed * (execution.params.gasPrice ?? 0n),
+					firstLog,
+				}),
+			)
 		})

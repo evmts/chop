@@ -16,15 +16,44 @@ const MAX_S = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0
 
 const invalid = (message: string, cause?: unknown) => new HandlerError({ message, ...(cause ? { cause } : {}) })
 
-/** Decode a signed legacy, access-list or fee-market transaction and recover its sender. */
-export const decodeSignedTransaction = (
-	raw: string,
-): Effect.Effect<{ readonly params: SendTransactionParams; readonly envelope: SignedEnvelope }, HandlerError> =>
+type Decoded = { readonly params: SendTransactionParams; readonly envelope: SignedEnvelope }
+type Decode = <A>(read: () => A) => Effect.Effect<A, HandlerError>
+
+/** Decode an EIP-7702 transaction, which Voltaire cannot read. */
+const decodeSetCode = (bytes: Uint8Array, decode: Decode): Effect.Effect<Decoded, HandlerError> =>
+	Effect.gen(function* () {
+		const { Transaction } = yield* Effect.promise(() => import("micro-eth-signer"))
+		const tx = yield* decode(() => Transaction.fromBytes(bytes) as InstanceType<typeof Transaction<"eip7702">>)
+		if (tx.toHex() !== bytesToHex(bytes)) {
+			return yield* Effect.fail(invalid("Invalid signed transaction: not in canonical form"))
+		}
+		const { to, nonce, gasLimit: gas, value, data, maxFeePerGas, maxPriorityFeePerGas, chainId } = tx.raw
+		const { accessList, authorizationList, r = 0n, s = 0n, yParity = 0 } = tx.raw
+		// The sender check also rejects a high s.
+		const from = (yield* decode(() => tx.sender)).toLowerCase()
+		if (authorizationList.length === 0) {
+			return yield* Effect.fail(invalid("Invalid signed transaction: no authorization"))
+		}
+		return {
+			params: {
+				...{ from, to: to.toLowerCase(), nonce, gas, value, data, maxFeePerGas, maxPriorityFeePerGas },
+				accessList: accessList.map(({ address, storageKeys }) => ({
+					address: hexToBytes(address),
+					storageKeys: storageKeys.map(hexToBytes),
+				})),
+				authorizationList,
+			},
+			envelope: { hash: tx.hash, raw: tx.toHex(), type: 4, chainId, signature: { r, s, v: BigInt(yParity) } },
+		}
+	})
+
+/** Decode a signed transaction of any type but blob and recover its sender. */
+export const decodeSignedTransaction = (raw: string): Effect.Effect<Decoded, HandlerError> =>
 	Effect.gen(function* () {
 		const { deserialize, getSender, hash, serialize } = yield* Effect.promise(
 			() => import("@tevm/voltaire/Transaction"),
 		)
-		const decode = <A>(read: () => A) =>
+		const decode: Decode = (read) =>
 			Effect.try({
 				try: read,
 				catch: (cause) =>
@@ -32,10 +61,8 @@ export const decodeSignedTransaction = (
 			})
 
 		const bytes = yield* decode(() => hexToBytes(raw))
-		if (bytes[0] === 3 || bytes[0] === 4) {
-			const kind = bytes[0] === 3 ? "Blob (type 3)" : "Set-code (type 4)"
-			return yield* Effect.fail(invalid(`${kind} transactions are not supported`))
-		}
+		if (bytes[0] === 3) return yield* Effect.fail(invalid("Blob (type 3) transactions are not supported"))
+		if (bytes[0] === 4) return yield* decodeSetCode(bytes, decode)
 		const tx = yield* decode(() => deserialize(bytes))
 		// Other bytes for the same content, such as a trailing suffix, would give it a second hash.
 		if (bytesToHex(yield* decode(() => serialize(tx))) !== bytesToHex(bytes)) {

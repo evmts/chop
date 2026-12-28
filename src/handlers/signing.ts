@@ -8,6 +8,7 @@ import { bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { AccessList } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import type { SignedEnvelope } from "../node/tx-pool.js"
+import type { Authorization } from "./authorizations.js"
 import { pendingContext } from "./blockContext.js"
 import { chainIdHandler } from "./chainId.js"
 import { HandlerError, UnknownSignerError } from "./errors.js"
@@ -32,6 +33,7 @@ export interface CompleteTransaction {
 	/** Requested EIP-2718 type. Only tells type 1 without an access list from type 0. */
 	readonly type?: number
 	readonly accessList?: AccessList
+	readonly authorizationList?: readonly Authorization[]
 }
 
 /** A transaction without a gas price is a fee-market one. By default it pays the base fee and its tip. */
@@ -83,6 +85,14 @@ export const signTransaction = (
 ): Effect.Effect<SignedEnvelope, HandlerError> =>
 	Effect.gen(function* () {
 		const { Transaction } = yield* signer
+		const { authorizationList } = tx
+		if (authorizationList && (authorizationList.length === 0 || tx.to === undefined || "gasPrice" in tx.fees)) {
+			return yield* Effect.fail(
+				new HandlerError({
+					message: "A set-code transaction needs a recipient, an authorization and no gasPrice",
+				}),
+			)
+		}
 		const chainId = yield* chainIdHandler(node)()
 		const common = {
 			chainId,
@@ -99,6 +109,10 @@ export const signTransaction = (
 		const { fees } = tx
 		const [type, unsigned] = yield* attempt("transaction", () => {
 			const relaxed = { strict: false }
+			if (!("gasPrice" in fees) && authorizationList) {
+				const fields = { ...common, ...fees, accessList, authorizationList: [...authorizationList] }
+				return [4, new Transaction("eip7702", fields, relaxed)] as const
+			}
 			if (!("gasPrice" in fees))
 				return [2, new Transaction("eip1559", { ...common, ...fees, accessList }, relaxed)] as const
 			if (tx.accessList || tx.type === 1) {
@@ -140,6 +154,7 @@ export const signTransactionHandler =
 				fees: transactionFees(params, baseFee),
 				...(params.type === undefined ? {} : { type: params.type }),
 				...(params.accessList ? { accessList: params.accessList } : {}),
+				...(params.authorizationList ? { authorizationList: params.authorizationList } : {}),
 			})
 			return raw
 		})

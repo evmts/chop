@@ -3,6 +3,7 @@ import { hexToBytes } from "../evm/conversions.js"
 import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
 import type { ExecuteParams } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
+import { warmList } from "./authorizations.js"
 import { simulationTarget } from "./blockContext.js"
 import { buildExecuteParams, type CallParams } from "./call.js"
 import { HandlerError, type UnknownBlockError } from "./errors.js"
@@ -28,7 +29,7 @@ export const prepareTrial = (node: TevmNodeShape, params: CallParams) =>
 		})
 		// The transaction would land in the block after the latest one.
 		const target = params.block === undefined || params.block === "latest" ? "pending" : params.block
-		const { block, host } = yield* simulationTarget(node, { ...params, block: target })
+		const { block, host, delegations } = yield* simulationTarget(node, { ...params, block: target })
 		const requested = params.gas ?? block.gasLimit
 		const cap = requested < block.gasLimit ? requested : block.gasLimit
 		const base: ExecuteParams = {
@@ -42,8 +43,13 @@ export const prepareTrial = (node: TevmNodeShape, params: CallParams) =>
 			Effect.gen(function* () {
 				const execute = { ...base, ...overrides }
 				const { accessList } = execute
-				const { standard, minimum } = intrinsicGasCosts(
-					{ data, isCreate: !params.to, ...(accessList ? { accessList } : {}) },
+				const { standard, floor, minimum } = intrinsicGasCosts(
+					{
+						data,
+						isCreate: !params.to,
+						...(accessList ? { accessList } : {}),
+						authorizationCount: params.authorizationList?.length ?? 0,
+					},
 					node.releaseSpec,
 				)
 				if (cap < minimum) {
@@ -53,9 +59,10 @@ export const prepareTrial = (node: TevmNodeShape, params: CallParams) =>
 				}
 				const limit = cap - standard
 				const result = yield* node.evm
-					.executeAsync({ ...execute, gas: overrides.gas ?? limit }, host)
+					.executeAsync({ ...execute, ...warmList(accessList, delegations), gas: overrides.gas ?? limit }, host)
 					.pipe(Effect.mapError((cause) => new HandlerError({ message: cause.message, cause })))
-				return { result, standard, minimum, limit }
+				const refund = (result.refund ?? 0n) + delegations.refund
+				return { result: { ...result, refund }, standard, floor, minimum, limit }
 			})
 		return { trial }
 	})

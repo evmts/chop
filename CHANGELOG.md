@@ -5,9 +5,10 @@
 ### Added
 
 - The devnet runs complete Solidity contracts on EthereumJS. Contracts can call and create other contracts, use precompiles, selfdestruct, emit logs from nested calls and use more than 4 KiB of memory. Gas follows Prague rules, including warm access and refunds. An automated test compares results with Anvil.
-- `eth_sendRawTransaction` runs signed legacy, access-list and fee-market transactions, so wallets and scripts can use their own keys. It answered "not yet implemented" before. Blob and set-code transactions are rejected.
+- `eth_sendRawTransaction` runs signed legacy, access-list, fee-market and set-code transactions, so wallets and scripts can use their own keys. It answered "not yet implemented" before. Blob transactions are rejected.
 - `eth_createAccessList` returns the accounts and storage slots a transaction touches and the gas it uses with that list. `eth_sendTransaction`, `eth_call`, `eth_estimateGas` and `debug_traceCall` apply an `accessList`. They ignored it before.
 - `personal_sign`, `eth_sign`, `eth_signTypedData_v4` and `eth_signTransaction` sign with the development accounts, so permits, sign-in messages and offline transactions work. Signatures match Anvil's.
+- Set-code transactions (EIP-7702) run, from `eth_sendRawTransaction` and `eth_sendTransaction`. Calls, estimates and traces accept an `authorizationList`, which viem and account-abstraction tools send
 - `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlockByNumber` and `debug_traceBlockByHash` support `callTracer` and `prestateTracer`, and reject other tracers. They ignored the `tracer` option before and returned opcode steps. The block methods also accept block tags
 - New methods: `eth_getBlockReceipts`, `eth_getRawTransactionByHash`, `eth_getFilterLogs`, `eth_syncing`, `eth_blobBaseFee`, `eth_getUncleCountByBlockNumber`, `eth_getUncleCountByBlockHash`, `txpool_status`, `txpool_content`, `txpool_inspect`, `anvil_addBalance`, `anvil_getAutomine`, `anvil_getIntervalMining`, `anvil_setTime`, `evm_setTime` and `evm_setAccountNonce`.
 - `eth_call`, `eth_estimateGas`, `eth_createAccessList` and `debug_traceCall` apply state overrides (`balance`, `nonce`, `code`, `state`, `stateDiff`) and block overrides. A field they cannot apply fails the request. They ignored overrides before.
@@ -16,7 +17,9 @@
 
 - The node signs the transactions it sends for its accounts. Their hash and signature are those of the signed bytes. Before, the hash was the sender and nonce, and the signature was zero. A transaction from an impersonated account keeps a zero signature.
 - `eth_sendTransaction` creates a fee-market (type 2) transaction unless it has a `gasPrice` or a `type`. It created a legacy one before. A `maxPriorityFeePerGas` without a `maxFeePerGas` is now paid.
-- `eth_sendTransaction` rejects a blob or set-code transaction, a `chainId` of another chain, and a priority fee above the maximum fee. It ignored these before.
+- `eth_sendTransaction` rejects a blob transaction, a `chainId` of another chain, and a priority fee above the maximum fee. It ignored these before.
+- A transaction whose nonce is above the account's next one waits in the pool until the ones before it arrive. `eth_sendRawTransaction` rejected it before, so wallets that send in parallel failed at random. `eth_sendTransaction` ran it at once and skipped the nonces in between.
+- A waiting fee-market transaction shows its fee cap as `gasPrice`, as in Geth.
 - `eth_estimateGas` returns the smallest gas limit that succeeds, which can exceed the gas used.
 - `debug_traceTransaction` replays the original execution against the state it read. Its `gas` matches the receipt, and a call step's `gasCost` includes the gas it forwards, as in Geth.
 - Calls and call traces use at most 50,000,000 gas. Estimates stay within the block gas limit, and `gas` in `eth_estimateGas` now covers the intrinsic cost.
@@ -25,7 +28,9 @@
 
 ### Fixed
 
+- Gas refunds can bring a transaction below its intrinsic gas. Only the calldata floor limits them. With an access list for a slot that the transaction cleared, `gasUsed` was too high.
 - State requests use their block argument: `eth_call`, `eth_getBalance`, `eth_getCode`, `eth_getStorageAt`, `eth_getTransactionCount`, `eth_estimateGas`, `eth_createAccessList` and `debug_traceCall`. They always answered for the latest state before, whatever block was asked for. A block that the node does not have returns error -32602.
+- A transaction of type 1 or 2 always has an `accessList`. Without it, Foundry did not recognize the transaction and `cast run` failed with "lack of funds".
 - `evm_mine` applies its timestamp, and `anvil_mine` its interval. Both were ignored, so time-dependent code ran at the wrong time.
 - The clock continues from an explicit block timestamp. After a jump far ahead, `evm_increaseTime` had no effect and later blocks were one second apart.
 - `evm_setNextBlockTimestamp` rejects a time that is not later than the latest block. It produced a block older than its parent.

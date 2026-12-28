@@ -96,24 +96,30 @@ export const ethGetFilterLogs =
 // Transaction pool
 // ---------------------------------------------------------------------------
 
-/** Group pending transactions by sender and nonce. The node queues nothing, so `queued` is empty. */
-const poolContent = (node: TevmNodeShape, show: (tx: PoolTransaction) => unknown) =>
-	Effect.map(node.txPool.getPendingTransactions(), (transactions) => {
-		const pending: Record<string, Record<string, unknown>> = {}
+/** Group transactions by sender and nonce. */
+const poolContent = (node: TevmNodeShape, show: (tx: PoolTransaction) => unknown) => {
+	const group = (transactions: readonly PoolTransaction[]) => {
+		const senders: Record<string, Record<string, unknown>> = {}
 		for (const tx of transactions) {
-			pending[tx.from] = { ...pending[tx.from], [tx.nonce.toString()]: show(tx) }
+			senders[tx.from] = { ...senders[tx.from], [tx.nonce.toString()]: show(tx) }
 		}
-		return { pending, queued: {} }
+		return senders
+	}
+	return Effect.all({
+		pending: Effect.map(node.txPool.getPendingTransactions(), group),
+		queued: Effect.map(node.txPool.getQueuedTransactions(), group),
 	})
+}
 
-/** txpool_status → number of transactions that wait for a block. */
+/** txpool_status → number of transactions that wait for a block, and for an earlier nonce. */
 export const txpoolStatus =
 	(node: TevmNodeShape): Procedure =>
 	(_params) =>
-		Effect.map(node.txPool.getPendingHashes(), ({ length }) => ({
-			pending: bigintToHex(BigInt(length)),
-			queued: "0x0",
-		}))
+		Effect.gen(function* () {
+			const { length: pending } = yield* node.txPool.getPendingHashes()
+			const { length: queued } = yield* node.txPool.getQueuedTransactions()
+			return { pending: bigintToHex(BigInt(pending)), queued: bigintToHex(BigInt(queued)) }
+		})
 
 /** txpool_content → waiting transactions by sender and nonce. */
 export const txpoolContent =

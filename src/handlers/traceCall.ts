@@ -3,6 +3,7 @@ import { bytesToHex } from "../evm/conversions.js"
 import type { TraceResult, TracerConfig } from "../evm/trace-types.js"
 import type { ExecuteParams, HostCallbacks } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
+import { warmList } from "./authorizations.js"
 import { simulationTarget } from "./blockContext.js"
 import { buildExecuteParams, type CallParams } from "./call.js"
 import { HandlerError, type UnknownBlockError } from "./errors.js"
@@ -51,6 +52,7 @@ export const traceCallHandler =
 	(node: TevmNodeShape) =>
 	(params: TraceCallParams): Effect.Effect<TraceResult, HandlerError | UnknownBlockError> =>
 		Effect.gen(function* () {
-			const { block, host } = yield* simulationTarget(node, params)
-			return yield* traceExecution(node, { ...(yield* buildExecuteParams(params, "traceCall")), block }, host)
+			const { block, host, delegations } = yield* simulationTarget(node, params)
+			const execute = yield* buildExecuteParams(params, "traceCall")
+			return yield* traceExecution(node, { ...execute, ...warmList(params.accessList, delegations), block }, host)
 		})

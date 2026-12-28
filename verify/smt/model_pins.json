@@ -18,7 +18,7 @@
       "path": "src/evm/intrinsic-gas.ts",
       "start": "export const intrinsicGasCosts",
       "end": "intrinsicGasCosts(params, spec).minimum",
-      "sha256": "a5069d62afbdbe487810e4ef0bac3406ce8cd30ab57cbfe6d904218b37f2446b"
+      "sha256": "8754c92971e7f9784201990314680718fd11dbb745068873a261fed21b2de172"
     }
   ],
   "abi": [
@@ -42,7 +42,7 @@
       "path": "src/handlers/sendTransaction.ts",
       "start": "const txNonce =",
       "end": "// 3.",
-      "sha256": "8c4e81ec5a42345241a0bf94904bf995b2c9b4169aa79503e1cbf6ed09c75136"
+      "sha256": "04b515f9302567fd8b56664e5b446443bd040945412053f8c44f4b86289907ac"
     },
     {
       "path": "src/handlers/sendTransaction.ts",
@@ -54,15 +54,15 @@
   "execution": [
     {
       "path": "src/handlers/sendTransaction.ts",
-      "start": "const { standard, minimum }",
+      "start": "const { standard, floor, minimum }",
       "end": "// 7.",
-      "sha256": "a6912f94aac8acd64ed2572783c1a7a8d258ddcd38e984aa430f7cad1e59e082"
+      "sha256": "a4002ac8793d0e84a8bb7e599d26b9920853d8009c33d46f3770b92b95e5d32e"
     },
     {
       "path": "src/handlers/sendTransaction.ts",
       "start": "const execution = yield* executeTransaction",
-      "end": "minimum : standardGasUsed",
-      "sha256": "56475f6215c24287590d3c424989e85132cce63ef382789cfa33d510e249a68a"
+      "end": "floor : standardGasUsed",
+      "sha256": "f40bfda21193370e2b68d85ef1405328db4db461c910edf228f4cf4b577e841f"
     }
   ],
   "stack": [

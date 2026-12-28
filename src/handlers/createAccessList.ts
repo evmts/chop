@@ -58,12 +58,12 @@ export const createAccessListHandler =
 					address: hexToBytes(address),
 					storageKeys: storageKeys.map(hexToBytes),
 				}))
-				const { result, standard, minimum } = yield* trial({ accessList, recordAccess: true })
+				const { result, standard, floor } = yield* trial({ accessList, recordAccess: true })
 				if (add(result.accessed ?? [])) continue
 
 				return {
 					accessList: list,
-					gasUsed: chargedGas({ standard, minimum }, result),
+					gasUsed: chargedGas({ standard, floor }, result),
 					...(result.success ? {} : { error: result.halt ?? "execution reverted" }),
 				}
 			}

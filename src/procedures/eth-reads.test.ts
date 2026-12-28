@@ -105,6 +105,74 @@ describe("block and transaction reads", () => {
 	)
 })
 
+describe("transactions for a later nonce", () => {
+	it.effect("wait, and run in order once the gap closes", () =>
+		Effect.gen(function* () {
+			const { rpc, from } = yield* setup
+			const send = (nonce: number, fee = "0x77359400", tip = "0x1") =>
+				rpc("eth_sendTransaction", {
+					...{ from, to: TO, value: "0x1", gas: "0x5208" },
+					...{ nonce: `0x${nonce.toString(16)}`, maxFeePerGas: fee, maxPriorityFeePerGas: tip },
+				})
+			const third = yield* send(2)
+			const second = yield* send(1)
+			const { queued } = yield* rpc<{ queued: Record<string, object> }>("txpool_content")
+			expect(queued[from.toLowerCase()]).toMatchObject({ 1: { hash: second }, 2: { hash: third } })
+			expect(yield* rpc("eth_blockNumber")).toBe("0x0")
+
+			const first = yield* send(0)
+			for (const [index, hash] of [first, second, third].entries()) {
+				expect(yield* rpc("eth_getTransactionReceipt", hash)).toMatchObject({
+					blockNumber: `0x${index + 1}`,
+					status: "0x1",
+				})
+			}
+			expect(yield* rpc("eth_getTransactionCount", from)).toBe("0x3")
+		}).pipe(local),
+	)
+
+	it.effect("can be replaced, dropped and reverted", () =>
+		Effect.gen(function* () {
+			const { rpc, rejection, from } = yield* setup
+			const tx = (fee: string, tip: string) => ({
+				...{ from, to: TO, gas: "0x5208", nonce: "0x5" },
+				...{ maxFeePerGas: fee, maxPriorityFeePerGas: tip },
+			})
+			const queued = Effect.map(rpc<{ queued: string }>("txpool_status"), (status) => status.queued)
+			const old = yield* rpc("eth_sendTransaction", tx("0x77359400", "0x2"))
+			// The same transaction again changes nothing.
+			expect(yield* rpc("eth_sendTransaction", tx("0x77359400", "0x2"))).toBe(old)
+			for (const [fee, tip] of [
+				["0x77359400", "0x3"],
+				["0x77359401", "0x2"],
+			] as const) {
+				expect((yield* rejection("eth_sendTransaction", tx(fee, tip))).message).toContain("underpriced")
+			}
+			const snapshot = yield* rpc("evm_snapshot")
+			const better = yield* rpc("eth_sendTransaction", tx("0x77359401", "0x3"))
+			expect(yield* rpc("eth_getTransactionByHash", old)).toBeNull()
+			expect(yield* queued).toBe("0x1")
+			expect(yield* rpc("anvil_dropTransaction", better)).toBe(true)
+			expect(yield* queued).toBe("0x0")
+			yield* rpc("evm_revert", snapshot)
+			expect(yield* rpc("eth_getTransactionByHash", old)).toMatchObject({ hash: old })
+			yield* rpc("anvil_dropAllTransactions")
+			expect(yield* queued).toBe("0x0")
+		}).pipe(local),
+	)
+
+	it.effect("are forgotten once their nonce has passed", () =>
+		Effect.gen(function* () {
+			const { rpc, from } = yield* setup
+			yield* rpc("eth_sendTransaction", { from, to: TO, gas: "0x5208", nonce: "0x1" })
+			yield* rpc("anvil_setNonce", from, "0x4")
+			yield* rpc("eth_sendTransaction", { from, to: TO, gas: "0x5208" })
+			expect(yield* rpc("txpool_status")).toEqual({ pending: "0x0", queued: "0x0" })
+			expect(yield* rpc("eth_getTransactionCount", from)).toBe("0x5")
+		}).pipe(local),
+	)
+})
+
 describe("development controls", () => {
 	it.effect("add to a balance and set a nonce", () =>
 		Effect.gen(function* () {

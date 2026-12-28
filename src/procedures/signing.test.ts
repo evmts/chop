@@ -106,7 +106,10 @@ describe("transaction signing", () => {
 				expect(hash).toBe(envelope.hash)
 				const { r, s, v } = envelope.signature
 				const hex = (value: bigint) => `0x${value.toString(16)}`
-				expect(yield* transaction(hash)).toMatchObject({ type, chainId: "0x7a69", r: hex(r), s: hex(s), v: hex(v) })
+				const found = yield* transaction(hash)
+				expect(found).toMatchObject({ type, chainId: "0x7a69", r: hex(r), s: hex(s), v: hex(v) })
+				// Foundry does not recognize a transaction of these types without the field.
+				expect("accessList" in found).toBe(type !== "0x0")
 			}
 		}).pipe(local),
 	)

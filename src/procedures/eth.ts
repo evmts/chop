@@ -2,6 +2,7 @@ import { Effect } from "effect"
 import type { Block } from "../blockchain/block-store.js"
 import { bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { AccessList } from "../evm/wasm.js"
+import type { Authorization } from "../handlers/authorizations.js"
 import { logFilterBound } from "../handlers/getLogs.js"
 import {
 	blockNumberHandler,
@@ -112,6 +113,32 @@ const accessListParam = ({
 	return Effect.succeed({ accessList: entries })
 }
 
+/** Read EIP-7702 authorizations. Clients name the parity of the signature yParity or v. */
+const authorizationsParam = ({
+	authorizationList,
+}: Record<string, unknown>): Effect.Effect<{ authorizationList?: readonly Authorization[] }, InvalidParamsError> =>
+	authorizationList == null
+		? Effect.succeed({})
+		: Effect.try({
+				try: () => ({
+					authorizationList: (authorizationList as Record<string, string>[]).map((item) => {
+						const { address = "", chainId = "", nonce = "", r = "", s = "" } = item
+						const [parity = ""] = [item.yParity ?? item.v]
+						const isHex = [chainId, nonce, parity, r, s].every((value) => /^0x[0-9a-fA-F]{1,64}$/.test(value))
+						if (!isHex || !/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("malformed")
+						const v = BigInt(parity)
+						return {
+							...{ address: address.toLowerCase(), chainId: BigInt(chainId), nonce: BigInt(nonce) },
+							...{ yParity: Number(v >= 27n ? v - 27n : v), r: BigInt(r), s: BigInt(s) },
+						}
+					}),
+				}),
+				catch: () =>
+					new InvalidParamsError({
+						message: "authorizationList must hold entries with chainId, address, nonce, yParity, r and s in hex",
+					}),
+			})
+
 /** Read the transaction object that simulations take. */
 export const callParams = (value: unknown): Effect.Effect<CallParams, InvalidParamsError> =>
 	Effect.gen(function* () {
@@ -124,6 +151,7 @@ export const callParams = (value: unknown): Effect.Effect<CallParams, InvalidPar
 			...(call.gas !== undefined ? { gas: BigInt(call.gas as string) } : {}),
 			...(call.gasPrice !== undefined ? { gasPrice: BigInt(call.gasPrice as string) } : {}),
 			...(yield* accessListParam(call)),
+			...(yield* authorizationsParam(call)),
 		}
 	})
 
@@ -151,8 +179,12 @@ export const transactionParams = (
 			bigint
 		>
 		// Sending these as another type would silently drop what makes them different.
-		if ((type !== undefined && type > 2n) || tx.blobVersionedHashes != null || tx.authorizationList != null) {
-			return yield* invalid("Blob (type 3) and set-code (type 4) transactions are not supported")
+		if (type === 3n || (type !== undefined && type > 4n) || tx.blobVersionedHashes != null) {
+			return yield* invalid("Blob (type 3) transactions are not supported")
+		}
+		const { authorizationList } = yield* authorizationsParam(tx)
+		if (authorizationList ? authorizationList.length === 0 || (type ?? 4n) !== 4n : type === 4n) {
+			return yield* invalid("A set-code transaction (type 4), and no other type, needs an authorizationList")
 		}
 		const expected = yield* chainIdHandler(node)()
 		if (chainId !== undefined && chainId !== expected) {
@@ -165,6 +197,7 @@ export const transactionParams = (
 			...(type === undefined ? {} : { type: Number(type) }),
 			...(yield* transactionData(tx)),
 			...(yield* accessListParam(tx)),
+			...(authorizationList ? { authorizationList } : {}),
 		}
 	})
 

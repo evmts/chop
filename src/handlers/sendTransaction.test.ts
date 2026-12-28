@@ -323,10 +323,10 @@ describe("sendTransactionHandler", () => {
 	)
 
 	// -----------------------------------------------------------------------
-	// Nonce: explicit nonce > account nonce sets nonce correctly
+	// Nonce: explicit nonce > account nonce waits for its turn
 	// -----------------------------------------------------------------------
 
-	it.effect("sets nonce to txNonce + 1 when explicit nonce > account nonce", () =>
+	it.effect("queues a transaction whose explicit nonce is above the account nonce", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const sender = node.accounts[0]!
@@ -340,8 +340,9 @@ describe("sendTransactionHandler", () => {
 			})
 
 			const account = yield* node.hostAdapter.getAccount(hexToBytes(sender.address))
-			// Should be 6 (txNonce + 1), not 1 (senderAccount.nonce + 1)
-			expect(account.nonce).toBe(6n)
+			expect(account.nonce).toBe(0n)
+			expect(yield* node.txPool.getQueuedTransactions()).toMatchObject([{ nonce: 5n }])
+			expect(yield* node.txPool.getPendingHashes()).toEqual([])
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
