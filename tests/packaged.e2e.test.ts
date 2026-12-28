@@ -1,4 +1,5 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { cp, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -1560,6 +1561,31 @@ describe("packaged MCP storage keys", () => {
 		expect((await read(slot)).isError).toBe(true)
 		await expect(client.readResource({ uri: `chop://account/${address}/storage/${slot}` })).rejects.toThrow()
 	})
+})
+
+it("runs a contract that calls another contract and a precompile through the packaged MCP server", async () => {
+	const client = new Client({ name: "chop-contracts", version: "1.0.0" })
+	const inner = `0x${"b2".repeat(20)}`
+	const outer = `0x${"b1".repeat(20)}`
+	await client.connect(new StdioClientTransport({ command: process.execPath, args: [resolve("dist/bin/chop-mcp.js")] }))
+	try {
+		for (const [address, code] of [
+			// Return 42.
+			[inner, "0x602a5f5260205ff3"],
+			// Store what the inner contract returns in memory, then return its SHA-256 hash from precompile 0x02.
+			[outer, `0x60205f5f5f73${inner.slice(2)}5afa5060205f60205f60025afa5060205ff3`],
+		]) {
+			const set = await client.callTool({ name: "anvil_setCode", arguments: { address, code } })
+			expect(set.isError).not.toBe(true)
+		}
+		const { content } = await client.callTool({ name: "eth_call", arguments: { to: outer } })
+		const hash = createHash("sha256")
+			.update(Buffer.from("2a".padStart(64, "0"), "hex"))
+			.digest("hex")
+		expect(JSON.stringify(content)).toContain(hash)
+	} finally {
+		await client.close()
+	}
 })
 
 it("releases a Solidity timelock after the chain clock passes and binds a digest to the chain", {
