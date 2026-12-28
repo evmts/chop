@@ -17,7 +17,6 @@ export interface SignedEnvelope {
 	readonly type: number
 	/** Absent for legacy signatures from before EIP-155. */
 	readonly chainId?: bigint
-	readonly accessList?: AccessList
 	/** `v` as signed for a legacy transaction, and the y parity for later types. */
 	readonly signature: { readonly v: bigint; readonly r: bigint; readonly s: bigint }
 }
@@ -57,7 +56,9 @@ export interface PoolTransaction {
 	/** Fee caps of an EIP-1559 transaction. */
 	readonly maxFeePerGas?: bigint
 	readonly maxPriorityFeePerGas?: bigint
-	/** Signature, chain ID and access list. Absent when the node sent the transaction without one. */
+	/** Accounts and storage slots that started warm. */
+	readonly accessList?: AccessList
+	/** Signature and chain ID. Absent when the node sent the transaction without one. */
 	readonly envelope?: SignedEnvelope
 	/** Address created by a successful contract-creation tx (for receipt creation during mining). */
 	readonly contractAddress?: string

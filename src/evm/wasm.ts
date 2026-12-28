@@ -47,6 +47,8 @@ export interface ExecuteParams {
 	/** Gas payment withheld from the caller's balance while the code runs. */
 	readonly prepaidGas?: bigint
 	readonly accessList?: AccessList
+	/** Report the accounts and slots the code accessed. */
+	readonly recordAccess?: boolean
 }
 
 /** Result of EVM execution. */
@@ -76,6 +78,8 @@ export interface ExecuteResult {
 	readonly reads?: HostReads
 	/** Final values of every account that execution changed. */
 	readonly accountWrites?: readonly AccountWrite[]
+	/** With `recordAccess`, storage slots by account, both as 0x hex. Leaves out accounts that start warm. */
+	readonly accessed?: ReadonlyMap<string, ReadonlySet<string>>
 }
 
 /** Log entry emitted by LOG0..LOG4 during execution. */

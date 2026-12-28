@@ -18,6 +18,46 @@ export type EstimateGasParams = CallParams
 // Handler
 // ---------------------------------------------------------------------------
 
+/** Check a transaction for the next block and return a function that runs it without keeping its changes. */
+export const prepareTrial = (node: TevmNodeShape, params: CallParams) =>
+	Effect.gen(function* () {
+		const calldata = params.data ?? "0x"
+		const data = yield* Effect.try({
+			try: () => hexToBytes(calldata),
+			catch: (cause) => new HandlerError({ message: "Invalid transaction calldata", cause }),
+		})
+		const block = yield* pendingContext(node)
+		const requested = params.gas ?? block.gasLimit
+		const cap = requested < block.gasLimit ? requested : block.gasLimit
+		const base: ExecuteParams = {
+			...(yield* buildExecuteParams({ ...params, data: calldata })),
+			// A transaction without a recipient creates a contract, even when it carries no code.
+			...(params.to ? {} : { create: true }),
+			block,
+		}
+		/** `gas` is what the code gets. By default that is the limit minus the intrinsic gas, which is paid first. */
+		const trial = (overrides: Pick<ExecuteParams, "gas" | "accessList" | "recordAccess"> = {}) =>
+			Effect.gen(function* () {
+				const execute = { ...base, ...overrides }
+				const { accessList } = execute
+				const { standard, minimum } = intrinsicGasCosts(
+					{ data, isCreate: !params.to, ...(accessList ? { accessList } : {}) },
+					node.releaseSpec,
+				)
+				if (cap < minimum) {
+					return yield* Effect.fail(
+						new HandlerError({ message: `Gas limit ${cap} is below the intrinsic gas ${minimum}` }),
+					)
+				}
+				const limit = cap - standard
+				const result = yield* node.evm
+					.executeAsync({ ...execute, gas: overrides.gas ?? limit }, executionCallbacks(node))
+					.pipe(Effect.mapError((cause) => new HandlerError({ message: cause.message, cause })))
+				return { result, standard, minimum, limit }
+			})
+		return { trial }
+	})
+
 /**
  * Handler for eth_estimateGas.
  *
@@ -38,32 +78,10 @@ export const estimateGasHandler =
 				return intrinsicGasCosts({ data: new Uint8Array(), isCreate: true }, node.releaseSpec).minimum
 			}
 
-			const data = yield* Effect.try({
-				try: () => hexToBytes(params.data ?? "0x"),
-				catch: (cause) => new HandlerError({ message: "Invalid transaction calldata", cause }),
-			})
-			const { standard, minimum } = intrinsicGasCosts({ data, isCreate: !params.to }, node.releaseSpec)
-			const block = yield* pendingContext(node)
-			const requested = params.gas ?? block.gasLimit
-			const cap = requested < block.gasLimit ? requested : block.gasLimit
-			if (cap < minimum) {
-				return yield* Effect.fail(
-					new HandlerError({ message: `Gas limit ${cap} is below the intrinsic gas ${minimum}` }),
-				)
-			}
-			// A transaction pays its intrinsic gas first. The code gets the rest.
-			const limit = cap - standard
-			const base: ExecuteParams = {
-				...(yield* buildExecuteParams({ ...params, data: params.data ?? "0x" })),
-				...(params.to ? {} : { create: true }),
-				block,
-			}
-			const execute = (gas: bigint) =>
-				node.evm
-					.executeAsync({ ...base, gas }, executionCallbacks(node))
-					.pipe(Effect.mapError((cause) => new HandlerError({ message: cause.message, cause })))
-
-			const { success, gasUsed, halt } = yield* execute(limit)
+			const { trial } = yield* prepareTrial(node, params)
+			const { result, standard, minimum, limit } = yield* trial()
+			const { success, gasUsed, halt } = result
+			const succeeds = (gas: bigint) => Effect.map(trial({ gas }), ({ result }) => result.success)
 			if (!success) {
 				return yield* Effect.fail(new HandlerError({ message: halt ?? "Gas estimation execution failed" }))
 			}
@@ -72,13 +90,13 @@ export const estimateGasHandler =
 			// from below instead of starting at the limit, then search inside it.
 			let enough = gasUsed
 			let short = -1n
-			for (let step = gasUsed / 64n + 1n; enough < limit && !(yield* execute(enough)).success; step *= 2n) {
+			for (let step = gasUsed / 64n + 1n; enough < limit && !(yield* succeeds(enough)); step *= 2n) {
 				short = enough
 				enough = enough + step < limit ? enough + step : limit
 			}
 			while (short >= 0n && enough - short > 1n) {
 				const middle = (short + enough) / 2n
-				if ((yield* execute(middle)).success) enough = middle
+				if (yield* succeeds(middle)) enough = middle
 				else short = middle
 			}
 			const total = standard + enough

@@ -6,6 +6,7 @@
 
 - The devnet runs complete Solidity contracts on EthereumJS. Contracts can call and create other contracts, use precompiles, selfdestruct, emit logs from nested calls and use more than 4 KiB of memory. Gas follows Prague rules, including warm access and refunds. An automated test compares results with Anvil.
 - `eth_sendRawTransaction` runs signed legacy, access-list and fee-market transactions, so wallets and scripts can use their own keys. It answered "not yet implemented" before. Blob and set-code transactions are rejected.
+- `eth_createAccessList` returns the accounts and storage slots a transaction touches and the gas it uses with that list. `eth_sendTransaction`, `eth_call`, `eth_estimateGas` and `debug_traceCall` apply an `accessList`. They ignored it before.
 - Contracts can read block, chain and fee values: `TIMESTAMP`, `NUMBER`, `CHAINID`, `BASEFEE`, `COINBASE`, `GASLIMIT`, `GASPRICE` and `BLOCKHASH`. Timelocks and chain-bound signatures work. `PREVRANDAO` and `BLOBHASH` return zero, and `BLOBBASEFEE` returns one.
 - `CHOP_RPC_LOG=1 chop node` writes one JSON record to stderr for each completed RPC request. Records leave out URLs, parameters and results.
 
@@ -19,6 +20,8 @@
 
 ### Fixed
 
+- `eth_feeHistory` returns the tips at the requested reward percentiles. `reward` was always empty.
+- A request with invalid parameters, such as different `data` and `input`, returns error -32602 instead of -32603.
 - Receipts include `logsBloom`. `cast send` could not read a receipt without it.
 - `chop resolve-name` reports a missing resolver on a chain without ENS. It printed `0x` as the address before.
 - Simultaneous RPC requests and MCP tool calls that change the node run one at a time, so none is lost. `eth_call` never sees part of a transaction, and interval mining never cuts into one.

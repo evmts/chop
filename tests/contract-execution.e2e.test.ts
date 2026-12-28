@@ -422,6 +422,31 @@ describe("contract execution matches Anvil", { timeout: 60_000 }, () => {
 		expect(await signed(chop)).toEqual(await signed(anvil))
 	})
 
+	it.each([
+		["nested", 2],
+		["caught", 2],
+		["delegated", 2],
+		["destroyed", 1],
+		["precompiles", 0],
+	] as const)("lists the same accesses for %s and charges what it reports", async (name, accounts) => {
+		const [from] = (await anvil.rpc("eth_accounts")) as string[]
+		const tx = { from, to: workload, data: selector(name), gas: "0x4c4b40", gasPrice: "0x77359400" }
+		type Found = { accessList: { address: string; storageKeys: string[] }[]; gasUsed: string; error?: string }
+		const list = async (node: typeof chop) => {
+			const found = (await node.rpc("eth_createAccessList", [tx, "latest"])) as Found
+			const entries = found.accessList.map(({ address, storageKeys }) => `${address} ${[...storageKeys].sort()}`)
+			return { ...found, entries: entries.sort() }
+		}
+		const ours = await list(chop)
+		expect(ours.entries).toEqual((await list(anvil)).entries)
+		expect(ours.entries).toHaveLength(accounts)
+		expect(ours.error).toBeUndefined()
+
+		// Both nodes charge the reported gas once the transaction carries the list.
+		const sent = await both({ ...tx, accessList: ours.accessList })
+		expect(sent).toMatchObject({ status: "0x1", gasUsed: BigInt(ours.gasUsed) })
+	})
+
 	it("serves cast with a private key that the node does not manage", async () => {
 		// Development key 5. Both nodes start with one account.
 		const key = "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba"

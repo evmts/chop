@@ -2,7 +2,10 @@ import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
 import { TevmNode, TevmNodeService } from "../node/index.js"
+import { anvilSetCode } from "./anvil.js"
 import {
+	ethCall,
+	ethCreateAccessList,
 	ethEstimateGas,
 	ethFeeHistory,
 	ethGasPrice,
@@ -21,6 +24,7 @@ import {
 	ethNewFilter,
 	ethNewPendingTransactionFilter,
 	ethSendRawTransaction,
+	ethSendTransaction,
 	ethSign,
 	ethUninstallFilter,
 } from "./eth.js"
@@ -176,6 +180,88 @@ describe("ethFeeHistory", () => {
 			expect((history.baseFeePerGas as string[]).length).toBeGreaterThan(0)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
+
+	it.effect("reports the tip at each percentile of the block's gas", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const from = node.accounts[0]?.address
+			yield* node.mining.setAutomine(false)
+			// Three equal transfers. The tips are out of order, and each covers a third of the gas.
+			for (const maxPriorityFeePerGas of ["0x9", "0x2", "0x5"]) {
+				yield* ethSendTransaction(node)([
+					{ from, to: `0x${"12".repeat(20)}`, gas: "0x5208", maxFeePerGas: "0x77359400", maxPriorityFeePerGas },
+				])
+			}
+			yield* node.mining.mine(2)
+			const history = (yield* ethFeeHistory(node)(["0x2", "latest", [0, 33, 34, 67, 100]])) as Record<string, unknown>
+			expect(history.reward).toEqual([
+				["0x2", "0x2", "0x5", "0x9", "0x9"],
+				["0x0", "0x0", "0x0", "0x0", "0x0"],
+			])
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect.each([[[50, 10]], [[-1]], [[101]], [["10"]]])("rejects the percentiles %j", ([percentiles]) =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const error = yield* Effect.flip(ethFeeHistory(node)(["0x1", "latest", percentiles]))
+			expect(error._tag).toBe("InvalidParamsError")
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+})
+
+describe("access lists", () => {
+	const from = `0x${"34".repeat(20)}`
+	const target = `0x${"12".repeat(20)}`
+	const other = `0x${"56".repeat(20)}`
+	const slot = (value: number) => `0x${value.toString(16).padStart(64, "0")}`
+
+	it.effect("runs again when warm entries lead the code to another slot", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			// Measure SLOAD(1). When it was warm, also read slot 2.
+			const code = "5a600154505a900361010010601357600254505b00"
+			yield* anvilSetCode(node)([target, `0x${code}`])
+			const result = yield* ethCreateAccessList(node)([{ from, to: target }])
+			expect(result).toMatchObject({ accessList: [{ address: target, storageKeys: [slot(1), slot(2)] }] })
+			expect(result).not.toHaveProperty("error")
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("reports the failure with what the code accessed before it", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			// BALANCE(other), then revert.
+			yield* anvilSetCode(node)([target, `0x73${other.slice(2)}315060006000fd`])
+			const result = yield* ethCreateAccessList(node)([{ from, to: target }])
+			expect(result).toMatchObject({
+				accessList: [{ address: other, storageKeys: [] }],
+				error: "execution reverted",
+			})
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("adds the cost of requested entries to an estimate", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const accessList = [{ address: other, storageKeys: [slot(1), slot(2)] }]
+			const estimate = yield* ethEstimateGas(node)([{ from, to: target, accessList }])
+			expect(BigInt(estimate as string)).toBe(21_000n + 2_400n + 2n * 1_900n)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect.each([
+		["0x12"],
+		[[{ address: "0x12", storageKeys: [] }]],
+		[[{ address: other, storageKeys: ["0x1"] }]],
+		[[null]],
+	])("rejects the malformed list %j", ([accessList]) =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const error = yield* Effect.flip(ethCall(node)([{ from, to: target, accessList }]))
+			expect(error._tag).toBe("InvalidParamsError")
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
 })
 
 // ---------------------------------------------------------------------------
@@ -266,7 +352,7 @@ describe("ethGetFilterChanges", () => {
 			const node = yield* TevmNodeService
 			const result = yield* ethGetFilterChanges(node)(["0x99"]).pipe(
 				Effect.map(() => "success" as const),
-				Effect.catchTag("InternalError", (e) => Effect.succeed(e.message)),
+				Effect.catchTag("InvalidParamsError", (e) => Effect.succeed(e.message)),
 			)
 			expect(result).toContain("not found")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),

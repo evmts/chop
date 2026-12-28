@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { bigintToBytes32, hexToBytes } from "../evm/conversions.js"
-import type { BlockContext, ExecuteParams } from "../evm/wasm.js"
+import type { AccessList, BlockContext, ExecuteParams } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { executionCallbacks, latestContext } from "./blockContext.js"
 import { HandlerError } from "./errors.js"
@@ -23,6 +23,8 @@ export interface CallParams {
 	readonly gas?: bigint
 	/** Gas price in wei that GASPRICE reports. Defaults to 0. No fee is charged. */
 	readonly gasPrice?: bigint
+	/** Accounts and storage slots that start warm. */
+	readonly accessList?: AccessList
 }
 
 /** Result of a call execution. */
@@ -56,6 +58,7 @@ export const buildExecuteParams = (params: CallParams, name = "call"): Effect.Ef
 			...(params.value !== undefined ? { value: bigintToBytes32(params.value) } : {}),
 			...(params.gas !== undefined ? { gas: params.gas < MAX_SIMULATION_GAS ? params.gas : MAX_SIMULATION_GAS } : {}),
 			...(params.gasPrice !== undefined ? { gasPrice: params.gasPrice } : {}),
+			...(params.accessList ? { accessList: params.accessList } : {}),
 		}
 	})
 

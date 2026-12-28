@@ -74,6 +74,14 @@ export const serializeTransaction = (tx: PoolTransaction): Record<string, unknow
 	...(tx.maxFeePerGas !== undefined ? { maxFeePerGas: bigintToHex(tx.maxFeePerGas) } : {}),
 	...(tx.maxPriorityFeePerGas !== undefined ? { maxPriorityFeePerGas: bigintToHex(tx.maxPriorityFeePerGas) } : {}),
 	input: tx.data,
+	...(tx.accessList
+		? {
+				accessList: tx.accessList.map(({ address, storageKeys }) => ({
+					address: bytesToHex(address),
+					storageKeys: storageKeys.map(bytesToHex),
+				})),
+			}
+		: {}),
 	...serializeEnvelope(tx.envelope),
 	type: bigintToHex(BigInt(tx.type ?? 0)),
 })
@@ -81,21 +89,13 @@ export const serializeTransaction = (tx: PoolTransaction): Record<string, unknow
 /** Signed fields of a transaction. The node does not sign what it sends itself, so those get zeros. */
 const serializeEnvelope = (envelope: SignedEnvelope | undefined): Record<string, unknown> => {
 	if (!envelope) return { v: "0x0", r: ZERO_HASH, s: ZERO_HASH }
-	const { chainId, accessList, signature } = envelope
+	const { chainId, type, signature } = envelope
 	return {
 		v: bigintToHex(signature.v),
 		r: bigintToHex(signature.r),
 		s: bigintToHex(signature.s),
 		...(chainId === undefined ? {} : { chainId: bigintToHex(chainId) }),
-		...(accessList === undefined
-			? {}
-			: {
-					yParity: bigintToHex(signature.v),
-					accessList: accessList.map(({ address, storageKeys }) => ({
-						address: bytesToHex(address),
-						storageKeys: storageKeys.map(bytesToHex),
-					})),
-				}),
+		...(type === 0 ? {} : { yParity: bigintToHex(signature.v) }),
 	}
 }
 

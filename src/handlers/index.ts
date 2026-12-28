@@ -6,6 +6,8 @@ export { blockNumberHandler } from "./blockNumber.js"
 export type { CallParams, CallResult } from "./call.js"
 export { callHandler } from "./call.js"
 export { chainIdHandler } from "./chainId.js"
+export type { CreateAccessListResult } from "./createAccessList.js"
+export { createAccessListHandler } from "./createAccessList.js"
 export {
 	HandlerError,
 	InsufficientBalanceError,

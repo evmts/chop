@@ -41,6 +41,8 @@ export interface SendTransactionParams {
 	readonly nonce?: bigint
 	/** Calldata (0x-prefixed hex). */
 	readonly data?: string
+	/** Accounts and storage slots that start warm (EIP-2930). */
+	readonly accessList?: AccessList
 }
 
 /** Result of a successful sendTransaction. */
@@ -268,7 +270,7 @@ export const runTransaction =
 				{
 					data: calldataBytes,
 					isCreate: params.to === undefined,
-					...(envelope?.accessList ? { accessList: envelope.accessList } : {}),
+					...(params.accessList ? { accessList: params.accessList } : {}),
 				},
 				node.releaseSpec,
 			)
@@ -322,7 +324,7 @@ export const runTransaction =
 				prepaidGas,
 				gasPrice: effectiveGasPrice,
 				block: blockContext,
-				...(envelope?.accessList ? { accessList: envelope.accessList } : {}),
+				...(params.accessList ? { accessList: params.accessList } : {}),
 			})
 			const { result } = execution
 			const spentGas = standard + result.gasUsed
@@ -360,7 +362,8 @@ export const runTransaction =
 				gasUsed,
 				effectiveGasPrice,
 				status: result.success ? 1 : 0,
-				type: envelope?.type ?? (params.maxFeePerGas !== undefined ? 2 : 0),
+				type: envelope?.type ?? (params.maxFeePerGas !== undefined ? 2 : params.accessList ? 1 : 0),
+				...(params.accessList ? { accessList: params.accessList } : {}),
 				...(params.maxFeePerGas !== undefined
 					? { maxFeePerGas: params.maxFeePerGas, maxPriorityFeePerGas: params.maxPriorityFeePerGas ?? 0n }
 					: {}),

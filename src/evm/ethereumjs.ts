@@ -33,6 +33,35 @@ const stepCost = ({ opcode, gasLeft, stack }: InterpreterStep): bigint => {
 	return fee + (requested < limit ? requested : limit)
 }
 
+/** Opcodes that take the address of another account from the top of the stack. */
+const ACCOUNT_READS = new Set(["BALANCE", "EXTCODESIZE", "EXTCODECOPY", "EXTCODEHASH", "SELFDESTRUCT"])
+
+/** Collects what an access list for this execution would contain. An account in `warm` appears only for its slots. */
+const accessRecorder = (warm: ReadonlySet<string>) => {
+	const accessed = new Map<string, Set<string>>()
+	const slotsOf = (address: string) => {
+		const slots = accessed.get(address) ?? new Set<string>()
+		accessed.set(address, slots)
+		return slots
+	}
+	let first: string | undefined
+	const record = ({ opcode: { name }, stack, address }: InterpreterStep) => {
+		const self = address.toString()
+		// The outermost code runs at the recipient or at the created address. Both start warm.
+		first ??= self
+		if (name === "SLOAD" || name === "SSTORE") {
+			const slot = stack.at(-1)
+			if (slot !== undefined) slotsOf(self).add(`0x${slot.toString(16).padStart(64, "0")}`)
+			return
+		}
+		const target = ACCOUNT_READS.has(name) ? stack.at(-1) : CALLS.has(name) ? stack.at(-2) : undefined
+		if (target === undefined) return
+		const account = `0x${BigInt.asUintN(160, target).toString(16).padStart(40, "0")}`
+		if (account !== first && !warm.has(account)) slotsOf(account)
+	}
+	return { accessed, record }
+}
+
 const toStructLog = (step: InterpreterStep): StructLog => ({
 	pc: step.pc,
 	op: step.opcode.name,
@@ -122,6 +151,13 @@ export const EvmLive = (hardfork = "prague"): Layer.Layer<EvmWasmService> =>
 							evm.journal.addAlwaysWarmAddress(address.toString())
 						}
 						for (const address of evm.precompiles.keys()) evm.journal.addAlwaysWarmAddress(address)
+						const access = params.recordAccess
+							? accessRecorder(
+									new Set([caller.toString(), ...[...evm.precompiles.keys()].map((address) => `0x${address}`)]),
+								)
+							: undefined
+						if (access) evm.events.on("step", access.record)
+						const accessed = access ? { accessed: access.accessed } : {}
 						for (const { address, storageKeys } of params.accessList ?? []) {
 							evm.journal.addAlwaysWarmAddress(bytesToHex(address))
 							for (const key of storageKeys) evm.journal.addAlwaysWarmSlot(bytesToHex(address), bytesToHex(key))
@@ -161,7 +197,7 @@ export const EvmLive = (hardfork = "prague"): Layer.Layer<EvmWasmService> =>
 							// The transfer itself was impossible, so no code ran. A nested shortfall never gets here.
 							if (reason === "insufficient balance") throw new Error("Insufficient balance for the transferred value")
 							const halt = reason === "revert" ? {} : { halt: reason }
-							return { success: false, output, gasUsed, reads: state.reads, ...halt }
+							return { success: false, output, gasUsed, reads: state.reads, ...halt, ...accessed }
 						}
 						// EIP-6780 removes a contract only in the transaction that created it.
 						for (const address of execResult.selfdestruct?.keys() ?? []) {
@@ -180,6 +216,7 @@ export const EvmLive = (hardfork = "prague"): Layer.Layer<EvmWasmService> =>
 								? {}
 								: { logs: logs.map(([address, topics, data]) => ({ address, topics, data })) }),
 							reads: state.reads,
+							...accessed,
 							...state.changes(),
 						}
 					}
