@@ -42,7 +42,6 @@ chop to-hex 255
 # Start a local devnet
 chop node
 # Listening on http://127.0.0.1:8545
-# Chain ID: 31337
 # 10 funded accounts...
 
 # Query the devnet (or any RPC)
@@ -110,7 +109,7 @@ with an error and prints no partial list.
 
 ### Chain Queries
 
-These commands require `-r <rpc-url>` (or a running `chop node`).
+These commands require `-r <rpc-url>`. For a running `chop node`, pass `-r http://127.0.0.1:8545`.
 
 | Command | Description |
 |---------|-------------|
@@ -154,7 +153,7 @@ chop node [options]
 | `--fork-url <url>` | Fork from an RPC endpoint |
 | `--fork-block-number <n>` | Pin fork to a specific block |
 
-If startup reports `EADDRINUSE`, release the port or choose another with `chop node --port 8546`. Callers of `startRpcServer` and `startNodeServer` can handle the bind error in the Effect error channel.
+If startup reports that the port is in use (`EADDRINUSE` on Node.js), release the port or choose another with `chop node --port 8546`. Callers of `startRpcServer` and `startNodeServer` can handle the bind error in the Effect error channel.
 
 The node binds to loopback and uses well-known development keys by default. It rejects browser-originated requests and request bodies over 1 MiB. It supports account funding, balance and block queries, transaction bookkeeping, snapshots, and selected Anvil-compatible methods. It executes Solidity contracts in process, as described under [Contract execution](#contract-execution). For installed event filters, `eth_getFilterChanges` returns each matching log once across sequential polls. Explicit block bounds are inclusive. An omitted start begins after installation, an explicit `fromBlock` can include history, and `toBlock: "latest"` follows the head. Locally mined blocks are immediately safe and final.
 
