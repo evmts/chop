@@ -64,7 +64,7 @@
 		"@tevm/voltaire": "0.7.0",
 		"effect": "3.22.6",
 		"micro-eth-signer": "0.21.0",
-		"solc": "0.8.39",
+		"solc": "0.9.0",
 		"voltaire-effect": "1.0.1",
 		"zod": "4.6.7"
 	},
