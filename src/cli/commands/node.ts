@@ -12,7 +12,7 @@ import { Console, Context, Effect, Exit, Layer, Scope } from "effect"
 import { DEFAULT_BALANCE, type TestAccount } from "../../node/accounts.js"
 import type { ForkDataError } from "../../node/fork/errors.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
-import type { RpcServer } from "../../rpc/server.js"
+import type { RpcCompletion, RpcServer } from "../../rpc/server.js"
 import { startRpcServer } from "../../rpc/server.js"
 
 // ---------------------------------------------------------------------------
@@ -114,6 +114,8 @@ export const formatBanner = (
 // Server starter (testable, separated from CLI wiring)
 // ---------------------------------------------------------------------------
 
+const logCompletion = (event: RpcCompletion) => console.error(JSON.stringify(event))
+
 /** Options for startNodeServer. */
 export interface NodeServerOptions {
 	readonly port: number
@@ -159,7 +161,13 @@ export const startNodeServer = (
 		const dispose = Scope.close(scope, Exit.void)
 		return yield* Effect.gen(function* () {
 			const node = Context.get(yield* Layer.buildWithScope(layer, scope), TevmNodeService)
-			const server = yield* startRpcServer({ port: options.port }, node)
+			const server = yield* startRpcServer(
+				{
+					port: options.port,
+					...(process.env.CHOP_RPC_LOG === "1" ? { onComplete: logCompletion } : {}),
+				},
+				node,
+			)
 			const close = () => server.close().pipe(Effect.ensuring(dispose))
 			return {
 				server: { ...server, close },

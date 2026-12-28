@@ -208,6 +208,23 @@ A fork starts at the pinned height or the upstream height resolved at startup. T
 
 Local blocks use synthetic hashes based on height. Genesis retains its original hash, and newly mined blocks now use distinct values starting one higher than before. Read the hash from the block or receipt. Mining the same height after a snapshot revert reuses that height’s hash.
 
+#### RPC diagnostics
+
+Request logging is off by default. Run `CHOP_RPC_LOG=1 chop node 2>rpc.jsonl` to collect completion events.
+Collect **stderr only**. The startup banner on stdout includes private test keys.
+Filter stderr for JSON records with `event` equal to `rpc.complete` to exclude unrelated CLI warnings.
+
+A batch with one success and one error produces one line like this even though the HTTP request succeeded.
+
+```json
+{"event":"rpc.complete","status":200,"outcome":"rpc_error","durationMs":1.25,"calls":2,"errors":1}
+```
+
+`calls` counts parsed request entries and `errors` counts JSON-RPC error responses. Invalid JSON and empty batches
+have zero calls and one error. Successful requests report `ok`, HTTP failures report `http_error` and interrupted
+responses report `aborted` with a null status. Events omit URLs, headers, method names, IDs, parameters, results
+and error details. Unset `CHOP_RPC_LOG` and restart the node to stop logging.
+
 ### Solidity Compiler
 
 ```bash

@@ -1,11 +1,19 @@
 import * as http from "node:http"
 import { Effect } from "effect"
 import type { TevmNodeShape } from "../node/index.js"
-import { handleRequest } from "./handler.js"
+import { handleRequest, type RpcCounts } from "./handler.js"
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+
+/** Fixed fields only. Request and response data can contain secrets. */
+export interface RpcCompletion extends Readonly<RpcCounts> {
+	readonly event: "rpc.complete"
+	readonly status: number | null
+	readonly outcome: "ok" | "rpc_error" | "http_error" | "aborted"
+	readonly durationMs: number
+}
 
 /** Configuration for the RPC HTTP server. */
 export interface RpcServerConfig {
@@ -13,6 +21,8 @@ export interface RpcServerConfig {
 	readonly port: number
 	/** Host to bind to (default: "127.0.0.1"). */
 	readonly host?: string
+	/** Called once on response completion or disconnect. */
+	readonly onComplete?: (event: RpcCompletion) => void | Promise<void>
 }
 
 /** A running RPC server instance. */
@@ -27,6 +37,34 @@ export interface RpcServer {
 // Server
 // ---------------------------------------------------------------------------
 
+const outcomeOf = (status: number | null, errors: number): RpcCompletion["outcome"] => {
+	if (status === null) return "aborted"
+	if (status >= 400) return "http_error"
+	return errors ? "rpc_error" : "ok"
+}
+
+const observe = (res: http.ServerResponse, onComplete: NonNullable<RpcServerConfig["onComplete"]>): RpcCounts => {
+	const started = performance.now()
+	const counts = { calls: 0, errors: 0 }
+	// Node emits close both after finish and on a premature disconnect.
+	res.once("close", async () => {
+		const status = res.writableFinished ? res.statusCode : null
+		try {
+			await onComplete({
+				event: "rpc.complete",
+				status,
+				outcome: outcomeOf(status, counts.errors),
+				durationMs: performance.now() - started,
+				calls: counts.calls,
+				errors: counts.errors,
+			})
+		} catch {
+			// A failed diagnostics sink must never affect the server.
+		}
+	})
+	return counts
+}
+
 /**
  * Start an HTTP JSON-RPC server.
  *
@@ -40,6 +78,8 @@ export interface RpcServer {
 export const startRpcServer = (config: RpcServerConfig, node: TevmNodeShape): Effect.Effect<RpcServer> =>
 	Effect.async<RpcServer>((resume) => {
 		const server = http.createServer((req, res) => {
+			const counts = config.onComplete && observe(res, config.onComplete)
+
 			// Only accept POST requests
 			if (req.method !== "POST") {
 				res.writeHead(405, { "Content-Type": "application/json" })
@@ -83,7 +123,7 @@ export const startRpcServer = (config: RpcServerConfig, node: TevmNodeShape): Ef
 			req.on("end", () => {
 				if (res.headersSent) return
 				const body = Buffer.concat(chunks).toString("utf8")
-				Effect.runPromise(handleRequest(node)(body)).then(
+				Effect.runPromise(handleRequest(node)(body, counts)).then(
 					(result) => {
 						res.writeHead(200, { "Content-Type": "application/json" })
 						res.end(result)

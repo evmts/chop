@@ -10,8 +10,8 @@ const cli = resolve("dist/bin/chop.js")
 const preamble = "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.0;\n"
 const counter = `${preamble} contract Counter { uint public count = 42; }`
 
-const start = (command: string, args: readonly string[]) => {
-	const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] })
+const start = (command: string, args: readonly string[], env = process.env) => {
+	const child = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"] })
 	let stdout = ""
 	let stderr = ""
 	let launchError: Error | undefined
@@ -347,6 +347,41 @@ it("keeps installed event filters inside their requested block ranges", { timeou
 	} finally {
 		await node.stop()
 	}
+})
+
+it.each([undefined, "1"])("RPC diagnostics with CHOP_RPC_LOG=%s", { timeout: 20_000 }, async (setting) => {
+	const env = { ...process.env, CHOP_RPC_LOG: setting }
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1"], env)
+	try {
+		const url = (await node.waitFor(/Listening on (http:\/\/127\.0\.0\.1:\d+)/))[1]
+		const response = await fetch(`${url}/private-url`, {
+			method: "POST",
+			body: JSON.stringify([
+				{ jsonrpc: "2.0", id: 1, method: "eth_chainId" },
+				{ jsonrpc: "2.0", id: "private-id", method: "private-method", params: ["private-param"] },
+			]),
+		})
+		expect(response.status).toBe(200)
+		expect(await response.json()).toMatchObject([{ result: "0x7a69" }, { error: { code: -32601 } }])
+		if (setting) await node.waitFor(/rpc\.complete.*\n/, node.stderr)
+	} finally {
+		await node.stop()
+	}
+	expect(node.stdout().includes("rpc.complete")).toBe(false)
+	expect(node.stderr()).not.toMatch(/private-|Private Keys|0x[0-9a-f]{64}/i)
+	const lines = node
+		.stderr()
+		.split("\n")
+		.filter((line) => line.includes("rpc.complete"))
+	const event = {
+		event: "rpc.complete",
+		status: 200,
+		outcome: "rpc_error",
+		calls: 2,
+		errors: 1,
+		durationMs: expect.any(Number),
+	}
+	expect(lines.map((line) => JSON.parse(line))).toEqual(setting ? [event] : [])
 })
 
 it("runs the packaged local RPC server on a dynamic port", { timeout: 20_000 }, async () => {
