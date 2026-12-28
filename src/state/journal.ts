@@ -21,8 +21,8 @@ export type JournalSnapshot = number
 
 /** Shape of the Journal service API. */
 export interface JournalApi<K, V> {
-	/** Record a state change in the journal. */
-	readonly append: (entry: JournalEntry<K, V>) => Effect.Effect<void>
+	/** Record a state change. Bulk imports may skip retaining undo data outside snapshots. */
+	readonly append: (entry: JournalEntry<K, V>, options?: { readonly onlyIfSnapshotted: boolean }) => Effect.Effect<void>
 	/** Mark current position — returns a handle for restore/commit. */
 	readonly snapshot: () => Effect.Effect<JournalSnapshot>
 	/** Undo all entries after the snapshot, calling onRevert in reverse order. */
@@ -56,9 +56,9 @@ export const JournalLive = (): Layer.Layer<JournalService> =>
 		const snapshotStack: number[] = []
 
 		return {
-			append: (entry) =>
+			append: (entry, options) =>
 				Effect.sync(() => {
-					entries.push(entry)
+					if (!options?.onlyIfSnapshotted || snapshotStack.length > 0) entries.push(entry)
 				}),
 
 			snapshot: () =>

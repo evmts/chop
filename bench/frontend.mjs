@@ -1,0 +1,71 @@
+// Run with Node 24+ and --experimental-vm-modules. No application code is evaluated.
+import { readdirSync, readFileSync } from 'node:fs'
+import { extname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { SourceTextModule } from 'node:vm'
+import { gzipSync } from 'node:zlib'
+
+process.chdir(fileURLToPath(new URL('../', import.meta.url)))
+const root = 'ui/dist'
+const limits = { rawBytes: 350_208, gzipBytes: 98_304, parseCpuMs: 56 }
+
+function collect(dir, assets) {
+	for (const item of readdirSync(dir, { withFileTypes: true })) {
+		const path = join(dir, item.name)
+		if (item.isDirectory()) collect(path, assets)
+		if (!item.isFile()) continue
+		const ext = extname(item.name).toLowerCase()
+		if (!['.js', '.mjs', '.css', '.html', '.wasm'].includes(ext)) continue
+		const bytes = readFileSync(path)
+		assets.push({ path, ext, bytes, gzip: gzipSync(bytes, { level: 6 }).length })
+	}
+}
+
+const assets = []
+collect(root, assets)
+assets.sort((a, b) => a.path.localeCompare(b.path))
+const sources = assets
+	.filter(({ ext }) => ext === '.js' || ext === '.mjs')
+	.map(({ path, bytes }) => ({ path, text: bytes.toString('utf8') }))
+if (!sources.some(({ text }) => text.trim())) throw new Error(`No JavaScript in ${root}`)
+
+// A stale lazy chunk must not stand in for the Vite entry referenced by index.html.
+const index = readFileSync(join(root, 'index.html'), 'utf8')
+const scripts = index.match(/<script\b[^>]*>/gi) ?? []
+const modules = scripts.filter((tag) => /\btype=["']module["']/i.test(tag))
+const paths = new Set(sources.filter(({ text }) => text.trim()).map(({ path }) => path))
+if (!modules.length) throw new Error('No module entry in index.html')
+for (const tag of modules) {
+	const src = tag.match(/\bsrc=["']([^"']+)["']/i)?.[1]
+	if (!src) throw new Error('Missing module src in index.html')
+	const url = new URL(src, 'https://build.invalid/')
+	if (url.origin !== 'https://build.invalid' || !paths.has(join(root, decodeURIComponent(url.pathname)))) {
+		throw new Error(`Missing or empty module in ${root}: ${src}`)
+	}
+}
+
+// Unique source strings prevent V8 from reusing compilation results between rounds.
+function measure(round) {
+	const inputs = sources.map(({ text }) => `${text}\n// benchmark round ${round}\n`)
+	const start = process.cpuUsage()
+	const modules = inputs.map((text, i) => new SourceTextModule(text, { identifier: sources[i].path }))
+	const { user, system } = process.cpuUsage(start)
+	if (!modules.every((m) => m.status === 'unlinked')) throw new Error('Unexpected module state')
+	return (user + system) / 1000
+}
+
+measure(0)
+const samples = Array.from({ length: 5 }, (_, i) => measure(i + 1))
+const totals = {
+	rawBytes: assets.reduce((sum, asset) => sum + asset.bytes.length, 0),
+	gzipBytes: assets.reduce((sum, asset) => sum + asset.gzip, 0),
+	parseCpuMs: [...samples].sort((a, b) => a - b)[2],
+}
+const largest = assets.sort((a, b) => b.gzip - a.gzip).slice(0, 5).map(({ path, gzip }) => ({ path, gzip }))
+console.log(JSON.stringify({ root, node: process.version, files: assets.length, scripts: sources.length, totals, limits, samples, largest }))
+for (const key of Object.keys(limits)) {
+	if (totals[key] > limits[key]) {
+		console.error(`${key} exceeds the frontend budget by ${totals[key] - limits[key]} (${totals[key]} > ${limits[key]})`)
+		process.exitCode = 1
+	}
+}

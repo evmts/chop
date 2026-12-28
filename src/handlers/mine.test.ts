@@ -1,5 +1,5 @@
 import { describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Ref } from "effect"
 import { expect } from "vitest"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { mineHandler, setAutomineHandler, setIntervalMiningHandler } from "./mine.js"
@@ -33,6 +33,33 @@ describe("mineHandler", () => {
 			expect(blocks).toHaveLength(5)
 			const headAfter = yield* node.blockchain.getHeadBlockNumber()
 			expect(headAfter).toBe(headBefore + 5n)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("applies the node configuration when MCP requests several blocks", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			const timestamp = (yield* node.blockchain.getHead()).timestamp + 100n
+			yield* Ref.set(node.nodeConfig.nextBlockTimestamp, timestamp)
+			yield* Ref.set(node.nodeConfig.blockTimestampInterval, 3n)
+			yield* Ref.set(node.nodeConfig.blockGasLimit, 14_000_000n)
+			const blocks = yield* mineHandler(node)({ blockCount: 3 })
+			expect(blocks.map((block) => block.timestamp)).toEqual([timestamp, timestamp + 3n, timestamp + 6n])
+			expect(blocks.every((block) => block.gasLimit === 14_000_000n)).toBe(true)
+			expect(yield* Ref.get(node.nodeConfig.nextBlockTimestamp)).toBeUndefined()
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("keeps explicit build options independent of pending overrides", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			yield* Ref.set(node.nodeConfig.nextBlockBaseFeePerGas, 123n)
+			const [custom] = yield* mineHandler(node)({ options: { baseFeePerGas: 456n } })
+			expect(custom?.baseFeePerGas).toBe(456n)
+			expect(yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)).toBe(123n)
+			const [configured] = yield* mineHandler(node)()
+			expect(configured?.baseFeePerGas).toBe(123n)
+			expect(yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)).toBeUndefined()
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })

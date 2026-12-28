@@ -1,3 +1,4 @@
+import { hash as keccak256 } from "@tevm/voltaire/Keccak256"
 import { Context, Effect, Layer, type Scope } from "effect"
 import { bigintToBytes32, bytesToBigint } from "./conversions.js"
 import { WasmExecutionError, WasmLoadError } from "./errors.js"
@@ -444,29 +445,43 @@ const bigintToAddress = (n: bigint): Uint8Array => {
 /** Format a bigint as a 64-char zero-padded hex string (no 0x prefix). */
 const formatStackEntry = (n: bigint): string => n.toString(16).padStart(64, "0")
 
-/**
- * CODECOPY: pop destOffset, offset, size; copy bytecode[offset..offset+size)
- * into memory, zero-padding past the end of code. Returns the gas charged,
- * or an error message for underflow or out-of-range memory.
- */
-const codeCopy = (stack: bigint[], memory: Uint8Array, bytecode: Uint8Array): bigint | string => {
+const copyGas = (size: bigint) => 3n + 3n * ((size + 31n) / 32n)
+
+type TouchMemory = (offset: bigint, size: bigint) => void
+
+/** External sources zero-fill missing bytes. MCOPY reads the pre-move memory even on overlap. */
+const copyToMemory = (
+	stack: bigint[],
+	memory: Uint8Array,
+	source: Uint8Array | undefined,
+	name: string,
+	touchMemory: TouchMemory,
+): bigint | string => {
 	const destOffset = stack.pop()
 	const offset = stack.pop()
 	const size = stack.pop()
 	if (destOffset === undefined || offset === undefined || size === undefined) {
-		return "CODECOPY: stack underflow"
+		return `${name}: stack underflow`
 	}
-	if (destOffset + size > BigInt(memory.length)) {
-		return "CODECOPY: memory out of range"
+	if (size === 0n) return copyGas(size)
+	if (destOffset + size > BigInt(memory.length) || (source === memory && offset + size > BigInt(memory.length))) {
+		return `${name}: memory out of range`
 	}
+	touchMemory(destOffset, size)
 	const dest = Number(destOffset)
 	const length = Number(size)
-	memory.fill(0, dest, dest + length)
-	if (offset < BigInt(bytecode.length)) {
-		const start = Number(offset)
-		memory.set(bytecode.subarray(start, Math.min(start + length, bytecode.length)), dest)
+	if (source === memory) {
+		// copyWithin has memmove semantics. A preliminary fill would destroy overlapping input.
+		touchMemory(offset, size)
+		memory.copyWithin(dest, Number(offset), Number(offset + size))
+		return copyGas(size)
 	}
-	return 3n + 3n * ((size + 31n) / 32n)
+	memory.fill(0, dest, dest + length)
+	if (source && offset < BigInt(source.length)) {
+		const start = Number(offset)
+		memory.set(source.subarray(start, start + length), dest)
+	}
+	return copyGas(size)
 }
 
 // Both the interpreter and trace charge the topic-dependent base plus emitted data.
@@ -483,6 +498,7 @@ const emitLog = (
 	memory: Uint8Array,
 	logs: ExecutionLog[],
 	address: Uint8Array | undefined,
+	touchMemory: TouchMemory,
 ): bigint | string => {
 	const topicCount = opcode - 0xa0
 	const offset = stack.pop()
@@ -493,6 +509,7 @@ const emitLog = (
 	if (size > 0n && offset + size > BigInt(memory.length)) {
 		return `LOG${topicCount}: memory out of range`
 	}
+	touchMemory(offset, size)
 	const topics = stack
 		.splice(stack.length - topicCount, topicCount)
 		.reverse()
@@ -541,48 +558,121 @@ export const collectValidJumpDests = (bytecode: Uint8Array): Set<number> => {
 	return dests
 }
 
-/**
- * Minimal EVM interpreter supporting a subset of opcodes.
- * Used as a test double for EvmWasmService when the real WASM binary
- * is not available.
- *
- * Supported opcodes:
- * - 0x00 STOP
- * - 0x01 ADD
- * - 0x31 BALANCE (async only)
- * - 0x36 CALLDATASIZE
- * - 0x39 CODECOPY
- * - 0x51 MLOAD
- * - 0x52 MSTORE
- * - 0x54 SLOAD (async only)
- * - 0x55 SSTORE
- * - 0x57 JUMPI
- * - 0x5b JUMPDEST
- * - 0x60 PUSH1
- * - 0xa0..0xa4 LOG0..LOG4
- * - 0xf3 RETURN
- * - 0xfd REVERT
- */
+/** A load past the available input is right-padded with zeros. */
+const readWord = (data: Uint8Array | undefined, offset: bigint): bigint => {
+	if (!data || offset >= BigInt(data.length)) return 0n
+	const start = Number(offset)
+	const bytes = data.subarray(start, start + 32)
+	return bytesToBigint(bytes) << BigInt((32 - bytes.length) * 8)
+}
+
+// Reduce after each multiplication. Even a full-width exponent needs at most 256 rounds.
+const expWord = (base: bigint, exponent: bigint): bigint => {
+	let result = 1n
+	let factor = base
+	for (let bits = exponent; bits > 0n; bits >>= 1n) {
+		if ((bits & 1n) !== 0n) result = (result * factor) % WORD
+		factor = (factor * factor) % WORD
+	}
+	return result
+}
+
+// EIP-160 counts significant bytes, independent of the PUSH width.
+const exponentBytes = (value: bigint) => (value === 0n ? 0n : BigInt(Math.ceil(value.toString(16).length / 2)))
+
+// The first operand is the top of the stack, including for SUB and comparisons.
+const binaryOps: Partial<Record<number, (a: bigint, b: bigint) => bigint>> = {
+	1: (a, b) => (a + b) % WORD,
+	2: (a, b) => (a * b) % WORD,
+	3: (a, b) => BigInt.asUintN(256, a - b),
+	4: (a, b) => (b === 0n ? 0n : a / b),
+	// BigInt division truncates toward zero. Converting back to an unsigned
+	// word also handles the minimum signed value divided by -1.
+	5: (a, b) => (b === 0n ? 0n : BigInt.asUintN(256, BigInt.asIntN(256, a) / BigInt.asIntN(256, b))),
+	6: (a, b) => (b === 0n ? 0n : a % b),
+	7: (a, b) => (b === 0n ? 0n : BigInt.asUintN(256, BigInt.asIntN(256, a) % BigInt.asIntN(256, b))),
+	10: expWord,
+	// SIGNEXTEND counts from the low end. Convert only a bounded byte index.
+	11: (index, value) => (index >= 31n ? value : BigInt.asUintN(256, BigInt.asIntN(8 * (Number(index) + 1), value))),
+	16: (a, b) => BigInt(a < b),
+	17: (a, b) => BigInt(a > b),
+	18: (a, b) => BigInt(BigInt.asIntN(256, a) < BigInt.asIntN(256, b)),
+	19: (a, b) => BigInt(BigInt.asIntN(256, a) > BigInt.asIntN(256, b)),
+	20: (a, b) => BigInt(a === b),
+	22: (a, b) => a & b,
+	23: (a, b) => a | b,
+	24: (a, b) => a ^ b,
+	// BYTE starts at the most significant byte. Shift operands are full words.
+	26: (index, value) => (index >= 32n ? 0n : (value >> ((31n - index) * 8n)) & 0xffn),
+	27: (shift, value) => (shift >= 256n ? 0n : BigInt.asUintN(256, value << shift)),
+	28: (shift, value) => (shift >= 256n ? 0n : value >> shift),
+	// At 255 bits and beyond only copies of the sign bit remain.
+	29: (shift, value) => BigInt.asUintN(256, BigInt.asIntN(256, value) >> (shift >= 255n ? 255n : shift)),
+}
+
+/** Execute the supported devnet subset. When requested, trace the same execution
+ * before each instruction, with unchanged gas and state semantics. */
 const runMiniEvm = (
 	params: ExecuteParams,
 	callbacks?: HostCallbacks,
+	steps?: StructLog[],
 ): Effect.Effect<ExecuteResult, WasmExecutionError> =>
 	Effect.gen(function* () {
 		const { bytecode } = params
 		const stack: bigint[] = []
 		const memory = new Uint8Array(4096)
+		// Logical extent is independent of buffer capacity. Zero-filled reads count too.
+		let gasUsed = 0n
+		let activeWords = 0n
+		let memoryGas = 0n
+		const touchMemory: TouchMemory = (offset, size) => {
+			if (size === 0n) return
+			const words = (offset + size + 31n) / 32n
+			if (words <= activeWords) return
+			// The quadratic term rounds down before subtraction. MCOPY can
+			// extend both ranges, so charge only the increase on each touch.
+			const total = 3n * words + (words * words) / 512n
+			const delta = total - memoryGas
+			activeWords = words
+			memoryGas = total
+			gasUsed += delta
+			const step = steps?.at(-1)
+			if (steps && step) steps[steps.length - 1] = { ...step, gasCost: step.gasCost + delta }
+		}
 		// Slot → value written by SSTORE during this execution
 		const storage = new Map<bigint, bigint>()
+		// The devnet runs one top-level frame per transaction. EIP-1153 slots
+		// are local to this run and never enter the persistent write set.
+		let transient: Map<bigint, bigint> | undefined
 		const logs: ExecutionLog[] = []
 		const validJumpDests = collectValidJumpDests(bytecode)
 		const gasLimit = params.gas ?? 10_000_000n
 		let pc = 0
-		let gasUsed = 0n
 
 		while (pc < bytecode.length) {
 			const opcode = bytecode[pc]
 
 			if (opcode === undefined) break
+
+			const name = OPCODE_NAMES[opcode] ?? `UNKNOWN(0x${opcode.toString(16)})`
+			let gasCost = OPCODE_GAS_COSTS[opcode] ?? 0n
+			if (opcode === 0x0a) gasCost += 50n * exponentBytes(stack.at(-2) ?? 0n)
+			if (opcode === 0x20) gasCost += 6n * (((stack.at(-2) ?? 0n) + 31n) / 32n)
+			if (steps) {
+				let cost = gasCost
+				if (opcode >= 0xa0 && opcode <= 0xa4) cost = logGasCost(opcode, stack.at(-2) ?? 0n)
+				if (opcode === 0x37 || opcode === 0x39 || opcode === 0x5e) cost = copyGas(stack.at(-3) ?? 0n)
+				steps.push({
+					pc,
+					op: name,
+					gas: gasLimit - gasUsed,
+					gasCost: cost,
+					depth: 1,
+					stack: stack.map(formatStackEntry),
+					memory: [],
+					storage: {},
+				})
+			}
 
 			switch (opcode) {
 				case 0x00: {
@@ -596,27 +686,83 @@ const runMiniEvm = (
 					}
 				}
 
-				case 0x31: {
-					// BALANCE
-					const addr = stack.pop()
-					if (addr === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "BALANCE: stack underflow" }))
+				case 0x08: // ADDMOD
+				case 0x09: {
+					// MULMOD. Reduce the full sum or product before truncating to a word.
+					const a = stack.pop()
+					const b = stack.pop()
+					const modulus = stack.pop()
+					if (a === undefined || b === undefined || modulus === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack underflow` }))
 					}
-					const addrBytes = bigintToAddress(addr)
-					if (callbacks?.onBalanceRead) {
-						const balanceBytes = yield* callbacks.onBalanceRead(addrBytes)
-						stack.push(bytesToBigint(balanceBytes))
-					} else {
-						stack.push(0n)
-					}
+					stack.push(modulus === 0n ? 0n : (opcode === 0x08 ? a + b : a * b) % modulus)
 					pc++
-					gasUsed += 100n
+					gasUsed += gasCost
 					break
 				}
 
-				case 0x39: {
-					// CODECOPY
-					const cost = codeCopy(stack, memory, bytecode)
+				case 0x20: {
+					// KECCAK256. An empty slice does not access memory, even at a maximal offset.
+					const offset = stack.pop()
+					const size = stack.pop()
+					if (offset === undefined || size === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack underflow` }))
+					}
+					if (size !== 0n && offset + size > BigInt(memory.length)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: memory out of range` }))
+					}
+					touchMemory(offset, size)
+					const start = size === 0n ? 0 : Number(offset)
+					stack.push(bytesToBigint(keccak256(memory.subarray(start, start + Number(size)))))
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
+				case 0x30: // ADDRESS
+				case 0x32: // ORIGIN
+				case 0x33: {
+					// CALLER
+					// This interpreter runs only the top frame. Nested calls would need a distinct origin.
+					const source = opcode === 0x30 ? params.address : params.caller
+					if (source && source.length !== 20) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: expected a 20-byte address` }))
+					}
+					stack.push(source ? bytesToBigint(source) : 0n)
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
+				case 0x31: // BALANCE
+				case 0x47: {
+					// SELFBALANCE
+					// Both instructions must see the same in-frame transfer and prepaid gas.
+					let address: Uint8Array
+					if (opcode === 0x47) {
+						address = params.address ?? new Uint8Array(20)
+						if (address.length !== 20) {
+							return yield* Effect.fail(new WasmExecutionError({ message: "SELFBALANCE: expected a 20-byte address" }))
+						}
+					} else {
+						const addr = stack.pop()
+						if (addr === undefined) {
+							return yield* Effect.fail(new WasmExecutionError({ message: "BALANCE: stack underflow" }))
+						}
+						address = bigintToAddress(addr)
+					}
+					stack.push(callbacks?.onBalanceRead ? bytesToBigint(yield* callbacks.onBalanceRead(address)) : 0n)
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
+				case 0x37: // CALLDATACOPY
+				case 0x39: // CODECOPY
+				case 0x5e: {
+					// MCOPY
+					const source = opcode === 0x5e ? memory : opcode === 0x37 ? params.calldata : bytecode
+					const cost = copyToMemory(stack, memory, source, name, touchMemory)
 					if (typeof cost === "string") {
 						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
 					}
@@ -631,25 +777,34 @@ const runMiniEvm = (
 					if (mloadOffset === undefined) {
 						return yield* Effect.fail(new WasmExecutionError({ message: "MLOAD: stack underflow" }))
 					}
-					const off = Number(mloadOffset)
-					const word = new Uint8Array(memory.buffer.slice(off, off + 32))
-					stack.push(bytesToBigint(word))
+					// A rounded extent that cannot fit in an EVM word is unrepresentable.
+					if (mloadOffset + 32n > (1n << 256n) - 32n) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "MLOAD: memory out of range" }))
+					}
+					touchMemory(mloadOffset, 32n)
+					stack.push(readWord(memory, mloadOffset))
 					pc++
 					gasUsed += 3n
 					break
 				}
 
-				case 0x52: {
-					// MSTORE
-					const mstoreOffset = stack.pop()
-					const mstoreValue = stack.pop()
-					if (mstoreOffset === undefined || mstoreValue === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "MSTORE: stack underflow" }))
+				case 0x52: // MSTORE
+				case 0x53: {
+					// MSTORE8
+					const offset = stack.pop()
+					const value = stack.pop()
+					if (offset === undefined || value === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack underflow` }))
 					}
-					const valueBytes = bigintToBytes32(mstoreValue)
-					memory.set(valueBytes, Number(mstoreOffset))
+					const width = opcode === 0x53 ? 1n : 32n
+					if (offset + width > BigInt(memory.length)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: memory out of range` }))
+					}
+					touchMemory(offset, width)
+					if (opcode === 0x53) memory[Number(offset)] = Number(value & 0xffn)
+					else memory.set(bigintToBytes32(value), Number(offset))
 					pc++
-					gasUsed += 3n
+					gasUsed += gasCost
 					break
 				}
 
@@ -674,24 +829,62 @@ const runMiniEvm = (
 					break
 				}
 
-				case 0x01: {
-					// ADD
-					const a = stack.pop()
-					const b = stack.pop()
-					if (a === undefined || b === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "ADD: stack underflow" }))
-					}
-					stack.push((a + b) % WORD)
+				case 0x34: {
+					stack.push(params.value ? bytesToBigint(params.value) : 0n)
 					pc++
-					gasUsed += 3n
+					gasUsed += gasCost
 					break
 				}
 
-				case 0x36: {
-					// CALLDATASIZE
-					stack.push(BigInt(params.calldata?.length ?? 0))
+				case 0x15:
+				case 0x19:
+				case 0x35:
+				case 0x50: {
+					const top = stack.pop()
+					if (top === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack underflow` }))
+					}
+					if (opcode === 0x15) stack.push(BigInt(top === 0n))
+					if (opcode === 0x19) stack.push(BigInt.asUintN(256, ~top))
+					if (opcode === 0x35) stack.push(readWord(params.calldata, top))
+					// POP consumes the top without pushing a result.
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
+				case 0x36: // CALLDATASIZE
+				case 0x38: {
+					// CODESIZE
+					stack.push(BigInt(opcode === 0x38 ? bytecode.length : (params.calldata?.length ?? 0)))
 					pc++
 					gasUsed += 2n
+					break
+				}
+
+				// EIP-211 starts each frame with an empty buffer. The devnet
+				// currently has no child calls that could replace it.
+				case 0x3d: {
+					stack.push(0n)
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
+				case 0x3e: {
+					const dest = stack.pop()
+					const source = stack.pop()
+					const size = stack.pop()
+					if (dest === undefined || source === undefined || size === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "RETURNDATACOPY: stack underflow" }))
+					}
+					// Unlike calldata, even an empty read must start in range.
+					// The only valid copy is empty, so the destination is unused.
+					if (source !== 0n || size !== 0n) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "RETURNDATACOPY: return data out of bounds" }))
+					}
+					pc++
+					gasUsed += gasCost
 					break
 				}
 
@@ -708,22 +901,40 @@ const runMiniEvm = (
 					break
 				}
 
+				case 0x56:
 				case 0x57: {
-					// JUMPI
 					const dest = stack.pop()
-					const cond = stack.pop()
+					const cond = opcode === 0x56 ? 1n : stack.pop()
 					if (dest === undefined || cond === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "JUMPI: stack underflow" }))
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack underflow` }))
 					}
-					gasUsed += 10n
+					gasUsed += gasCost
 					if (cond === 0n) {
 						pc++
 						break
 					}
 					if (dest >= BigInt(bytecode.length) || !validJumpDests.has(Number(dest))) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "JUMPI: invalid jump destination" }))
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: invalid jump destination` }))
 					}
 					pc = Number(dest)
+					break
+				}
+
+				case 0x58: // PC
+				case 0x59: {
+					// MSIZE
+					stack.push(opcode === 0x58 ? BigInt(pc) : activeWords * 32n)
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
+				case 0x5a: {
+					// GAS observes the budget after paying for this instruction.
+					gasUsed += gasCost
+					if (gasUsed > gasLimit) return yield* Effect.fail(new WasmExecutionError({ message: "Out of gas" }))
+					stack.push(BigInt.asUintN(256, gasLimit - gasUsed))
+					pc++
 					break
 				}
 
@@ -734,16 +945,32 @@ const runMiniEvm = (
 					break
 				}
 
-				case 0x60: {
-					// PUSH1
-					pc++
-					const val = bytecode[pc]
-					if (val === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "PUSH1: unexpected end of bytecode" }))
+				case 0x5c: {
+					// TLOAD
+					const slot = stack.pop()
+					if (slot === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "TLOAD: stack underflow" }))
 					}
-					stack.push(BigInt(val))
+					stack.push(transient?.get(slot) ?? 0n)
 					pc++
-					gasUsed += 3n
+					gasUsed += gasCost
+					break
+				}
+
+				case 0x5d: {
+					// TSTORE
+					const slot = stack.pop()
+					const value = stack.pop()
+					if (slot === undefined || value === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "TSTORE: stack underflow" }))
+					}
+					if (value === 0n) transient?.delete(slot)
+					else {
+						transient ??= new Map<bigint, bigint>()
+						transient.set(slot, value)
+					}
+					pc++
+					gasUsed += gasCost
 					break
 				}
 
@@ -753,7 +980,7 @@ const runMiniEvm = (
 				case 0xa3:
 				case 0xa4: {
 					// LOG0..LOG4 (reported to the caller, not persisted)
-					const cost = emitLog(opcode, stack, memory, logs, params.address)
+					const cost = emitLog(opcode, stack, memory, logs, params.address, touchMemory)
 					if (typeof cost === "string") {
 						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
 					}
@@ -762,38 +989,73 @@ const runMiniEvm = (
 					break
 				}
 
-				case 0xf3: {
-					// RETURN
-					const retOffset = stack.pop()
-					const retSize = stack.pop()
-					if (retOffset === undefined || retSize === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "RETURN: stack underflow" }))
+				case 0xf3:
+				case 0xfd: {
+					const offset = stack.pop()
+					const size = stack.pop()
+					if (offset === undefined || size === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack underflow` }))
 					}
-					const start = Number(retOffset)
-					const end = start + Number(retSize)
-					const output = new Uint8Array(memory.buffer.slice(start, end))
+					if (size > BigInt(memory.length)) {
+						return yield* Effect.fail(new WasmExecutionError({ message: `${name}: output too large` }))
+					}
+					touchMemory(offset, size)
+					// Both halts bypass the gas check at the bottom of the loop.
+					if (gasUsed > gasLimit) return yield* Effect.fail(new WasmExecutionError({ message: "Out of gas" }))
+					// Unwritten memory reads as zero, including past the end of our buffer.
+					const output = new Uint8Array(Number(size))
+					if (offset < BigInt(memory.length)) {
+						output.set(memory.subarray(Number(offset), Number(offset + size)))
+					}
+					if (opcode === 0xfd) return { success: false, output, gasUsed }
 					return { success: true, output, gasUsed, ...storageWritesOf(storage, params.address), ...logsOf(logs) }
 				}
 
-				case 0xfd: {
-					// REVERT — same as RETURN but success=false
-					const revOffset = stack.pop()
-					const revSize = stack.pop()
-					if (revOffset === undefined || revSize === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "REVERT: stack underflow" }))
+				default: {
+					const binary = binaryOps[opcode]
+					if (binary) {
+						const a = stack.pop()
+						const b = stack.pop()
+						if (a === undefined || b === undefined) {
+							return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack underflow` }))
+						}
+						stack.push(binary(a, b))
+					} else if (opcode >= 0x5f && opcode <= 0x7f) {
+						const width = opcode - 0x5f
+						if (pc + width >= bytecode.length) {
+							return yield* Effect.fail(new WasmExecutionError({ message: `${name}: unexpected end of bytecode` }))
+						}
+						stack.push(bytesToBigint(bytecode.subarray(pc + 1, pc + 1 + width)))
+						pc += width
+					} else if (opcode >= 0x80 && opcode <= 0x9f) {
+						const depth = (opcode & 0x0f) + 1
+						const swap = opcode >= 0x90
+						const index = stack.length - depth - (swap ? 1 : 0)
+						const value = stack[index]
+						const top = stack.at(-1)
+						if (value === undefined || top === undefined) {
+							return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack underflow` }))
+						}
+						if (swap) {
+							stack[index] = top
+							stack[stack.length - 1] = value
+						} else {
+							stack.push(value)
+						}
+					} else {
+						return yield* Effect.fail(
+							new WasmExecutionError({ message: `Unsupported opcode: 0x${opcode.toString(16).padStart(2, "0")}` }),
+						)
 					}
-					const revStart = Number(revOffset)
-					const revEnd = revStart + Number(revSize)
-					const revOutput = new Uint8Array(memory.buffer.slice(revStart, revEnd))
-					return { success: false, output: revOutput, gasUsed }
+					pc++
+					gasUsed += gasCost
+					break
 				}
-
-				default:
-					return yield* Effect.fail(
-						new WasmExecutionError({ message: `Unsupported opcode: 0x${opcode.toString(16).padStart(2, "0")}` }),
-					)
 			}
 
+			if (stack.length > 1024) {
+				return yield* Effect.fail(new WasmExecutionError({ message: `${name}: stack overflow` }))
+			}
 			if (gasUsed > gasLimit) {
 				return yield* Effect.fail(new WasmExecutionError({ message: "Out of gas" }))
 			}
@@ -809,291 +1071,13 @@ const runMiniEvm = (
 		}
 	})
 
-// ---------------------------------------------------------------------------
-// Mini EVM interpreter with tracing — collects StructLog entries
-// ---------------------------------------------------------------------------
-
-/**
- * Same as runMiniEvm but records a StructLog entry before each opcode.
- * Used to implement executeWithTrace in the test double.
- */
 const runMiniEvmWithTrace = (
 	params: ExecuteParams,
 	callbacks?: HostCallbacks,
 ): Effect.Effect<ExecuteTraceResult, WasmExecutionError> =>
-	Effect.gen(function* () {
-		const { bytecode } = params
-		const stack: bigint[] = []
-		const memory = new Uint8Array(4096)
-		// Slot → value written by SSTORE during this execution
-		const storage = new Map<bigint, bigint>()
-		const logs: ExecutionLog[] = []
-		const validJumpDests = collectValidJumpDests(bytecode)
+	Effect.suspend(() => {
 		const structLogs: StructLog[] = []
-		let pc = 0
-		let gasUsed = 0n
-		const gasLimit = params.gas ?? 10_000_000n
-
-		/** Snapshot the current stack as 64-char padded hex strings. */
-		const snapshotStack = (): readonly string[] => stack.map(formatStackEntry)
-
-		/** Record a StructLog entry for the current opcode before executing it. */
-		const recordLog = (opcode: number): void => {
-			// LOG pops the offset first, then the size.
-			const gasCost =
-				opcode >= 0xa0 && opcode <= 0xa4 ? logGasCost(opcode, stack.at(-2) ?? 0n) : (OPCODE_GAS_COSTS[opcode] ?? 0n)
-			structLogs.push({
-				pc,
-				op: OPCODE_NAMES[opcode] ?? `UNKNOWN(0x${opcode.toString(16)})`,
-				gas: gasLimit - gasUsed,
-				gasCost,
-				depth: 1,
-				stack: snapshotStack(),
-				memory: [],
-				storage: {},
-			})
-		}
-
-		while (pc < bytecode.length) {
-			const opcode = bytecode[pc]
-
-			if (opcode === undefined) break
-
-			// Record trace entry BEFORE executing the opcode
-			recordLog(opcode)
-
-			switch (opcode) {
-				case 0x00: {
-					// STOP
-					return {
-						success: true,
-						output: new Uint8Array(0),
-						gasUsed,
-						structLogs,
-						...storageWritesOf(storage, params.address),
-						...logsOf(logs),
-					}
-				}
-
-				case 0x31: {
-					// BALANCE
-					const addr = stack.pop()
-					if (addr === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "BALANCE: stack underflow" }))
-					}
-					const addrBytes = bigintToAddress(addr)
-					if (callbacks?.onBalanceRead) {
-						const balanceBytes = yield* callbacks.onBalanceRead(addrBytes)
-						stack.push(bytesToBigint(balanceBytes))
-					} else {
-						stack.push(0n)
-					}
-					pc++
-					gasUsed += 100n
-					break
-				}
-
-				case 0x39: {
-					// CODECOPY
-					const cost = codeCopy(stack, memory, bytecode)
-					if (typeof cost === "string") {
-						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
-					}
-					pc++
-					gasUsed += cost
-					break
-				}
-
-				case 0x51: {
-					// MLOAD
-					const mloadOffset = stack.pop()
-					if (mloadOffset === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "MLOAD: stack underflow" }))
-					}
-					const off = Number(mloadOffset)
-					const word = new Uint8Array(memory.buffer.slice(off, off + 32))
-					stack.push(bytesToBigint(word))
-					pc++
-					gasUsed += 3n
-					break
-				}
-
-				case 0x52: {
-					// MSTORE
-					const mstoreOffset = stack.pop()
-					const mstoreValue = stack.pop()
-					if (mstoreOffset === undefined || mstoreValue === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "MSTORE: stack underflow" }))
-					}
-					const valueBytes = bigintToBytes32(mstoreValue)
-					memory.set(valueBytes, Number(mstoreOffset))
-					pc++
-					gasUsed += 3n
-					break
-				}
-
-				case 0x54: {
-					// SLOAD
-					const slot = stack.pop()
-					if (slot === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "SLOAD: stack underflow" }))
-					}
-					const slotBytes = bigintToBytes32(slot)
-					const written = storage.get(slot)
-					if (written !== undefined) {
-						stack.push(written)
-					} else if (callbacks?.onStorageRead) {
-						const storageValue = yield* callbacks.onStorageRead(params.address ?? new Uint8Array(20), slotBytes)
-						stack.push(bytesToBigint(storageValue))
-					} else {
-						stack.push(0n)
-					}
-					pc++
-					gasUsed += 2100n
-					break
-				}
-
-				case 0x01: {
-					// ADD
-					const a = stack.pop()
-					const b = stack.pop()
-					if (a === undefined || b === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "ADD: stack underflow" }))
-					}
-					stack.push((a + b) % WORD)
-					pc++
-					gasUsed += 3n
-					break
-				}
-
-				case 0x36: {
-					// CALLDATASIZE
-					stack.push(BigInt(params.calldata?.length ?? 0))
-					pc++
-					gasUsed += 2n
-					break
-				}
-
-				case 0x55: {
-					// SSTORE (flat 20k gas; written slots are reported, not persisted)
-					const slot = stack.pop()
-					const value = stack.pop()
-					if (slot === undefined || value === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "SSTORE: stack underflow" }))
-					}
-					storage.set(slot, value)
-					pc++
-					gasUsed += 20000n
-					break
-				}
-
-				case 0x57: {
-					// JUMPI
-					const dest = stack.pop()
-					const cond = stack.pop()
-					if (dest === undefined || cond === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "JUMPI: stack underflow" }))
-					}
-					gasUsed += 10n
-					if (cond === 0n) {
-						pc++
-						break
-					}
-					if (dest >= BigInt(bytecode.length) || !validJumpDests.has(Number(dest))) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "JUMPI: invalid jump destination" }))
-					}
-					pc = Number(dest)
-					break
-				}
-
-				case 0x5b: {
-					// JUMPDEST
-					pc++
-					gasUsed += 1n
-					break
-				}
-
-				case 0x60: {
-					// PUSH1
-					pc++
-					const val = bytecode[pc]
-					if (val === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "PUSH1: unexpected end of bytecode" }))
-					}
-					stack.push(BigInt(val))
-					pc++
-					gasUsed += 3n
-					break
-				}
-
-				case 0xa0:
-				case 0xa1:
-				case 0xa2:
-				case 0xa3:
-				case 0xa4: {
-					// LOG0..LOG4 (reported to the caller, not persisted)
-					const cost = emitLog(opcode, stack, memory, logs, params.address)
-					if (typeof cost === "string") {
-						return yield* Effect.fail(new WasmExecutionError({ message: cost }))
-					}
-					pc++
-					gasUsed += cost
-					break
-				}
-
-				case 0xf3: {
-					// RETURN
-					const retOffset = stack.pop()
-					const retSize = stack.pop()
-					if (retOffset === undefined || retSize === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "RETURN: stack underflow" }))
-					}
-					const start = Number(retOffset)
-					const end = start + Number(retSize)
-					const output = new Uint8Array(memory.buffer.slice(start, end))
-					return {
-						success: true,
-						output,
-						gasUsed,
-						structLogs,
-						...storageWritesOf(storage, params.address),
-						...logsOf(logs),
-					}
-				}
-
-				case 0xfd: {
-					// REVERT — same as RETURN but success=false
-					const revOffset = stack.pop()
-					const revSize = stack.pop()
-					if (revOffset === undefined || revSize === undefined) {
-						return yield* Effect.fail(new WasmExecutionError({ message: "REVERT: stack underflow" }))
-					}
-					const revStart = Number(revOffset)
-					const revEnd = revStart + Number(revSize)
-					const revOutput = new Uint8Array(memory.buffer.slice(revStart, revEnd))
-					return { success: false, output: revOutput, gasUsed, structLogs }
-				}
-
-				default:
-					return yield* Effect.fail(
-						new WasmExecutionError({ message: `Unsupported opcode: 0x${opcode.toString(16).padStart(2, "0")}` }),
-					)
-			}
-
-			if (gasUsed > gasLimit) {
-				return yield* Effect.fail(new WasmExecutionError({ message: "Out of gas" }))
-			}
-		}
-
-		// Fell off end of bytecode — implicit STOP
-		return {
-			success: true,
-			output: new Uint8Array(0),
-			gasUsed,
-			structLogs,
-			...storageWritesOf(storage, params.address),
-			...logsOf(logs),
-		}
+		return runMiniEvm(params, callbacks, structLogs).pipe(Effect.map((result) => ({ ...result, structLogs })))
 	})
 
 // ---------------------------------------------------------------------------
@@ -1102,9 +1086,8 @@ const runMiniEvmWithTrace = (
 
 /**
  * Test layer using a pure TypeScript mini EVM interpreter.
- * No WASM binary required. Supports STOP, ADD, BALANCE (async), CALLDATASIZE,
- * CODECOPY, MLOAD, MSTORE, SLOAD (async), SSTORE, JUMPI, JUMPDEST, PUSH1,
- * LOG0..LOG4, RETURN, and REVERT.
+ * No WASM binary required. Includes Solidity dispatch, storage and logs.
+ * The interpreter is partial and does not model full transaction gas.
  */
 export const EvmWasmTest: Layer.Layer<EvmWasmService, never, never> = Layer.scoped(
 	EvmWasmService,
@@ -1123,9 +1106,7 @@ export const EvmWasmTest: Layer.Layer<EvmWasmService, never, never> = Layer.scop
  * Create a test layer that tracks whether cleanup was called.
  * Used for verifying acquireRelease lifecycle semantics.
  */
-export const makeEvmWasmTestWithCleanup = (tracker: {
-	cleaned: boolean
-}): Layer.Layer<EvmWasmService, never, never> =>
+export const makeEvmWasmTestWithCleanup = (tracker: { cleaned: boolean }): Layer.Layer<EvmWasmService, never, never> =>
 	Layer.scoped(
 		EvmWasmService,
 		Effect.gen(function* () {

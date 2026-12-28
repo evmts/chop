@@ -1,11 +1,11 @@
 // EVM-specific JSON-RPC procedures (evm_* methods).
 
 import { Effect, Ref } from "effect"
-import { mineHandler, setAutomineHandler, setIntervalMiningHandler } from "../handlers/mine.js"
+import { mineConfiguredBlocks, setAutomineHandler, setIntervalMiningHandler } from "../handlers/mine.js"
 import { revertHandler, snapshotHandler } from "../handlers/snapshot.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { wrapErrors } from "./errors.js"
-import { type Procedure, bigintToHex } from "./eth.js"
+import { InvalidParamsError, wrapErrors } from "./errors.js"
+import { bigintToHex, type Procedure } from "./eth.js"
 
 // ---------------------------------------------------------------------------
 // Procedures
@@ -22,32 +22,7 @@ export const evmMine =
 	(_params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				// Read nodeConfig overrides
-				const baseFeePerGas = yield* Ref.get(node.nodeConfig.nextBlockBaseFeePerGas)
-				const gasLimit = yield* Ref.get(node.nodeConfig.blockGasLimit)
-				const nextBlockTimestamp = yield* Ref.get(node.nodeConfig.nextBlockTimestamp)
-				const timeOffset = yield* Ref.get(node.nodeConfig.timeOffset)
-				const blockTimestampInterval = yield* Ref.get(node.nodeConfig.blockTimestampInterval)
-
-				yield* mineHandler(node)({
-					blockCount: 1,
-					options: {
-						...(baseFeePerGas !== undefined ? { baseFeePerGas } : {}),
-						...(gasLimit !== undefined ? { gasLimit } : {}),
-						...(nextBlockTimestamp !== undefined ? { nextBlockTimestamp } : {}),
-						...(timeOffset !== 0n ? { timeOffset } : {}),
-						...(blockTimestampInterval !== undefined ? { blockTimestampInterval } : {}),
-					},
-				})
-
-				// Consume one-shot overrides
-				if (baseFeePerGas !== undefined) {
-					yield* Ref.set(node.nodeConfig.nextBlockBaseFeePerGas, undefined)
-				}
-				if (nextBlockTimestamp !== undefined) {
-					yield* Ref.set(node.nodeConfig.nextBlockTimestamp, undefined)
-				}
-
+				yield* mineConfiguredBlocks(node)
 				return "0x0"
 			}),
 		)
@@ -75,14 +50,22 @@ export const evmSetAutomine =
  */
 export const evmSetIntervalMining =
 	(node: TevmNodeShape): Procedure =>
-	(params) =>
-		wrapErrors(
-			Effect.gen(function* () {
-				const intervalMs = Number(params[0])
-				yield* setIntervalMiningHandler(node)(intervalMs)
-				return "true"
-			}),
-		)
+	(params) => {
+		const raw = params[0]
+		const intervalMs = typeof raw === "string" && /^(?:[0-9]+|0x[0-9a-f]+)$/i.test(raw) ? Number(raw) : raw
+		// Larger delays overflow the platform timer and would mine almost continuously.
+		if (
+			typeof intervalMs !== "number" ||
+			!Number.isInteger(intervalMs) ||
+			intervalMs < 0 ||
+			intervalMs > 2_147_483_647
+		) {
+			return Effect.fail(
+				new InvalidParamsError({ message: "Expected a mining interval of 0 to 2147483647 milliseconds" }),
+			)
+		}
+		return wrapErrors(setIntervalMiningHandler(node)(intervalMs).pipe(Effect.as("true")))
+	}
 
 /**
  * evm_snapshot → take a snapshot of the current state.

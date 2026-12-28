@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { expect } from "vitest"
-import { type Account, EMPTY_ACCOUNT, accountEquals, isEmptyAccount } from "./account.js"
+import { type Account, accountEquals, EMPTY_ACCOUNT, isEmptyAccount } from "./account.js"
 
 // ---------------------------------------------------------------------------
 // EMPTY_ACCOUNT

@@ -7,6 +7,7 @@
 
 import { Effect } from "effect"
 import type { Block } from "../../blockchain/block-store.js"
+import { mineConfiguredBlocks } from "../../handlers/mine.js"
 import type { TevmNodeShape } from "../../node/index.js"
 
 // ---------------------------------------------------------------------------
@@ -82,4 +83,4 @@ export const getBlocksData = (node: TevmNodeShape): Effect.Effect<BlocksViewData
  *
  * @param node - The TevmNode facade.
  */
-export const mineBlock = (node: TevmNodeShape): Effect.Effect<readonly Block[]> => node.mining.mine(1)
+export const mineBlock = (node: TevmNodeShape): Effect.Effect<readonly Block[]> => mineConfiguredBlocks(node)

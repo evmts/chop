@@ -2,32 +2,32 @@
 
 import { Context, Data, Effect, Layer } from "effect"
 import type { Block } from "../blockchain/block-store.js"
-import { BlockStoreLive, BlockchainLive, BlockchainService } from "../blockchain/index.js"
 import type { BlockchainApi } from "../blockchain/index.js"
+import { BlockchainLive, BlockchainService, BlockStoreLive } from "../blockchain/index.js"
 import { hexToBytes } from "../evm/conversions.js"
 import type { WasmLoadError } from "../evm/errors.js"
-import { HostAdapterLive, HostAdapterService } from "../evm/host-adapter.js"
 import type { HostAdapterShape } from "../evm/host-adapter.js"
-import { ReleaseSpecLive, ReleaseSpecService } from "../evm/release-spec.js"
+import { HostAdapterLive, HostAdapterService } from "../evm/host-adapter.js"
 import type { ReleaseSpecShape } from "../evm/release-spec.js"
-import { EvmWasmLive, EvmWasmService, EvmWasmTest } from "../evm/wasm.js"
+import { ReleaseSpecLive, ReleaseSpecService } from "../evm/release-spec.js"
 import type { EvmWasmShape } from "../evm/wasm.js"
+import { EvmWasmLive, EvmWasmService, EvmWasmTest } from "../evm/wasm.js"
 import { JournalLive } from "../state/journal.js"
 import { WorldStateLive } from "../state/world-state.js"
-import { type TestAccount, fundAccounts, generateTestAccounts, getTestAccounts } from "./accounts.js"
+import { fundAccounts, generateTestAccounts, getTestAccounts, type TestAccount } from "./accounts.js"
 import { type FilterManagerApi, makeFilterManager } from "./filter-manager.js"
 import type { ForkDataError } from "./fork/errors.js"
 import { resolveForkConfig } from "./fork/fork-config.js"
 import { ForkWorldStateLive } from "./fork/fork-state.js"
 import { HttpTransportLive, HttpTransportService } from "./fork/http-transport.js"
 import { type ImpersonationManagerApi, makeImpersonationManager } from "./impersonation-manager.js"
-import { MiningService, MiningServiceLive } from "./mining.js"
 import type { MiningServiceApi } from "./mining.js"
+import { MiningService, MiningServiceLive, syntheticBlockHash } from "./mining.js"
 import type { NodeConfig } from "./node-config.js"
 import { makeNodeConfig } from "./node-config.js"
-import { type SnapshotManagerApi, makeSnapshotManager } from "./snapshot-manager.js"
-import { TxPoolLive, TxPoolService } from "./tx-pool.js"
+import { makeSnapshotManager, type SnapshotManagerApi } from "./snapshot-manager.js"
 import type { TxPoolApi } from "./tx-pool.js"
+import { TxPoolLive, TxPoolService } from "./tx-pool.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -41,6 +41,8 @@ export interface TevmNodeShape {
 	readonly hostAdapter: HostAdapterShape
 	/** Blockchain service (chain head, block storage). */
 	readonly blockchain: BlockchainApi
+	/** Earliest stored height on a fork, including a fork at block zero. */
+	readonly forkBlockNumber?: bigint
 	/** Hardfork feature flags. */
 	readonly releaseSpec: ReleaseSpecShape
 	/** Transaction pool (pending transactions and receipts). */
@@ -64,6 +66,8 @@ export interface TevmNodeShape {
 	readonly stateLock: Effect.Semaphore
 	/** Replace the funded local accounts and invalidate existing snapshots. */
 	readonly regenerateAccounts: () => Effect.Effect<void, AccountRegenerationError>
+	/** Restore the initial chain and fund the current development accounts. The caller holds stateLock. */
+	readonly reset: () => Effect.Effect<void>
 	/** Mutable node configuration (gas, coinbase, timestamps, etc.). */
 	readonly nodeConfig: NodeConfig
 }
@@ -109,7 +113,7 @@ export class TevmNodeService extends Context.Tag("TevmNode")<TevmNodeService, Te
 
 const TevmNodeLive = (
 	options: NodeOptions = {},
-	isFork = false,
+	forkBlockNumber?: bigint,
 ): Layer.Layer<
 	TevmNodeService,
 	never,
@@ -126,11 +130,12 @@ const TevmNodeLive = (
 			const mining = yield* MiningService
 			const chainId = options.chainId ?? 31337n
 
-			// Initialize genesis block
+			// Fork state is pinned to this height. Earlier headers are not stored locally.
+			const firstHeight = forkBlockNumber ?? 0n
 			const genesisBlock: Block = {
-				hash: `0x${"00".repeat(31)}01`,
+				hash: syntheticBlockHash(firstHeight),
 				parentHash: `0x${"00".repeat(32)}`,
-				number: 0n,
+				number: firstHeight,
 				timestamp: BigInt(Math.floor(Date.now() / 1000)),
 				gasLimit: 30_000_000n,
 				gasUsed: 0n,
@@ -141,14 +146,26 @@ const TevmNodeLive = (
 				Effect.catchTag("GenesisError", (e) => Effect.die(e)), // Should never fail on fresh node
 			)
 
+			const filterManager = makeFilterManager()
+
 			// Create snapshot manager
-			const snapshotManager = makeSnapshotManager(hostAdapter)
+			const snapshotManager = makeSnapshotManager(
+				hostAdapter,
+				Effect.gen(function* () {
+					const restoreBlocks = yield* blockchain.checkpoint()
+					const restoreTransactions = yield* txPool.checkpoint()
+					return Effect.gen(function* () {
+						yield* restoreBlocks
+						yield* restoreTransactions
+						// Mining may replace discarded blocks before the next poll.
+						const head = yield* blockchain.getHead().pipe(Effect.orDie)
+						filterManager.rewind(head.number)
+					})
+				}),
+			)
 
 			// Create impersonation manager
 			const impersonationManager = makeImpersonationManager()
-
-			// Create filter manager
-			const filterManager = makeFilterManager()
 
 			// Create mutable node configuration
 			const nodeConfig = yield* makeNodeConfig({ chainId })
@@ -158,11 +175,30 @@ const TevmNodeLive = (
 			yield* fundAccounts(hostAdapter, accounts)
 			const stateLock = yield* Effect.makeSemaphore(1)
 
+			// These checkpoints can be reused. Restoring them rebuilds fresh indexes each time.
+			const restoreGenesis = yield* blockchain.checkpoint()
+			const restoreEmptyPool = yield* txPool.checkpoint()
+			const reset = () =>
+				Effect.uninterruptible(
+					Effect.gen(function* () {
+						// Join the last scheduled block before discarding its chain.
+						yield* mining.setAutomine(true)
+						yield* snapshotManager.invalidate()
+						yield* restoreGenesis
+						yield* restoreEmptyPool
+						yield* hostAdapter.clearState()
+						yield* fundAccounts(hostAdapter, accounts)
+						yield* nodeConfig.reset()
+						yield* impersonationManager.clear()
+						filterManager.clear()
+					}),
+				)
+
 			const regenerateAccounts = () =>
 				stateLock.withPermits(1)(
 					Effect.uninterruptible(
 						Effect.gen(function* () {
-							if (isFork) {
+							if (forkBlockNumber !== undefined) {
 								return yield* Effect.fail(
 									new AccountRegenerationError({
 										message: "Account regeneration is available on local nodes only",
@@ -190,15 +226,17 @@ const TevmNodeLive = (
 				blockchain,
 				releaseSpec,
 				txPool,
-				mining,
+				mining: { ...mining, setIntervalMining: (ms) => mining.setIntervalMining(ms, nodeConfig) },
 				snapshotManager,
 				impersonationManager,
 				filterManager,
 				chainId,
+				...(forkBlockNumber !== undefined ? { forkBlockNumber } : {}),
 				get accounts() {
 					return accounts
 				},
 				stateLock,
+				reset,
 				regenerateAccounts,
 				nodeConfig,
 			} satisfies TevmNodeShape
@@ -296,7 +334,7 @@ export const TevmNode = {
 				...(options.wasmPath !== undefined ? { wasmPath: options.wasmPath } : {}),
 			}
 
-			return TevmNodeLive(nodeOpts, true).pipe(
+			return TevmNodeLive(nodeOpts, config.blockNumber).pipe(
 				Layer.provide(forkSharedSubLayers(nodeOpts, config.blockNumber)),
 				Layer.provide(transportLayer),
 				Layer.provide(EvmWasmLive(options.wasmPath, options.hardfork)),
@@ -333,7 +371,7 @@ export const TevmNode = {
 				...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
 			}
 
-			return TevmNodeLive(nodeOpts, true).pipe(
+			return TevmNodeLive(nodeOpts, config.blockNumber).pipe(
 				Layer.provide(forkSharedSubLayers(nodeOpts, config.blockNumber)),
 				Layer.provide(transportLayer),
 				Layer.provide(EvmWasmTest),
@@ -348,7 +386,7 @@ export const TevmNode = {
 		options: NodeOptions & { readonly blockNumber: bigint },
 		transportLayer: Layer.Layer<HttpTransportService>,
 	): Layer.Layer<TevmNodeService> =>
-		TevmNodeLive(options, true).pipe(
+		TevmNodeLive(options, options.blockNumber).pipe(
 			Layer.provide(forkSharedSubLayers(options, options.blockNumber)),
 			Layer.provide(transportLayer),
 			Layer.provide(EvmWasmTest),
@@ -360,16 +398,16 @@ export const TevmNode = {
 // ---------------------------------------------------------------------------
 
 export { NodeInitError } from "./errors.js"
+export type { FilterManagerApi } from "./filter-manager.js"
+export { ForkDataError, ForkRpcError, TransportTimeoutError } from "./fork/errors.js"
+export type { ForkConfig, ForkOptions } from "./fork/fork-config.js"
+export { ForkConfigFromRpc, ForkConfigService, ForkConfigStatic } from "./fork/fork-config.js"
+export type { HttpTransportApi } from "./fork/http-transport.js"
+export { HttpTransportLive, HttpTransportService } from "./fork/http-transport.js"
+export type { ImpersonationManagerApi } from "./impersonation-manager.js"
+export type { BlockBuildOptions, MiningMode, MiningServiceApi } from "./mining.js"
+export { MiningService, MiningServiceLive } from "./mining.js"
 export type { NodeConfig } from "./node-config.js"
 export { makeNodeConfig } from "./node-config.js"
-export type { FilterManagerApi } from "./filter-manager.js"
-export type { ImpersonationManagerApi } from "./impersonation-manager.js"
-export { MiningService, MiningServiceLive } from "./mining.js"
-export type { MiningMode, MiningServiceApi, BlockBuildOptions } from "./mining.js"
-export { UnknownSnapshotError } from "./snapshot-manager.js"
 export type { SnapshotManagerApi } from "./snapshot-manager.js"
-export { ForkRpcError, ForkDataError, TransportTimeoutError } from "./fork/errors.js"
-export { HttpTransportService, HttpTransportLive } from "./fork/http-transport.js"
-export type { HttpTransportApi } from "./fork/http-transport.js"
-export { ForkConfigService, ForkConfigFromRpc, ForkConfigStatic } from "./fork/fork-config.js"
-export type { ForkConfig, ForkOptions } from "./fork/fork-config.js"
+export { UnknownSnapshotError } from "./snapshot-manager.js"

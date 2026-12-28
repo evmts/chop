@@ -227,3 +227,23 @@ describe("BlockStoreService — orphan tracking", () => {
 		}).pipe(Effect.provide(TestLayer)),
 	)
 })
+
+it.effect("checkpoint restores orphan membership and overwritten canonical blocks on each reuse", () =>
+	Effect.gen(function* () {
+		const store = yield* BlockStoreService
+		const block = makeBlock()
+		yield* store.putBlock(block)
+		yield* store.setCanonical(block.number, block.hash)
+		yield* store.addOrphan("0x11")
+		const restore = yield* store.checkpoint()
+		for (const hash of ["0x22", "0x33"]) {
+			yield* store.removeOrphan("0x11")
+			yield* store.addOrphan(hash)
+			yield* store.putBlock({ ...block, timestamp: block.timestamp + 1n })
+			yield* store.setCanonical(block.number, hash)
+			yield* restore
+			expect(yield* store.getOrphans()).toEqual(["0x11"])
+			expect(yield* store.getBlockByNumber(block.number)).toEqual(block)
+		}
+	}).pipe(Effect.provide(TestLayer)),
+)

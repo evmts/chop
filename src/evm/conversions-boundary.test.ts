@@ -2,7 +2,7 @@
  * Boundary condition tests for evm/conversions.ts.
  *
  * Covers:
- * - hexToBytes with invalid hex characters (NaN from parseInt)
+ * - hexToBytes rejects invalid digits throughout the input
  * - hexToBytes with uppercase/mixed case
  * - hexToBytes with very long input
  * - bigintToBytes32 overflow (> 256 bits)
@@ -12,19 +12,18 @@
 
 import { describe, expect, it } from "vitest"
 import { bigintToBytes32, bytesToBigint, bytesToHex, hexToBytes } from "./conversions.js"
+import { ConversionError } from "./errors.js"
 
 // ---------------------------------------------------------------------------
 // hexToBytes — boundary conditions
 // ---------------------------------------------------------------------------
 
 describe("hexToBytes — boundary conditions", () => {
-	it("produces NaN bytes for invalid hex characters (gg)", () => {
-		// parseInt("gg", 16) returns NaN, Number.parseInt returns NaN → 0 via Uint8Array
-		const bytes = hexToBytes("0xgggg")
-		// Uint8Array will clamp NaN to 0
-		expect(bytes.length).toBe(2)
-		expect(bytes[0]).toBe(0) // NaN → 0
-		expect(bytes[1]).toBe(0) // NaN → 0
+	it("rejects malformed byte pairs instead of silently returning zeroes", () => {
+		for (const hex of ["0xgggg", "0x001z", "00g1ff"]) {
+			expect(() => hexToBytes(hex)).toThrow(ConversionError)
+		}
+		expect(hexToBytes("0x0000")).toEqual(new Uint8Array([0, 0]))
 	})
 
 	it("handles uppercase hex correctly", () => {

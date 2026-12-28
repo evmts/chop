@@ -1,12 +1,10 @@
 {
-	"$schema": "https://biomejs.dev/schemas/1.9.0/schema.json",
-	"organizeImports": {
-		"enabled": true
-	},
+	"$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+	"assist": { "actions": { "source": { "organizeImports": "on" } } },
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"recommended": true,
+			"preset": "recommended",
 			"complexity": {
 				"noExcessiveCognitiveComplexity": {
 					"level": "warn",
@@ -21,14 +19,12 @@
 			"style": {
 				"noNonNullAssertion": "warn",
 				"useConst": "error",
-				"useTemplate": "error"
+				"useTemplate": "error",
+				"noRestrictedImports": "off"
 			},
 			"suspicious": {
 				"noExplicitAny": "warn",
 				"noConfusingVoidType": "off"
-			},
-			"nursery": {
-				"noRestrictedImports": "off"
 			}
 		}
 	},
@@ -56,7 +52,15 @@
 		}
 	},
 	"files": {
-		"include": ["src/**", "bin/**", "tests/**/*.test.ts"],
-		"ignore": ["dist/**", "node_modules/**", "wasm/**", "**/*.zig", "*.md"]
+		"includes": [
+			"**/src/**",
+			"**/bin/**",
+			"**/tests/**/*.test.ts",
+			"!**/dist/**",
+			"!**/node_modules/**",
+			"!**/wasm/**",
+			"!**/*.zig",
+			"!**/*.md"
+		]
 	}
 }

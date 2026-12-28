@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
-import { TABS, TAB_COUNT } from "./tabs.js"
+import { TAB_COUNT, TABS } from "./tabs.js"
 
 describe("tabs", () => {
 	it.effect("has exactly 9 tabs", () =>

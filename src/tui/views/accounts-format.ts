@@ -11,7 +11,7 @@ import { DRACULA, SEMANTIC } from "../theme.js"
 // Re-exports from dashboard-format for convenience
 // ---------------------------------------------------------------------------
 
-export { truncateAddress, formatWei } from "./dashboard-format.js"
+export { formatWei, truncateAddress } from "./dashboard-format.js"
 
 // ---------------------------------------------------------------------------
 // Types

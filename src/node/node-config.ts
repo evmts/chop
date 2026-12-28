@@ -9,6 +9,8 @@ import { Effect, Ref } from "effect"
 
 /** Mutable node configuration — used by anvil_set* and evm_* methods. */
 export interface NodeConfig {
+	/** Restore startup settings while preserving references held by callers. */
+	readonly reset: () => Effect.Effect<void>
 	/** Minimum gas price (for legacy tx pricing). Default: 0n (no minimum). */
 	readonly minGasPrice: Ref.Ref<bigint>
 	/** Next block's base fee per gas override. Undefined = auto-calculate from parent. */
@@ -41,18 +43,27 @@ export const makeNodeConfig = (options: {
 	readonly rpcUrl?: string
 }): Effect.Effect<NodeConfig> =>
 	Effect.gen(function* () {
-		const minGasPrice = yield* Ref.make<bigint>(0n)
-		const nextBlockBaseFeePerGas = yield* Ref.make<bigint | undefined>(undefined)
-		const coinbase = yield* Ref.make<string>(`0x${"00".repeat(20)}`)
-		const blockGasLimit = yield* Ref.make<bigint | undefined>(undefined)
-		const blockTimestampInterval = yield* Ref.make<bigint | undefined>(undefined)
-		const nextBlockTimestamp = yield* Ref.make<bigint | undefined>(undefined)
-		const timeOffset = yield* Ref.make<bigint>(0n)
-		const chainId = yield* Ref.make<bigint>(options.chainId)
-		const rpcUrl = yield* Ref.make<string | undefined>(options.rpcUrl)
-		const tracesEnabled = yield* Ref.make<boolean>(false)
+		const defaults: Effect.Effect<void>[] = []
+		const setting = <A>(initial: A) =>
+			Effect.gen(function* () {
+				const ref = yield* Ref.make(initial)
+				defaults.push(Ref.set(ref, initial))
+				return ref
+			})
+
+		const minGasPrice = yield* setting<bigint>(0n)
+		const nextBlockBaseFeePerGas = yield* setting<bigint | undefined>(undefined)
+		const coinbase = yield* setting<string>(`0x${"00".repeat(20)}`)
+		const blockGasLimit = yield* setting<bigint | undefined>(undefined)
+		const blockTimestampInterval = yield* setting<bigint | undefined>(undefined)
+		const nextBlockTimestamp = yield* setting<bigint | undefined>(undefined)
+		const timeOffset = yield* setting<bigint>(0n)
+		const chainId = yield* setting<bigint>(options.chainId)
+		const rpcUrl = yield* setting<string | undefined>(options.rpcUrl)
+		const tracesEnabled = yield* setting<boolean>(false)
 
 		return {
+			reset: () => Effect.all(defaults, { discard: true }),
 			minGasPrice,
 			nextBlockBaseFeePerGas,
 			coinbase,

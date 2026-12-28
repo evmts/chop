@@ -56,7 +56,14 @@ const handleSingleRequest =
 			return makeSuccessResponse(request.id, result)
 		}).pipe(
 			Effect.catchAll((error: RpcError) =>
-				Effect.succeed(makeErrorResponse(extractId(json), rpcErrorCode(error), rpcErrorMessage(error))),
+				Effect.succeed(
+					makeErrorResponse(
+						extractId(json),
+						rpcErrorCode(error),
+						rpcErrorMessage(error),
+						error._tag === "CallRevertedError" ? error.data : undefined,
+					),
+				),
 			),
 			// Catch defects (unexpected throws) to prevent server crashes
 			Effect.catchAllDefect((defect) =>
@@ -68,6 +75,22 @@ const handleSingleRequest =
 // Public API
 // ---------------------------------------------------------------------------
 
+export interface RpcCounts {
+	calls: number
+	errors: number
+}
+
+const serialize = (response: JsonRpcResponse | JsonRpcResponse[], counts?: RpcCounts, singleCalls = 1): string => {
+	if (counts) {
+		counts.calls = Array.isArray(response) ? response.length : singleCalls
+		counts.errors = 0
+		for (const item of Array.isArray(response) ? response : [response]) {
+			if ("error" in item) counts.errors++
+		}
+	}
+	return JSON.stringify(response)
+}
+
 /**
  * Handle a raw JSON-RPC request body string.
  * Supports both single and batch requests.
@@ -75,14 +98,14 @@ const handleSingleRequest =
  */
 export const handleRequest =
 	(node: TevmNodeShape) =>
-	(body: string): Effect.Effect<string> =>
+	(body: string, counts?: RpcCounts): Effect.Effect<string> =>
 		Effect.gen(function* () {
 			const parsed = yield* parseJson(body)
 
 			if (Array.isArray(parsed)) {
 				// Batch request
 				if (parsed.length === 0) {
-					return JSON.stringify(makeErrorResponse(null, -32600, "Invalid request: empty batch"))
+					return serialize(makeErrorResponse(null, -32600, "Invalid request: empty batch"), counts, 0)
 				}
 				// A batch that changes the node runs in order, so that its later reads see its earlier changes
 				const inOrder = parsed.some((item) => changesNode(item?.method))
@@ -90,14 +113,14 @@ export const handleRequest =
 					parsed.map((item: unknown) => handleSingleRequest(node)(item)),
 					{ concurrency: inOrder ? 1 : "unbounded" },
 				)
-				return JSON.stringify(responses)
+				return serialize(responses, counts)
 			}
 
 			// Single request
 			const response = yield* handleSingleRequest(node)(parsed)
-			return JSON.stringify(response)
+			return serialize(response, counts)
 		}).pipe(
 			Effect.catchAll((error: ParseError) =>
-				Effect.succeed(JSON.stringify(makeErrorResponse(null, rpcErrorCode(error), rpcErrorMessage(error)))),
+				Effect.succeed(serialize(makeErrorResponse(null, rpcErrorCode(error), rpcErrorMessage(error)), counts, 0)),
 			),
 		)

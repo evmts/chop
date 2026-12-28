@@ -24,6 +24,18 @@ export interface GetLogsParams {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
+/** Local blocks are immediately safe and final, as in getBlockByNumber.
+ * Pass an undefined head for an installed upper bound that moves with the chain. */
+export const logFilterBound = (tag: unknown, latest: bigint | undefined, earliest: bigint) => {
+	if (tag === undefined || tag === null) return undefined
+	if (tag === "latest" || tag === "pending" || tag === "safe" || tag === "finalized") return latest
+	if (tag === "earliest") return earliest
+	if (typeof tag === "string" && tag.trim() === "") throw new RangeError("Empty filter block tag")
+	const number = BigInt(tag as string)
+	if (number < 0n) throw new RangeError("Negative filter block number")
+	return number
+}
+
 /** Check if a log matches the address filter. */
 const matchesAddress = (log: ReceiptLog, address?: string | readonly string[]): boolean => {
 	if (!address) return true
@@ -93,20 +105,12 @@ export const getLogsHandler =
 				fromBlockNum = block.number
 				toBlockNum = block.number
 			} else {
-				fromBlockNum = params.fromBlock
-					? params.fromBlock === "latest" || params.fromBlock === "pending"
-						? head.number
-						: params.fromBlock === "earliest"
-							? 0n
-							: BigInt(params.fromBlock)
-					: head.number
-				toBlockNum = params.toBlock
-					? params.toBlock === "latest" || params.toBlock === "pending"
-						? head.number
-						: params.toBlock === "earliest"
-							? 0n
-							: BigInt(params.toBlock)
-					: head.number
+				const first = node.forkBlockNumber ?? 0n
+				const from = logFilterBound(params.fromBlock, head.number, first) ?? head.number
+				const to = logFilterBound(params.toBlock, head.number, first) ?? head.number
+				// Scan only the intersection with local history, even for explicit numeric ranges.
+				fromBlockNum = from < first ? first : from
+				toBlockNum = to > head.number ? head.number : to
 			}
 
 			// Collect logs from blocks in range
