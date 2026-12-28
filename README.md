@@ -366,3 +366,11 @@ Handlers are pure Effect programs that take parameters and return results. They 
 ## License
 
 MIT
+
+## In-memory blockchain
+
+Before initialization, `getHead` fails with `GenesisError`. Calling `initGenesis` sets the canonical block at height zero and makes it the head. A second call fails. After a sequential block is added, `getLatestBlock` returns the current head.
+
+The [blockchain tests](src/blockchain/blockchain.test.ts) exercise these transitions through the service. Run `bunx vitest run src/blockchain` from the repository root after installing dependencies.
+
+Update this guide when a [linked test](.smithers/doc-tests.json) changes. [How Smithers checks changes](https://github.com/smithersai/action/blob/201f5da6e2334d60b13ad220f33c391a5403cbab/docs/impact.md)
