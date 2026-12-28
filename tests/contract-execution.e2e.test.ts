@@ -262,6 +262,112 @@ describe("contract execution matches Anvil", { timeout: 60_000 }, () => {
 		await settled()
 	})
 
+	describe("named tracers", () => {
+		const names = [
+			"nested",
+			"create2",
+			"caught",
+			"uncaught",
+			"halts",
+			"invalid",
+			"pay",
+			"refund",
+			"delegated",
+			"destroyed",
+			"guarded",
+			"drained",
+			"precompiles",
+			"wide",
+		]
+		const tracers = [
+			{ tracer: "callTracer", tracerConfig: { withLog: true } },
+			{ tracer: "callTracer", tracerConfig: { onlyTopCall: true } },
+			// Anvil always lists accounts that were empty before. Geth and Chop do so on request.
+			{ tracer: "prestateTracer", tracerConfig: { includeEmpty: true } },
+			{ tracer: "prestateTracer", tracerConfig: { diffMode: true } },
+		]
+
+		/** Use Geth's names for errors, and skip the indexes, which Anvil also gives to logs that were rolled back. */
+		const geth = (key: string, value: unknown) =>
+			key === "index" ? undefined : key === "error" ? (errors.get(value) ?? value) : value
+		const errors = new Map<unknown, string>([
+			["StateChangeDuringStaticCall", "write protection"],
+			["StackUnderflow", "stack underflow"],
+			["CreateCollision", "contract address collision"],
+			["CreateContractStartingWithEF", "invalid code: must not begin with 0xef"],
+			["invalid opcode", "invalid opcode: opcode 0xc not defined"],
+		])
+		/** Leave out what the nodes report differently on purpose, and return the gas. */
+		const traced = async (node: typeof chop, method: string, params: readonly unknown[]) => {
+			const { gas, ...rest } = (await node.rpc(method, params)) as Record<string, Record<string, unknown>>
+			// Anvil keeps a selfdestruct below the top call even when only that call is wanted.
+			if (JSON.stringify(params).includes("onlyTopCall")) delete rest.calls
+			// Chop records no account for the block producer.
+			for (const accounts of [rest, rest.pre ?? {}, rest.post ?? {}]) delete accounts[`0x${"0".repeat(40)}`]
+			for (const [address, account] of Object.entries(rest.pre ?? {})) {
+				if (JSON.stringify(account) === '{"balance":"0x0"}') delete rest.pre?.[address]
+			}
+			return { gas: Number(gas), rest: JSON.parse(JSON.stringify(rest), geth) }
+		}
+
+		/** Trace a call and the same transaction on both nodes. */
+		const compare = async (tx: { to?: string; data: string }) => {
+			const [from] = (await chop.rpc("eth_accounts")) as string[]
+			for (const node of [chop, anvil]) {
+				await node.rpc("anvil_setBalance", [from, "0x3635c9adc5dea00000"])
+				await node.rpc("anvil_setNextBlockBaseFeePerGas", ["0x3b9aca00"])
+			}
+			const bytes = Buffer.from(tx.data.slice(2), "hex")
+			const words = tx.to ? 0 : 32_000 + 2 * Math.ceil(bytes.length / 32)
+			const intrinsic = bytes.reduce((sum, byte) => sum + (byte ? 16 : 4), 21_000 + words)
+			const check = async (method: string, gas: number, ours: readonly unknown[], theirs = ours) => {
+				for (const options of tracers) {
+					const [mine, reference] = await Promise.all([
+						traced(chop, method, [...ours, options]),
+						traced(anvil, method, [...theirs, options]),
+					])
+					expect.soft(mine.rest, `${tx.data} ${method} ${JSON.stringify(options)}`).toEqual(reference.rest)
+					if (options.tracer !== "callTracer") continue
+					// Like Geth, Chop reports the limit of the transaction. Anvil leaves out the intrinsic gas.
+					expect.soft(mine.gas).toBe(gas)
+					expect.soft(reference.gas).toBe(gas - intrinsic)
+				}
+			}
+			await check("debug_traceCall", 8_000_000, [{ from, ...tx, gas: "0x7a1200" }, "latest"])
+			const { hash, anvilHash } = await both({ ...tx, maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x1" })
+			await check("debug_traceTransaction", 5_000_000, [hash], [anvilHash])
+		}
+
+		it.each(names)("trace %s", (name) => compare({ to: workload, data: selector(name) }))
+
+		const beef = `73${"be".repeat(20)}`
+		const rich = `6f${"ff".repeat(16)}`
+		it.each([
+			["a refused transfer", `5f5f60045f${rich}${beef}61fffff15000`],
+			["a refused transfer with all gas", `5f5f60045f${rich}${beef}5af1`],
+			["a refused creation", `60205f${rich}f05000`],
+			["an undefined opcode", "0c"],
+			["a wrong jump", "600356"],
+			["an empty stack", "50"],
+			["a selfdestruct", `${beef}ff`],
+			["a static selfdestruct", "36600d575f5f60015f305afa005b5fff"],
+			["a call that runs out of gas", "366010575f5f60015f5f3061fffff1005b601056"],
+			["a creation that reverts", "625f5ffd5f526003601d5ff05000"],
+			["a creation that deploys 0xef", "6760ef5f5360015ff35f52600860185ff05000"],
+			["logs around a call", `5f5fa05f5f5f5f5f${beef}5af15f5fa000`],
+			["a callcode", `5f5f5f5f6001${beef}5af200`],
+		])("traces %s", async (_name, code) => {
+			const to = `0x${"c0de".repeat(10)}`
+			for (const node of [chop, anvil]) {
+				await node.rpc("anvil_setCode", [to, `0x${code}`])
+				await node.rpc("anvil_setBalance", [to, "0x5"])
+			}
+			await compare({ to, data: "0x" })
+		})
+
+		it.each(["0x60015f5560015ff3", "0x5f5ffd", "0x5fff"])("traces the creation %s", (data) => compare({ data }))
+	})
+
 	it("serves nested logs through eth_getLogs", async () => {
 		const filter = { fromBlock: "0x0", toBlock: "latest", topics: [selectorTopic("Transfer(address,address,uint256)")] }
 		const logs = (await chop.rpc("eth_getLogs", [filter])) as Receipt["logs"]

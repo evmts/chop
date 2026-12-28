@@ -18,7 +18,7 @@ import { serializeLog, serializeReceipt, serializeTransaction } from "./helpers.
 import { blockParam } from "./simulation-params.js"
 
 /** Find a block by tag, number, hash or EIP-1898 object. */
-const findBlock = (
+export const findBlock = (
 	node: TevmNodeShape,
 	value: unknown,
 ): Effect.Effect<Block | null, HandlerError | InvalidParamsError> =>

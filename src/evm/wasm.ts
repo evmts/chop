@@ -1,5 +1,6 @@
 import { hash as keccak256 } from "@tevm/voltaire/Keccak256"
 import { Context, Effect, Layer, type Scope } from "effect"
+import type { CallFrame } from "./call-tracer.js"
 import { bigintToBytes32, bytesToBigint } from "./conversions.js"
 import { WasmExecutionError, WasmLoadError } from "./errors.js"
 import { OPCODE_GAS_COSTS, OPCODE_NAMES, type StructLog } from "./trace-types.js"
@@ -53,6 +54,8 @@ export interface ExecuteParams {
 	readonly accessList?: AccessList
 	/** Report the accounts and slots the code accessed. */
 	readonly recordAccess?: boolean
+	/** Report the tree of calls the code made. */
+	readonly recordCalls?: boolean
 }
 
 /** Result of EVM execution. */
@@ -84,6 +87,8 @@ export interface ExecuteResult {
 	readonly accountWrites?: readonly AccountWrite[]
 	/** With `recordAccess`, storage slots by account, both as 0x hex. Leaves out accounts that start warm. */
 	readonly accessed?: ReadonlyMap<string, ReadonlySet<string>>
+	/** With `recordCalls`, the outermost call, which holds the others. */
+	readonly call?: CallFrame
 }
 
 /** Log entry emitted by LOG0..LOG4 during execution. */

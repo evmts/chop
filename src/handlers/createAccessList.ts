@@ -1,5 +1,6 @@
 import { Effect } from "effect"
 import { bytesToHex, hexToBytes } from "../evm/conversions.js"
+import { chargedGas } from "../evm/intrinsic-gas.js"
 import type { AccessList } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import type { CallParams } from "./call.js"
@@ -60,13 +61,9 @@ export const createAccessListHandler =
 				const { result, standard, minimum } = yield* trial({ accessList, recordAccess: true })
 				if (add(result.accessed ?? [])) continue
 
-				// EIP-3529 caps the refund at a fifth of the gas spent. The calldata floor applies after it.
-				const spent = standard + result.gasUsed
-				const refund = result.refund ?? 0n
-				const net = spent - (refund < spent / 5n ? refund : spent / 5n)
 				return {
 					accessList: list,
-					gasUsed: net < minimum ? minimum : net,
+					gasUsed: chargedGas({ standard, minimum }, result),
 					...(result.success ? {} : { error: result.halt ?? "execution reverted" }),
 				}
 			}

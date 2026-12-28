@@ -1,8 +1,9 @@
 import { Effect } from "effect"
 import type { Block } from "../blockchain/block-store.js"
+import type { BlockNotFoundError } from "../blockchain/errors.js"
 import type { TraceResult } from "../evm/trace-types.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { HandlerError } from "./errors.js"
+import { HandlerError, TransactionNotFoundError } from "./errors.js"
 import { traceTransactionHandler } from "./traceTransaction.js"
 
 // ---------------------------------------------------------------------------
@@ -30,31 +31,31 @@ export interface TraceBlockByHashParams {
 }
 
 // ---------------------------------------------------------------------------
-// Internal — shared trace-all-txs-in-block logic
+// Shared trace-all-txs-in-block logic
 // ---------------------------------------------------------------------------
 
-/**
- * Trace all transactions in a block.
- * Iterates over transactionHashes and delegates to traceTransactionHandler.
- */
-const traceBlockTransactions =
-	(node: TevmNodeShape) =>
-	(block: Block): Effect.Effect<readonly BlockTraceResult[], HandlerError> =>
-		Effect.gen(function* () {
-			const hashes = block.transactionHashes ?? []
-			const results: BlockTraceResult[] = []
-
-			for (const txHash of hashes) {
-				const result = yield* traceTransactionHandler(node)({ hash: txHash }).pipe(
-					Effect.catchTag("TransactionNotFoundError", (e) =>
-						Effect.fail(new HandlerError({ message: `Transaction ${e.hash} not found in pool` })),
-					),
-				)
-				results.push({ txHash, result })
-			}
-
-			return results
-		})
+/** Find a block and trace each of its transactions with `trace`. */
+export const traceEach = <A, E>(
+	find: Effect.Effect<Block, BlockNotFoundError>,
+	trace: (hash: string) => Effect.Effect<A, E>,
+): Effect.Effect<
+	readonly { readonly txHash: string; readonly result: A }[],
+	HandlerError | Exclude<E, E & TransactionNotFoundError>
+> =>
+	Effect.gen(function* () {
+		const block = yield* find.pipe(
+			Effect.mapError(({ identifier }) => new HandlerError({ message: `Block ${identifier} not found` })),
+		)
+		return yield* Effect.forEach(block.transactionHashes ?? [], (txHash) =>
+			trace(txHash).pipe(
+				Effect.map((result) => ({ txHash, result })),
+				Effect.catchIf(
+					(error): error is E & TransactionNotFoundError => error instanceof TransactionNotFoundError,
+					() => Effect.fail(new HandlerError({ message: `Transaction ${txHash} not found in pool` })),
+				),
+			),
+		)
+	})
 
 // ---------------------------------------------------------------------------
 // Handlers
@@ -70,17 +71,7 @@ const traceBlockTransactions =
 export const traceBlockByNumberHandler =
 	(node: TevmNodeShape) =>
 	(params: TraceBlockByNumberParams): Effect.Effect<readonly BlockTraceResult[], HandlerError> =>
-		Effect.gen(function* () {
-			const block = yield* node.blockchain
-				.getBlockByNumber(params.blockNumber)
-				.pipe(
-					Effect.catchTag("BlockNotFoundError", () =>
-						Effect.fail(new HandlerError({ message: `Block ${params.blockNumber} not found` })),
-					),
-				)
-
-			return yield* traceBlockTransactions(node)(block)
-		})
+		traceEach(node.blockchain.getBlockByNumber(params.blockNumber), (hash) => traceTransactionHandler(node)({ hash }))
 
 /**
  * Handler for debug_traceBlockByHash.
@@ -92,14 +83,4 @@ export const traceBlockByNumberHandler =
 export const traceBlockByHashHandler =
 	(node: TevmNodeShape) =>
 	(params: TraceBlockByHashParams): Effect.Effect<readonly BlockTraceResult[], HandlerError> =>
-		Effect.gen(function* () {
-			const block = yield* node.blockchain
-				.getBlock(params.blockHash)
-				.pipe(
-					Effect.catchTag("BlockNotFoundError", () =>
-						Effect.fail(new HandlerError({ message: `Block ${params.blockHash} not found` })),
-					),
-				)
-
-			return yield* traceBlockTransactions(node)(block)
-		})
+		traceEach(node.blockchain.getBlock(params.blockHash), (hash) => traceTransactionHandler(node)({ hash }))

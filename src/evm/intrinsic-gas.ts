@@ -129,3 +129,13 @@ export const intrinsicGasCosts = (params: IntrinsicGasParams, spec: ReleaseSpecS
 
 export const calculateIntrinsicGas = (params: IntrinsicGasParams, spec: ReleaseSpecShape): bigint =>
 	intrinsicGasCosts(params, spec).minimum
+
+/** Gas a transaction pays for. EIP-3529 caps the refund at a fifth of the gas spent. The calldata floor applies after it. */
+export const chargedGas = (
+	{ standard, minimum }: ReturnType<typeof intrinsicGasCosts>,
+	{ gasUsed, refund = 0n }: { readonly gasUsed: bigint; readonly refund?: bigint },
+): bigint => {
+	const spent = standard + gasUsed
+	const net = spent - (refund < spent / 5n ? refund : spent / 5n)
+	return net < minimum ? minimum : net
+}

@@ -8,6 +8,7 @@
 - `eth_sendRawTransaction` runs signed legacy, access-list and fee-market transactions, so wallets and scripts can use their own keys. It answered "not yet implemented" before. Blob and set-code transactions are rejected.
 - `eth_createAccessList` returns the accounts and storage slots a transaction touches and the gas it uses with that list. `eth_sendTransaction`, `eth_call`, `eth_estimateGas` and `debug_traceCall` apply an `accessList`. They ignored it before.
 - `personal_sign`, `eth_sign`, `eth_signTypedData_v4` and `eth_signTransaction` sign with the development accounts, so permits, sign-in messages and offline transactions work. Signatures match Anvil's.
+- `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlockByNumber` and `debug_traceBlockByHash` support `callTracer` and `prestateTracer`, and reject other tracers. They ignored the `tracer` option before and returned opcode steps. The block methods also accept block tags
 - New methods: `eth_getBlockReceipts`, `eth_getRawTransactionByHash`, `eth_getFilterLogs`, `eth_syncing`, `eth_blobBaseFee`, `eth_getUncleCountByBlockNumber`, `eth_getUncleCountByBlockHash`, `txpool_status`, `txpool_content`, `txpool_inspect`, `anvil_addBalance`, `anvil_getAutomine`, `anvil_getIntervalMining`, `anvil_setTime`, `evm_setTime` and `evm_setAccountNonce`.
 - `eth_call`, `eth_estimateGas`, `eth_createAccessList` and `debug_traceCall` apply state overrides (`balance`, `nonce`, `code`, `state`, `stateDiff`) and block overrides. A field they cannot apply fails the request. They ignored overrides before.
 

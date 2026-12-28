@@ -1,15 +1,19 @@
 import { Effect } from "effect"
 import {
-	traceBlockByHashHandler,
-	traceBlockByNumberHandler,
+	HandlerError,
 	traceCallHandler,
+	traceCallTree,
+	traceEach,
 	traceTransactionHandler,
+	traceTransactionTree,
 } from "../handlers/index.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { wrapErrors } from "./errors.js"
 import type { Procedure } from "./eth.js"
 import { bigintToHex, callParams } from "./eth.js"
+import { findBlock } from "./eth-reads.js"
 import { blockParam, overrideParams } from "./simulation-params.js"
+import { tracerParam } from "./tracers.js"
 
 // ---------------------------------------------------------------------------
 // Serialization helpers
@@ -52,53 +56,49 @@ export const debugTraceCall =
 		wrapErrors(
 			Effect.gen(function* () {
 				const { stateOverrides, blockOverrides } = (params[2] ?? {}) as Record<string, unknown>
-				const result = yield* traceCallHandler(node)({
+				const report = yield* tracerParam(params[2])
+				const call = {
 					...(yield* callParams(params[0])),
 					...(yield* blockParam(params[1])),
 					...(yield* overrideParams(stateOverrides, blockOverrides)),
-				})
-				return serializeTraceResult(result)
+				}
+				return report
+					? report(yield* traceCallTree(node)(call))
+					: serializeTraceResult(yield* traceCallHandler(node)(call))
 			}),
 		)
 
-/** debug_traceTransaction → trace result object with structLogs. */
+/** Trace one transaction with the tracer that `options` names. */
+const transactionTrace = (node: TevmNodeShape, options: unknown) =>
+	Effect.map(
+		tracerParam(options),
+		(report) => (hash: string) =>
+			report
+				? Effect.map(traceTransactionTree(node)(hash), report)
+				: Effect.map(traceTransactionHandler(node)({ hash }), serializeTraceResult),
+	)
+
+/** debug_traceTransaction → trace result object with structLogs, or the result of the named tracer. */
 export const debugTraceTransaction =
 	(node: TevmNodeShape): Procedure =>
 	(params) =>
+		wrapErrors(Effect.flatMap(transactionTrace(node, params[1]), (trace) => trace(params[0] as string)))
+
+/** Trace every transaction of a block, which a number, tag or hash selects. */
+const blockTrace =
+	(node: TevmNodeShape): Procedure =>
+	([block, options]) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const hash = params[0] as string
-				const result = yield* traceTransactionHandler(node)({ hash })
-				return serializeTraceResult(result)
+				const trace = yield* transactionTrace(node, options)
+				const found = yield* findBlock(node, block)
+				if (!found) return yield* Effect.fail(new HandlerError({ message: `Block ${String(block)} not found` }))
+				return yield* traceEach(node.blockchain.getBlock(found.hash), trace)
 			}),
 		)
 
 /** debug_traceBlockByNumber → array of trace results (one per tx). */
-export const debugTraceBlockByNumber =
-	(node: TevmNodeShape): Procedure =>
-	(params) =>
-		wrapErrors(
-			Effect.gen(function* () {
-				const blockNumber = BigInt(params[0] as string)
-				const results = yield* traceBlockByNumberHandler(node)({ blockNumber })
-				return results.map((entry) => ({
-					txHash: entry.txHash,
-					result: serializeTraceResult(entry.result),
-				}))
-			}),
-		)
+export const debugTraceBlockByNumber = blockTrace
 
 /** debug_traceBlockByHash → array of trace results (one per tx). */
-export const debugTraceBlockByHash =
-	(node: TevmNodeShape): Procedure =>
-	(params) =>
-		wrapErrors(
-			Effect.gen(function* () {
-				const blockHash = params[0] as string
-				const results = yield* traceBlockByHashHandler(node)({ blockHash })
-				return results.map((entry) => ({
-					txHash: entry.txHash,
-					result: serializeTraceResult(entry.result),
-				}))
-			}),
-		)
+export const debugTraceBlockByHash = blockTrace

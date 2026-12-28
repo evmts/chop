@@ -2,6 +2,7 @@ import { type CustomCrypto, createCustomCommon, Mainnet } from "@ethereumjs/comm
 import type { InterpreterStep } from "@ethereumjs/evm"
 import { Address } from "@ethereumjs/util"
 import { Effect, Layer } from "effect"
+import { callRecorder } from "./call-tracer.js"
 import { bytesToBigint, bytesToHex, hexToBytes } from "./conversions.js"
 import { WasmExecutionError } from "./errors.js"
 import { HostState } from "./host-state.js"
@@ -158,6 +159,13 @@ export const EvmLive = (hardfork = "prague"): Layer.Layer<EvmWasmService> =>
 							: undefined
 						if (access) evm.events.on("step", access.record)
 						const accessed = access ? { accessed: access.accessed } : {}
+						const calls = params.recordCalls ? callRecorder() : undefined
+						if (calls) {
+							evm.events.on("beforeMessage", calls.enter)
+							evm.events.on("step", (step, done) => calls.step(step, done))
+							evm.events.on("log", ({ log: [address, topics, data] }) => calls.log({ address, topics, data }))
+							evm.events.on("afterMessage", calls.exit)
+						}
 						for (const { address, storageKeys } of params.accessList ?? []) {
 							evm.journal.addAlwaysWarmAddress(bytesToHex(address))
 							for (const key of storageKeys) evm.journal.addAlwaysWarmSlot(bytesToHex(address), bytesToHex(key))
@@ -190,6 +198,8 @@ export const EvmLive = (hardfork = "prague"): Layer.Layer<EvmWasmService> =>
 							},
 						})
 
+						const call = calls?.root()
+						const recorded = { ...accessed, ...(call ? { call } : {}) }
 						const { exceptionError, executionGasUsed: gasUsed, returnValue: output } = execResult
 						if (exceptionError) {
 							// A jump error ends with the code hash and position. Keep only the reason.
@@ -197,7 +207,7 @@ export const EvmLive = (hardfork = "prague"): Layer.Layer<EvmWasmService> =>
 							// The transfer itself was impossible, so no code ran. A nested shortfall never gets here.
 							if (reason === "insufficient balance") throw new Error("Insufficient balance for the transferred value")
 							const halt = reason === "revert" ? {} : { halt: reason }
-							return { success: false, output, gasUsed, reads: state.reads, ...halt, ...accessed }
+							return { success: false, output, gasUsed, reads: state.reads, ...halt, ...recorded }
 						}
 						// EIP-6780 removes a contract only in the transaction that created it.
 						for (const address of execResult.selfdestruct?.keys() ?? []) {
@@ -216,7 +226,7 @@ export const EvmLive = (hardfork = "prague"): Layer.Layer<EvmWasmService> =>
 								? {}
 								: { logs: logs.map(([address, topics, data]) => ({ address, topics, data })) }),
 							reads: state.reads,
-							...accessed,
+							...recorded,
 							...state.changes(),
 						}
 					}
