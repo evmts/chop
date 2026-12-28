@@ -1,8 +1,9 @@
 import { Effect } from "effect"
 import { bigintToBytes32, hexToBytes } from "../evm/conversions.js"
 import { frameBalances } from "../evm/host-adapter.js"
-import type { ExecuteParams } from "../evm/wasm.js"
+import type { BlockContext, ExecuteParams } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
+import { executionCallbacks, latestContext } from "./blockContext.js"
 import { HandlerError } from "./errors.js"
 
 // ---------------------------------------------------------------------------
@@ -21,6 +22,8 @@ export interface CallParams {
 	readonly value?: bigint
 	/** Gas limit. Defaults to 10_000_000. */
 	readonly gas?: bigint
+	/** Gas price in wei that GASPRICE reports. Defaults to 0. No fee is charged. */
+	readonly gasPrice?: bigint
 }
 
 /** Result of a call execution. */
@@ -46,6 +49,7 @@ const buildExecuteParams = (base: { bytecode: Uint8Array }, extras: CallParams):
 	...(extras.from ? { caller: hexToBytes(extras.from) } : {}),
 	...(extras.value !== undefined ? { value: bigintToBytes32(extras.value) } : {}),
 	...(extras.gas !== undefined ? { gas: extras.gas } : {}),
+	...(extras.gasPrice !== undefined ? { gasPrice: extras.gasPrice } : {}),
 	...(extras.to ? { address: hexToBytes(extras.to) } : {}),
 	...(extras.data && extras.to ? { calldata: hexToBytes(extras.data) } : {}),
 })
@@ -62,10 +66,11 @@ const buildExecuteParams = (base: { bytecode: Uint8Array }, extras: CallParams):
  * If `to` is omitted, uses `data` as raw bytecode directly.
  *
  * @param node - The TevmNode facade.
+ * @param block - Block to run in. Defaults to the latest block.
  * @returns A function that takes call params and returns the execution result.
  */
 export const callHandler =
-	(node: TevmNodeShape) =>
+	(node: TevmNodeShape, block?: BlockContext) =>
 	(params: CallParams): Effect.Effect<CallResult, HandlerError> =>
 		Effect.gen(function* () {
 			// Resolve bytecode: from deployed contract or raw data
@@ -92,9 +97,12 @@ export const callHandler =
 			}
 
 			// Execute once with resolved bytecode
-			const executeParams = buildExecuteParams({ bytecode }, params)
+			const executeParams = {
+				...buildExecuteParams({ bytecode }, params),
+				block: block ?? (yield* latestContext(node)),
+			}
 			const result = yield* node.evm
-				.executeAsync(executeParams, frameBalances(node.hostAdapter.hostCallbacks, executeParams))
+				.executeAsync(executeParams, frameBalances(executionCallbacks(node), executeParams))
 				.pipe(
 					Effect.catchTag("WasmExecutionError", (e) => Effect.fail(new HandlerError({ message: e.message, cause: e }))),
 				)

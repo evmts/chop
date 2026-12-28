@@ -12,7 +12,7 @@ import { setCodeHandler } from "../handlers/setCode.js"
 import { setNonceHandler } from "../handlers/setNonce.js"
 import { setStorageAtHandler } from "../handlers/setStorageAt.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { wrapErrors } from "./errors.js"
+import { InvalidParamsError, wrapErrors } from "./errors.js"
 import { bigintToHex, type Procedure, parseStorageSlot } from "./eth.js"
 
 // ---------------------------------------------------------------------------
@@ -256,14 +256,11 @@ export const anvilSetNextBlockBaseFeePerGas =
  */
 export const anvilSetCoinbase =
 	(node: TevmNodeShape): Procedure =>
-	(params) =>
-		wrapErrors(
-			Effect.gen(function* () {
-				const address = params[0] as string
-				yield* Ref.set(node.nodeConfig.coinbase, address)
-				return null
-			}),
-		)
+	([address]) =>
+		// Executing code reads this address, so a malformed one would fail every later transaction.
+		typeof address === "string" && /^0x[0-9a-fA-F]{40}$/.test(address)
+			? Ref.set(node.nodeConfig.coinbase, address).pipe(Effect.as(null))
+			: Effect.fail(new InvalidParamsError({ message: "Expected a 20-byte coinbase address" }))
 
 /**
  * anvil_setBlockGasLimit → set the block gas limit.

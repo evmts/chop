@@ -27,6 +27,13 @@ export interface BlockBuildOptions {
 	readonly timeOffset?: bigint
 	/** Fixed seconds between blocks (overrides wall-clock spacing). */
 	readonly blockTimestampInterval?: bigint
+	/** Block producer address. Defaults to the parent's. */
+	readonly coinbase?: string
+	/**
+	 * Clock reading in seconds, taken when the settings were captured. A transaction runs before
+	 * its block is built, so both must use one reading to agree on the timestamp.
+	 */
+	readonly wallClock?: bigint
 }
 
 /** Shape of the MiningService API. */
@@ -66,7 +73,10 @@ export const blockOptions = (config: NodeConfig): Effect.Effect<BlockBuildOption
 		const nextBlockTimestamp = yield* Ref.get(config.nextBlockTimestamp)
 		const timeOffset = yield* Ref.get(config.timeOffset)
 		const blockTimestampInterval = yield* Ref.get(config.blockTimestampInterval)
+		const coinbase = yield* Ref.get(config.coinbase)
 		return {
+			coinbase,
+			wallClock: BigInt(Math.floor(Date.now() / 1000)),
 			...(baseFeePerGas !== undefined ? { baseFeePerGas } : {}),
 			...(gasLimit !== undefined ? { gasLimit } : {}),
 			...(nextBlockTimestamp !== undefined ? { nextBlockTimestamp } : {}),
@@ -88,11 +98,27 @@ const computeTimestamp = (parent: Block, options: BlockBuildOptions, isFirstBloc
 	}
 
 	// 3. Wall-clock time + offset
-	const wallClock = BigInt(Math.floor(Date.now() / 1000))
+	const wallClock = options.wallClock ?? BigInt(Math.floor(Date.now() / 1000))
 	const offset = options.timeOffset ?? 0n
 	const adjusted = wallClock + offset
 	// Ensure timestamp is strictly increasing
 	return adjusted > parent.timestamp ? adjusted : parent.timestamp + 1n
+}
+
+/** Header fields that are fixed before any transaction in the block runs. */
+export type BlockHeader = Pick<Block, "number" | "timestamp" | "gasLimit" | "baseFeePerGas" | "coinbase">
+
+/** Header of the block after `parent`. Execution and block building both use it. */
+export const nextHeader = (parent: Block, options: BlockBuildOptions = {}, isFirstBlock = true): BlockHeader => {
+	const coinbase = options.coinbase ?? parent.coinbase
+	return {
+		number: parent.number + 1n,
+		timestamp: computeTimestamp(parent, options, isFirstBlock),
+		gasLimit: options.gasLimit ?? parent.gasLimit,
+		// The base fee override applies to one block.
+		baseFeePerGas: (isFirstBlock ? options.baseFeePerGas : undefined) ?? parent.baseFeePerGas,
+		...(coinbase !== undefined ? { coinbase } : {}),
+	}
 }
 
 /** Use the same height-based identifier for initial and subsequently mined headers. */
@@ -149,31 +175,16 @@ const selectTransactions = (pending: readonly PoolTransaction[], gasLimit: bigin
 const buildBlock = (
 	parent: Block,
 	pendingTxs: readonly PoolTransaction[],
-	blockNumber: bigint,
 	options: BlockBuildOptions = {},
 	isFirstBlock = true,
 ): { block: Block; includedTxs: readonly PoolTransaction[]; cumulativeGasUsed: bigint } => {
-	// Resolve gas limit: option > parent
-	const effectiveGasLimit = options.gasLimit ?? parent.gasLimit
-
-	const { includedTxs, cumulativeGasUsed } = selectTransactions(pendingTxs, effectiveGasLimit)
-
-	// Resolve base fee: option (first block only) > parent
-	const effectiveBaseFee =
-		isFirstBlock && options.baseFeePerGas !== undefined ? options.baseFeePerGas : parent.baseFeePerGas
-
-	// Compute timestamp
-	const blockTimestamp = computeTimestamp(parent, options, isFirstBlock)
-
-	const blockHash = syntheticBlockHash(blockNumber)
+	const header = nextHeader(parent, options, isFirstBlock)
+	const { includedTxs, cumulativeGasUsed } = selectTransactions(pendingTxs, header.gasLimit)
 	const block: Block = {
-		hash: blockHash,
+		...header,
+		hash: syntheticBlockHash(header.number),
 		parentHash: parent.hash,
-		number: blockNumber,
-		timestamp: blockTimestamp,
-		gasLimit: effectiveGasLimit,
 		gasUsed: cumulativeGasUsed,
-		baseFeePerGas: effectiveBaseFee,
 		transactionHashes: includedTxs.map((tx) => tx.hash),
 	}
 
@@ -209,9 +220,8 @@ export const MiningServiceLive: Layer.Layer<MiningService, never, BlockchainServ
 					// markMined removes included transactions. Retry any overflow with a fresh gas budget.
 					const pendingTxs = yield* txPool.getPendingTransactions()
 
-					const blockNumber = parent.number + 1n
-					const isFirstBlock = i === 0
-					const { block, includedTxs } = buildBlock(parent, pendingTxs, blockNumber, options, isFirstBlock)
+					const { block, includedTxs } = buildBlock(parent, pendingTxs, options, i === 0)
+					const blockNumber = block.number
 
 					// Store block in blockchain
 					yield* blockchain.putBlock(block)

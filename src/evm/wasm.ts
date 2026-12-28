@@ -8,6 +8,17 @@ import { OPCODE_GAS_COSTS, OPCODE_NAMES, type StructLog } from "./trace-types.js
 // Types
 // ---------------------------------------------------------------------------
 
+/** Header fields and chain ID that executing code can read. */
+export interface BlockContext {
+	readonly number: bigint
+	readonly timestamp: bigint
+	readonly gasLimit: bigint
+	readonly baseFee: bigint
+	/** Block producer address (20 bytes). */
+	readonly coinbase: Uint8Array
+	readonly chainId: bigint
+}
+
 /** Parameters for EVM bytecode execution. */
 export interface ExecuteParams {
 	/** EVM bytecode to execute. */
@@ -22,6 +33,10 @@ export interface ExecuteParams {
 	readonly calldata?: Uint8Array
 	/** Gas limit. Defaults to 10_000_000. */
 	readonly gas?: bigint
+	/** Block the code runs in. Every field reads as zero when omitted. The WASM adapter ignores it. */
+	readonly block?: BlockContext
+	/** Effective gas price in wei. Defaults to 0. The WASM adapter ignores it. */
+	readonly gasPrice?: bigint
 }
 
 /** Result of EVM execution. */
@@ -73,6 +88,8 @@ export interface HostCallbacks {
 	readonly onStorageRead?: (address: Uint8Array, slot: Uint8Array) => Effect.Effect<Uint8Array, WasmExecutionError>
 	/** Called when EVM needs an account balance. Returns 32-byte value. */
 	readonly onBalanceRead?: (address: Uint8Array) => Effect.Effect<Uint8Array, WasmExecutionError>
+	/** Called for BLOCKHASH within the previous 256 blocks. Returns the 32-byte hash. */
+	readonly onBlockHash?: (blockNumber: bigint) => Effect.Effect<Uint8Array, WasmExecutionError>
 }
 
 // ---------------------------------------------------------------------------
@@ -610,6 +627,21 @@ const binaryOps: Partial<Record<number, (a: bigint, b: bigint) => bigint>> = {
 	29: (shift, value) => BigInt.asUintN(256, BigInt.asIntN(256, value) >> (shift >= 255n ? 255n : shift)),
 }
 
+// Instructions that push one word from the block or transaction. PREVRANDAO matches the
+// zero mixHash of devnet headers. No transaction carries blobs, so every BLOBHASH index
+// is out of range and the blob base fee stays at its one-wei minimum.
+const environmentReads: Partial<Record<number, (params: ExecuteParams) => bigint>> = {
+	58: (params) => params.gasPrice ?? 0n,
+	65: (params) => (params.block ? bytesToBigint(params.block.coinbase) : 0n),
+	66: (params) => params.block?.timestamp ?? 0n,
+	67: (params) => params.block?.number ?? 0n,
+	68: () => 0n,
+	69: (params) => params.block?.gasLimit ?? 0n,
+	70: (params) => params.block?.chainId ?? 0n,
+	72: (params) => params.block?.baseFee ?? 0n,
+	74: () => 1n,
+}
+
 /** Execute the supported devnet subset. When requested, trace the same execution
  * before each instruction, with unchanged gas and state semantics. */
 const runMiniEvm = (
@@ -836,9 +868,24 @@ const runMiniEvm = (
 					break
 				}
 
+				case 0x40: {
+					// BLOCKHASH covers the 256 blocks before this one. Anything else reads as zero.
+					const requested = stack.pop()
+					if (requested === undefined) {
+						return yield* Effect.fail(new WasmExecutionError({ message: "BLOCKHASH: stack underflow" }))
+					}
+					const current = params.block?.number ?? 0n
+					const inWindow = requested < current && requested + 256n >= current
+					stack.push(inWindow && callbacks?.onBlockHash ? bytesToBigint(yield* callbacks.onBlockHash(requested)) : 0n)
+					pc++
+					gasUsed += gasCost
+					break
+				}
+
 				case 0x15:
 				case 0x19:
 				case 0x35:
+				case 0x49:
 				case 0x50: {
 					const top = stack.pop()
 					if (top === undefined) {
@@ -847,6 +894,7 @@ const runMiniEvm = (
 					if (opcode === 0x15) stack.push(BigInt(top === 0n))
 					if (opcode === 0x19) stack.push(BigInt.asUintN(256, ~top))
 					if (opcode === 0x35) stack.push(readWord(params.calldata, top))
+					if (opcode === 0x49) stack.push(0n)
 					// POP consumes the top without pushing a result.
 					pc++
 					gasUsed += gasCost
@@ -1013,7 +1061,11 @@ const runMiniEvm = (
 
 				default: {
 					const binary = binaryOps[opcode]
-					if (binary) {
+					const read = environmentReads[opcode]
+					if (read) {
+						// Overrides such as evm_setNextBlockTimestamp accept more than 256 bits.
+						stack.push(BigInt.asUintN(256, read(params)))
+					} else if (binary) {
 						const a = stack.pop()
 						const b = stack.pop()
 						if (a === undefined || b === undefined) {

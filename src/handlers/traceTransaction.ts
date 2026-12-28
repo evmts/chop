@@ -47,9 +47,12 @@ export const traceTransactionHandler =
 			// The pool reflects final fees and only successful transfers. Reconstruct
 			// this transaction's own deltas, without claiming a historical snapshot.
 			const unusedGas = tx.gasUsed === undefined ? 0n : tx.gas - tx.gasUsed
+			const gasPrice = tx.effectiveGasPrice ?? tx.gasPrice
 			const replay = {
 				outstandingValue: tx.status === 0 ? tx.value : 0n,
-				refundedGas: unusedGas * (tx.effectiveGasPrice ?? tx.gasPrice),
+				refundedGas: unusedGas * gasPrice,
+				gasPrice,
+				...(tx.blockContext !== undefined ? { block: tx.blockContext } : {}),
 			}
 			const result = yield* traceCallHandler(
 				node,

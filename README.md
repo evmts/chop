@@ -200,6 +200,22 @@ The devnet charges five gas for `SELFBALANCE`. It returns the same value as
 sees 12 wei during a call that sends it 5 wei from another account.
 A simulated call leaves the stored balance at 7 wei.
 
+Contracts can read `TIMESTAMP`, `NUMBER`, `CHAINID`, `BASEFEE`, `COINBASE`, `GASLIMIT` and `GASPRICE`,
+so timelocks and chain-bound signatures work. The values depend on how the code runs:
+
+| Request | Block the code sees |
+|---|---|
+| `eth_sendTransaction` with automatic mining | The block that includes the transaction |
+| `eth_sendTransaction` with manual or interval mining | The next block as configured when the transaction is sent. The mined timestamp can be later |
+| `eth_estimateGas` | The next block, including pending timestamp and base fee overrides |
+| `eth_call`, `debug_traceCall` | The latest block. Mine a block after `evm_increaseTime` to move its clock |
+| `debug_traceTransaction` | The values from the original execution, over current state |
+
+`anvil_setCoinbase` sets `COINBASE` and the `miner` field of later blocks. It does not credit fees to that address.
+`PREVRANDAO` and `BLOBHASH` return zero, and `BLOBBASEFEE` returns one.
+`BLOCKHASH` covers the previous 256 blocks. On a fork it fails for blocks before the starting height,
+because the node does not store them.
+
 The devnet supports `TLOAD` and `TSTORE` for temporary contract state.
 Each costs 100 gas. Each execution starts with zeroed transient slots, even
 when permanent storage has values at the same keys. A contract can read

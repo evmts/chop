@@ -1561,3 +1561,69 @@ describe("packaged MCP storage keys", () => {
 		await expect(client.readResource({ uri: `chop://account/${address}/storage/${slot}` })).rejects.toThrow()
 	})
 })
+
+it("releases a Solidity timelock after the chain clock passes and binds a digest to the chain", {
+	timeout: 60_000,
+}, async () => {
+	const solc = (await import("solc")).default
+	const input = {
+		language: "Solidity",
+		sources: {
+			"Timelock.sol": {
+				content: `${preamble} contract Timelock {
+					uint public immutable unlockTime = block.timestamp + 1 days;
+					uint public releasedAt;
+					function release() external { require(block.timestamp >= unlockTime, "locked"); releasedAt = block.number; }
+					function domain() external view returns (bytes32) { return keccak256(abi.encode(block.chainid, address(this))); }
+				}`,
+			},
+		},
+		settings: {
+			optimizer: { enabled: true, runs: 200 },
+			evmVersion: "shanghai",
+			metadata: { appendCBOR: false },
+			outputSelection: { "*": { "*": ["evm.bytecode.object", "evm.methodIdentifiers"] } },
+		},
+	}
+	const output = JSON.parse(solc.compile(JSON.stringify(input)))
+	expect((output.errors ?? []).filter((e: { severity: string }) => e.severity === "error")).toEqual([])
+	const { bytecode, methodIdentifiers } = output.contracts["Timelock.sol"].Timelock.evm
+
+	type Fields = Record<string, string>
+	const word = (value: bigint) => value.toString(16).padStart(64, "0")
+	const node = start(process.execPath, [cli, "node", "--port", "0", "--accounts", "1", "--chain-id", "4242"])
+	try {
+		const url = `http://${(await node.waitFor(/(127\.0\.0\.1:\d+)/))?.[1]}`
+		const [from] = (await rpc(url, "eth_accounts")) as string[]
+		const send = async (tx: Fields) => {
+			const hash = await rpc(url, "eth_sendTransaction", [{ from, ...tx }])
+			const receipt = (await rpc(url, "eth_getTransactionReceipt", [hash])) as Fields
+			const block = (await rpc(url, "eth_getBlockByNumber", [receipt.blockNumber, false])) as Fields
+			return { receipt, block }
+		}
+		const deployed = await send({ data: `0x${bytecode.object}` })
+		expect(deployed.receipt.status).toBe("0x1")
+		const to = String(deployed.receipt.contractAddress)
+		const read = async (name: string) =>
+			rpc(url, "eth_call", [{ to, data: `0x${methodIdentifiers[`${name}()`]}` }, "latest"])
+		const release = { to, data: `0x${methodIdentifiers["release()"]}` }
+
+		const unlockTime = BigInt(String(deployed.block.timestamp)) + 86_400n
+		expect(await read("unlockTime")).toBe(`0x${word(unlockTime)}`)
+		expect((await send(release)).receipt.status).toBe("0x0")
+		expect(await read("releasedAt")).toBe(`0x${word(0n)}`)
+
+		// Blocks mined within one second run slightly ahead of the wall clock, so leave a minute of margin.
+		await rpc(url, "evm_increaseTime", ["0x151bc"])
+		const released = await send(release)
+		expect(released.receipt.status).toBe("0x1")
+		expect(BigInt(String(released.block.timestamp))).toBeGreaterThanOrEqual(unlockTime)
+		expect(await read("releasedAt")).toBe(`0x${word(BigInt(String(released.block.number)))}`)
+
+		const preimage = `0x${word(4242n)}${to.slice(2).padStart(64, "0")}`
+		const digest = spawnSync(process.execPath, [cli, "keccak", preimage], { encoding: "utf8" })
+		expect(await read("domain")).toBe(digest.stdout.trim())
+	} finally {
+		await node.stop()
+	}
+})

@@ -2,8 +2,9 @@ import { Effect } from "effect"
 import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import { frameBalances } from "../evm/host-adapter.js"
 import type { TraceResult, TracerConfig } from "../evm/trace-types.js"
-import type { ExecuteParams } from "../evm/wasm.js"
+import type { BlockContext, ExecuteParams } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
+import { executionCallbacks, latestContext } from "./blockContext.js"
 import { HandlerError } from "./errors.js"
 
 // ---------------------------------------------------------------------------
@@ -22,8 +23,18 @@ export interface TraceCallParams {
 	readonly value?: bigint
 	/** Gas limit. Defaults to 10_000_000. */
 	readonly gas?: bigint
+	/** Gas price in wei that GASPRICE reports. Defaults to 0. No fee is charged. */
+	readonly gasPrice?: bigint
 	/** Optional tracer configuration. */
 	readonly tracerConfig?: TracerConfig
+}
+
+/** Values from the original execution of a transaction. */
+export interface TraceReplay {
+	readonly outstandingValue: bigint
+	readonly refundedGas: bigint
+	readonly gasPrice: bigint
+	readonly block?: BlockContext
 }
 
 // ---------------------------------------------------------------------------
@@ -39,6 +50,7 @@ const buildExecuteParams = (base: { bytecode: Uint8Array }, extras: TraceCallPar
 	...(extras.from ? { caller: hexToBytes(extras.from) } : {}),
 	...(extras.value !== undefined ? { value: bigintToBytes32(extras.value) } : {}),
 	...(extras.gas !== undefined ? { gas: extras.gas } : {}),
+	...(extras.gasPrice !== undefined ? { gasPrice: extras.gasPrice } : {}),
 	...(extras.to ? { address: hexToBytes(extras.to) } : {}),
 	...(extras.data && extras.to ? { calldata: hexToBytes(extras.data) } : {}),
 })
@@ -58,7 +70,7 @@ const buildExecuteParams = (base: { bytecode: Uint8Array }, extras: TraceCallPar
  * @returns A function that takes trace call params and returns the trace result.
  */
 export const traceCallHandler =
-	(node: TevmNodeShape, replay?: { outstandingValue: bigint; refundedGas: bigint }) =>
+	(node: TevmNodeShape, replay?: TraceReplay) =>
 	(params: TraceCallParams): Effect.Effect<TraceResult, HandlerError> =>
 		Effect.gen(function* () {
 			// Resolve bytecode: from deployed contract or raw data
@@ -90,10 +102,14 @@ export const traceCallHandler =
 			}
 
 			// Execute with tracing
-			const executeParams = buildExecuteParams({ bytecode }, params)
+			const executeParams = {
+				...buildExecuteParams({ bytecode }, params),
+				block: replay?.block ?? (yield* latestContext(node)),
+				...(replay ? { gasPrice: replay.gasPrice } : {}),
+			}
 			// Keep the original CALLVALUE, adjusting only outstanding balance deltas.
 			const frame = replay ? { ...executeParams, value: bigintToBytes32(replay.outstandingValue) } : executeParams
-			const callbacks = frameBalances(node.hostAdapter.hostCallbacks, frame, replay?.refundedGas)
+			const callbacks = frameBalances(executionCallbacks(node), frame, replay?.refundedGas)
 			const result = yield* node.evm
 				.executeWithTrace(executeParams, callbacks)
 				.pipe(

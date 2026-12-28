@@ -4,8 +4,10 @@ import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { ConversionError } from "../evm/errors.js"
 import { frameBalances } from "../evm/host-adapter.js"
 import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
-import type { ExecutionLog, StorageWrite } from "../evm/wasm.js"
+import type { BlockContext, ExecutionLog, StorageWrite } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
+import { nextHeader } from "../node/mining.js"
+import { contextFor, executionCallbacks } from "./blockContext.js"
 import {
 	HandlerError,
 	InsufficientBalanceError,
@@ -138,6 +140,8 @@ const executeTransaction = (
 		readonly value: bigint
 		readonly prepaidGas: bigint
 		readonly gas: bigint
+		readonly gasPrice: bigint
+		readonly block: BlockContext
 	},
 ): Effect.Effect<ExecutionOutcome | undefined, ConversionError> =>
 	Effect.gen(function* () {
@@ -169,10 +173,12 @@ const executeTransaction = (
 			address: target,
 			value: bigintToBytes32(tx.value),
 			gas: tx.gas,
+			gasPrice: tx.gasPrice,
+			block: tx.block,
 			...(isCreate ? {} : { calldata: tx.data }),
 		}
 		const result = yield* node.evm
-			.executeAsync(frame, frameBalances(node.hostAdapter.hostCallbacks, frame, tx.prepaidGas))
+			.executeAsync(frame, frameBalances(executionCallbacks(node), frame, tx.prepaidGas))
 			.pipe(Effect.option)
 
 		if (result._tag === "None") return halted
@@ -256,7 +262,10 @@ export const sendTransactionHandler =
 				.getHead()
 				.pipe(Effect.catchTag("GenesisError", () => Effect.die("Chain not initialized")))
 			const mode = yield* node.mining.getMode()
-			const options = mode === "auto" ? yield* configuredBlockOptions(node) : undefined
+			const settings = yield* configuredBlockOptions(node)
+			const options = mode === "auto" ? settings : undefined
+			// Without auto-mining the code still runs now, so it sees the next block as currently configured.
+			const blockContext = yield* contextFor(node, nextHeader(latestBlock, settings))
 			const baseFee = options?.baseFeePerGas ?? latestBlock.baseFeePerGas
 
 			// 4. Validate maxFeePerGas >= baseFee (reject underpriced EIP-1559 txs)
@@ -328,6 +337,8 @@ export const sendTransactionHandler =
 				value,
 				gas: gasLimit - standard,
 				prepaidGas: gasLimit * effectiveGasPrice,
+				gasPrice: effectiveGasPrice,
+				block: blockContext,
 			})
 			const standardGasUsed = standard + (execution?.gasUsed ?? 0n)
 			const gasUsed = standardGasUsed < minimum ? minimum : standardGasUsed
@@ -388,6 +399,7 @@ export const sendTransactionHandler =
 				effectiveGasPrice,
 				status: execution?.status ?? 1,
 				type: params.maxFeePerGas !== undefined ? 2 : 0,
+				blockContext,
 				...(deployed ? { contractAddress: deployed.address } : {}),
 				logs: (execution?.logs ?? []).map((log) => ({
 					address: bytesToHex(log.address),

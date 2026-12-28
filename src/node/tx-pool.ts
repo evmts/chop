@@ -2,6 +2,7 @@
 // Uses Context.Tag + Layer pattern matching BlockStoreLive().
 
 import { Context, Effect, Layer } from "effect"
+import type { BlockContext } from "../evm/wasm.js"
 import { TransactionNotFoundError } from "../handlers/errors.js"
 
 // ---------------------------------------------------------------------------
@@ -44,6 +45,8 @@ export interface PoolTransaction {
 	readonly contractAddress?: string
 	/** Logs emitted by a successful execution (block position is assigned during mining). */
 	readonly logs?: readonly Pick<ReceiptLog, "address" | "topics" | "data">[]
+	/** Block values the code read when it ran, so a trace replays the same execution. */
+	readonly blockContext?: BlockContext
 }
 
 /** Transaction receipt — generated after mining. */

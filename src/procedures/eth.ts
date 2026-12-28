@@ -97,6 +97,7 @@ export const ethCall =
 					...(yield* transactionData(callObj)),
 					...(callObj.value !== undefined ? { value: BigInt(callObj.value as string) } : {}),
 					...(callObj.gas !== undefined ? { gas: BigInt(callObj.gas as string) } : {}),
+					...(callObj.gasPrice !== undefined ? { gasPrice: BigInt(callObj.gasPrice as string) } : {}),
 				})
 			}),
 		).pipe(
@@ -326,6 +327,7 @@ export const ethEstimateGas =
 					...(yield* transactionData(callObj)),
 					...(callObj.value !== undefined ? { value: BigInt(callObj.value as string) } : {}),
 					...(callObj.gas !== undefined ? { gas: BigInt(callObj.gas as string) } : {}),
+					...(callObj.gasPrice !== undefined ? { gasPrice: BigInt(callObj.gasPrice as string) } : {}),
 				})
 				return bigintToHex(gas)
 			}),

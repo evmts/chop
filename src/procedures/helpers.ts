@@ -36,7 +36,7 @@ export const serializeBlock = (
 	transactionsRoot: ZERO_HASH,
 	stateRoot: ZERO_HASH,
 	receiptsRoot: ZERO_HASH,
-	miner: ZERO_ADDRESS,
+	miner: block.coinbase ?? ZERO_ADDRESS,
 	difficulty: "0x0",
 	totalDifficulty: "0x0",
 	extraData: "0x",
