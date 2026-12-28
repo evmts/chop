@@ -285,9 +285,9 @@ describe("ethGetProof", () => {
 	it.effect("returns stub proof structure", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const result = yield* ethGetProof(node)(["0x1234", [], "latest"])
+			const result = yield* ethGetProof(node)([`0x${"12".repeat(20)}`, [], "latest"])
 			const proof = result as Record<string, unknown>
-			expect(proof.address).toBe("0x1234")
+			expect(proof.address).toBe(`0x${"12".repeat(20)}`)
 			expect(proof.accountProof).toEqual([])
 			expect(proof.balance).toBe("0x0")
 			expect(proof.nonce).toBe("0x0")
@@ -385,7 +385,7 @@ describe("ethSendRawTransaction", () => {
 			const missing = yield* Effect.flip(ethSendRawTransaction(node)([{ from: "0x00" }]))
 			expect(missing._tag).toBe("InvalidParamsError")
 			const garbage = yield* Effect.flip(ethSendRawTransaction(node)(["0xf800..."]))
-			expect(garbage).toMatchObject({ _tag: "InternalError" })
+			expect(garbage).toMatchObject({ _tag: "InvalidParamsError" })
 			expect(garbage.message).toContain("Invalid signed transaction")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)

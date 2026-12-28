@@ -24,6 +24,8 @@
 - `debug_traceTransaction` replays the original execution against the state it read. Its `gas` matches the receipt, and a call step's `gasCost` includes the gas it forwards, as in Geth.
 - Calls and call traces use at most 50,000,000 gas. Estimates stay within the block gas limit, and `gas` in `eth_estimateGas` now covers the intrinsic cost.
 - A transaction with a `gas` value above the block gas limit is rejected before it runs.
+- A rejected transaction returns error -32003, and a wrong address, block tag, signer or signed transaction returns -32602. All of these returned -32603. Messages use the words that viem and ethers look for, such as `nonce too low`, and no longer start with the name of an internal type.
+- A call or an estimate that reverts names the reason: `execution reverted: nope`. A reverting `eth_estimateGas` returns code 3 with the revert data, so clients can decode custom errors. It returned -32603 without data before.
 - `eth_call` and `debug_traceCall` reject a transfer that the caller cannot fund, and reject malformed addresses.
 
 ### Fixed

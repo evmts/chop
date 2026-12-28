@@ -28,9 +28,9 @@ import {
 } from "../handlers/index.js"
 import type { TevmNodeShape } from "../node/index.js"
 import type { PoolTransaction } from "../node/tx-pool.js"
-import { CallRevertedError, type InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
+import { CallRevertedError, type ExecutionError, InvalidParamsError, wrapErrors } from "./errors.js"
 import { serializeBlock, serializeLog, serializeReceipt, serializeTransaction } from "./helpers.js"
-import { blockParam, overrideParams } from "./simulation-params.js"
+import { addressParam, blockParam, overrideParams } from "./simulation-params.js"
 
 // ---------------------------------------------------------------------------
 // Serialization helpers
@@ -59,7 +59,7 @@ export type ProcedureResult =
 	string | number | boolean | readonly string[] | readonly Record<string, unknown>[] | Record<string, unknown> | null
 export type Procedure = (
 	params: readonly unknown[],
-) => Effect.Effect<ProcedureResult, InternalError | CallRevertedError | InvalidParamsError>
+) => Effect.Effect<ProcedureResult, ExecutionError | InvalidParamsError>
 
 // ---------------------------------------------------------------------------
 // Procedures
@@ -144,8 +144,8 @@ export const callParams = (value: unknown): Effect.Effect<CallParams, InvalidPar
 	Effect.gen(function* () {
 		const call = (value ?? {}) as Record<string, unknown>
 		return {
-			...(typeof call.to === "string" ? { to: call.to } : {}),
-			...(typeof call.from === "string" ? { from: call.from } : {}),
+			...(call.to == null ? {} : { to: yield* addressParam(call.to, "to") }),
+			...(call.from == null ? {} : { from: yield* addressParam(call.from, "from") }),
 			...(yield* transactionData(call)),
 			...(call.value !== undefined ? { value: BigInt(call.value as string) } : {}),
 			...(call.gas !== undefined ? { gas: BigInt(call.gas as string) } : {}),
@@ -165,7 +165,7 @@ export const transactionParams = (
 	Effect.gen(function* () {
 		const tx = (value ?? {}) as Record<string, unknown>
 		const invalid = (message: string) => Effect.fail(new InvalidParamsError({ message }))
-		if (typeof tx.from !== "string") return yield* invalid("A transaction needs a from address")
+		const from = yield* addressParam(tx.from, "from")
 		const quantity = (name: string) =>
 			tx[name] == null
 				? Effect.succeed({})
@@ -191,8 +191,8 @@ export const transactionParams = (
 			return yield* invalid(`Transaction is for chain ${chainId}, but this node runs chain ${expected}`)
 		}
 		return {
-			from: tx.from,
-			...(typeof tx.to === "string" ? { to: tx.to } : {}),
+			from,
+			...(tx.to == null ? {} : { to: yield* addressParam(tx.to, "to") }),
 			...quantities,
 			...(type === undefined ? {} : { type: Number(type) }),
 			...(yield* transactionData(tx)),
@@ -228,7 +228,7 @@ export const ethGetBalance =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const address = params[0] as string
+				const address = yield* addressParam(params[0])
 				const balance = yield* getBalanceHandler(node)({ address, ...(yield* blockParam(params[1])) })
 				return bigintToHex(balance)
 			}),
@@ -240,7 +240,7 @@ export const ethGetCode =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const address = params[0] as string
+				const address = yield* addressParam(params[0])
 				const code = yield* getCodeHandler(node)({ address, ...(yield* blockParam(params[1])) })
 				return bytesToHex(code)
 			}),
@@ -252,7 +252,7 @@ export const ethGetStorageAt =
 	(params) =>
 		Effect.gen(function* () {
 			const slot = yield* parseStorageSlot(params[1])
-			const address = params[0] as string
+			const address = yield* addressParam(params[0])
 			const value = yield* wrapErrors(getStorageAtHandler(node)({ address, slot, ...(yield* blockParam(params[2])) }))
 			return bigintToHex32(value)
 		})
@@ -263,7 +263,7 @@ export const ethGetTransactionCount =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const address = params[0] as string
+				const address = yield* addressParam(params[0])
 				const nonce = yield* getTransactionCountHandler(node)({ address, ...(yield* blockParam(params[1])) })
 				return bigintToHex(nonce)
 			}),
@@ -322,6 +322,9 @@ export const ethGetBlockByNumber =
 		wrapErrors(
 			Effect.gen(function* () {
 				const blockTag = (params[0] as string) ?? "latest"
+				if (!/^(0x[0-9a-fA-F]{1,64}|latest|pending|safe|finalized|earliest)$/.test(blockTag)) {
+					return yield* Effect.fail(new InvalidParamsError({ message: `Invalid block tag: ${blockTag}` }))
+				}
 				const includeFullTxs = (params[1] as boolean) ?? false
 				const block = yield* getBlockByNumberHandler(node)({ blockTag, includeFullTxs })
 				if (!block) return null
@@ -532,7 +535,7 @@ export const ethGetProof =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const address = params[0] as string
+				const address = yield* addressParam(params[0])
 				const addrBytes = hexToBytes(address)
 				const account = yield* node.hostAdapter.getAccount(addrBytes)
 				return {
@@ -706,6 +709,9 @@ export const ethGetBlockTransactionCountByNumber =
 		wrapErrors(
 			Effect.gen(function* () {
 				const blockTag = (params[0] as string) ?? "latest"
+				if (!/^(0x[0-9a-fA-F]{1,64}|latest|pending|safe|finalized|earliest)$/.test(blockTag)) {
+					return yield* Effect.fail(new InvalidParamsError({ message: `Invalid block tag: ${blockTag}` }))
+				}
 				const block = yield* getBlockByNumberHandler(node)({ blockTag, includeFullTxs: false })
 				if (!block) return null
 				return bigintToHex(BigInt(block.transactionHashes?.length ?? 0))
@@ -741,6 +747,9 @@ export const ethGetTransactionByBlockNumberAndIndex =
 		wrapErrors(
 			Effect.gen(function* () {
 				const blockTag = (params[0] as string) ?? "latest"
+				if (!/^(0x[0-9a-fA-F]{1,64}|latest|pending|safe|finalized|earliest)$/.test(blockTag)) {
+					return yield* Effect.fail(new InvalidParamsError({ message: `Invalid block tag: ${blockTag}` }))
+				}
 				const index = Number(params[1] as string)
 				const block = yield* getBlockByNumberHandler(node)({ blockTag, includeFullTxs: false })
 				if (!block || !block.transactionHashes) return null

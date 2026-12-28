@@ -73,7 +73,7 @@ describe("estimateGasHandler", () => {
 			expect(yield* estimateGasHandler(node)({ to: outer, gas: estimate })).toBe(estimate)
 			yield* Effect.flip(estimateGasHandler(node)({ to: outer, gas: estimate - 1n }))
 			const tiny = yield* Effect.flip(estimateGasHandler(node)({ to: outer, gas: 20_000n }))
-			expect(tiny.message).toContain("below the intrinsic gas")
+			expect(tiny.message).toContain("gas required exceeds allowance")
 			// No estimate exceeds what a block accepts.
 			yield* Ref.set(node.nodeConfig.blockGasLimit, estimate)
 			expect(yield* estimateGasHandler(node)({ to: outer, gas: 2n * estimate })).toBe(estimate)

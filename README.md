@@ -171,7 +171,8 @@ The test suite sends the same Solidity workload to Chop and Anvil and requires e
 storage, balances and return data.
 
 - A failed transaction gets a receipt with status `0x0`. `REVERT` keeps the unspent gas. Any other failure uses all of it.
-- `eth_call` returns revert data in the error's `data` field with code 3.
+- `eth_call` and `eth_estimateGas` return revert data in the error's `data` field with code 3. The message includes the
+  reason if the contract gave one. A rejected transaction returns -32003, and an invalid parameter -32602.
 - `eth_estimateGas` returns the smallest gas limit that succeeds. That can exceed the gas used, because a call
   forwards at most 63/64 of the remaining gas and refunds arrive at the end. The search stays within the
   request's `gas` and the block gas limit.

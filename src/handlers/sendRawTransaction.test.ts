@@ -62,12 +62,14 @@ describe("sendRawTransactionHandler", () => {
 					return String("message" in error ? error.message : error)
 				})
 			expect(yield* rejection(10n)).toBe("nonce too low: expected 10, got 9")
-			expect(yield* rejection(9n, ETHER)).toMatch(/^insufficient balance/)
+			expect(yield* rejection(9n, ETHER)).toMatch(/^insufficient funds/)
 
 			// A signed gas price is a cap: 20 gwei cannot pay a base fee of 21 gwei.
 			const node = yield* TevmNodeService
 			yield* methodRouter(node)("anvil_setNextBlockBaseFeePerGas", ["0x4e3b29200"])
-			expect(yield* rejection(9n)).toBe("maxFeePerGas (20000000000) < baseFee (21000000000)")
+			expect(yield* rejection(9n)).toBe(
+				"max fee per gas less than block base fee: maxFeePerGas 20000000000, baseFee 21000000000",
+			)
 		}).pipe(onChainOne),
 	)
 

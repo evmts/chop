@@ -4,7 +4,7 @@
 import { Context, Effect, Layer } from "effect"
 import type { AccessList, ExecuteParams, HostReads } from "../evm/wasm.js"
 import type { Authorization, Delegations } from "../handlers/authorizations.js"
-import { HandlerError, TransactionNotFoundError } from "../handlers/errors.js"
+import { TransactionNotFoundError, TransactionRejectedError } from "../handlers/errors.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -146,7 +146,7 @@ export interface TxPoolApi {
 	 * Keep a transaction that has to wait for earlier nonces of its sender. It replaces one with the same nonce if it
 	 * pays more, and fails otherwise.
 	 */
-	readonly queueTransaction: (tx: PoolTransaction) => Effect.Effect<void, HandlerError>
+	readonly queueTransaction: (tx: PoolTransaction) => Effect.Effect<void, TransactionRejectedError>
 	/** Remove and return the queued transaction of a sender with this nonce. Drops those with an earlier one. */
 	readonly takeQueued: (from: string, nonce: bigint) => Effect.Effect<PoolTransaction | undefined>
 	/** Get all queued transactions. */
@@ -236,7 +236,7 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 					if (previous && previous.hash !== tx.hash) {
 						const pays = (price: (tx: PoolTransaction) => bigint) => price(tx) > price(previous)
 						if (!pays(maxFee) || !pays(maxTip)) {
-							return Effect.fail(new HandlerError({ message: "replacement transaction underpriced" }))
+							return Effect.fail(new TransactionRejectedError({ message: "replacement transaction underpriced" }))
 						}
 						remove(previous.hash)
 					}

@@ -155,7 +155,7 @@ describe("block values seen without a transaction", () => {
 			// Revert unless TIMESTAMP > 4,000,000,000.
 			const to = yield* deploy(node, initcode("63ee6b28004211600d575f5ffd5b00"))
 			const tx = { from: node.accounts[0]?.address, to }
-			expect((yield* Effect.flip(rpc(node, "eth_estimateGas", [tx])))._tag).toBe("InternalError")
+			expect((yield* Effect.flip(rpc(node, "eth_estimateGas", [tx])))._tag).toBe("CallRevertedError")
 			yield* rpc(node, "evm_setNextBlockTimestamp", ["0x12a05f200"])
 			const gas = yield* rpc(node, "eth_estimateGas", [tx])
 			const receipt = yield* rpc<Json>(node, "eth_getTransactionReceipt", [yield* send(node, { to, gas })])

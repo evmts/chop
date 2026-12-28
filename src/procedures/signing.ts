@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { hexToBytes } from "../evm/conversions.js"
 import { signMessageHandler, signTransactionHandler, signTypedDataHandler } from "../handlers/index.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { type InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
+import { type ExecutionError, InvalidParamsError, wrapErrors } from "./errors.js"
 import { type Procedure, transactionParams } from "./eth.js"
 
 const invalid = (message: string) => new InvalidParamsError({ message })
@@ -18,7 +18,7 @@ const signMessage = (
 	node: TevmNodeShape,
 	address: unknown,
 	message: unknown,
-): Effect.Effect<string, InternalError | InvalidParamsError> =>
+): Effect.Effect<string, ExecutionError | InvalidParamsError> =>
 	wrapErrors(
 		Effect.gen(function* () {
 			const from = yield* addressParam(address)

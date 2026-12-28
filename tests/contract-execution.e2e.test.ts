@@ -820,6 +820,58 @@ describe("state at a block matches Anvil", { timeout: 60_000 }, () => {
 		expect(await same("eth_getTransactionCount", from, "latest")).toBe(`0x${(nonce + 3).toString(16)}`)
 	})
 
+	it("fail with the codes and words that clients look for", async () => {
+		const [from, to] = (await same("eth_accounts")) as [string, string]
+		const [reverts, silent] = [`0x${"e1".repeat(20)}`, `0x${"e2".repeat(20)}`]
+		// Error(string) with "nope", copied to memory from offset 10.
+		const reason = `08c379a0${word(32).slice(2)}${word(4).slice(2)}${Buffer.from("nope").toString("hex").padEnd(64, "0")}`
+		for (const { rpc } of nodes) {
+			await rpc("anvil_setCode", [reverts, `0x6064600a5f3960645ffd${reason}`])
+			await rpc("anvil_setCode", [silent, "0x5f5ffd"])
+			await rpc("eth_sendTransaction", [{ from, to, value: "0x1" }])
+		}
+		const tx = { from, to, value: "0x1" }
+		const cases: [method: string, params: unknown[], words: string, code?: number][] = [
+			["eth_call", [{ to: reverts }, "latest"], "execution reverted: nope"],
+			["eth_estimateGas", [{ to: reverts }], "execution reverted: nope"],
+			["eth_call", [{ to: silent }, "latest"], "execution reverted"],
+			["eth_estimateGas", [{ to: silent }], "execution reverted"],
+			["eth_sendTransaction", [{ ...tx, value: `0x${"f".repeat(40)}` }], "insufficient funds"],
+			["eth_sendTransaction", [{ ...tx, nonce: "0x0" }], "nonce too low"],
+			[
+				"eth_sendTransaction",
+				[{ ...tx, maxFeePerGas: "0x1", maxPriorityFeePerGas: "0x1" }],
+				"max fee per gas less than block base fee",
+			],
+			[
+				"eth_sendTransaction",
+				[{ ...tx, maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x77359401" }],
+				"max priority fee per gas higher than max fee per gas",
+			],
+			// Anvil uses the generic -32000 here.
+			["eth_sendTransaction", [{ ...tx, gas: "0x10" }], "intrinsic gas too low", -32000],
+			["eth_sendTransaction", [{ ...tx, from: reverts }], ""],
+			["eth_sendRawTransaction", ["0x1234"], ""],
+			["eth_getBalance", ["0x12", "latest"], ""],
+			["eth_getBalance", [], ""],
+			["eth_getBlockByNumber", ["zz", false], ""],
+			["eth_nope", [], ""],
+		]
+		for (const [method, params, words, reference] of cases) {
+			const [ours, theirs] = await Promise.all(
+				nodes.map(
+					async ({ request }) =>
+						(await request(method, params)).error as { code: number; message: string; data?: unknown },
+				),
+			)
+			expect(theirs, method).toMatchObject({ code: reference ?? ours?.code })
+			expect(ours?.data, method).toEqual(theirs?.data)
+			for (const error of [ours, theirs]) expect(error?.message.toLowerCase()).toContain(words)
+			expect(ours?.message).not.toMatch(/^\w*Error/)
+			if (reference) expect(ours?.code).toBe(-32003)
+		}
+	})
+
 	describe("set-code transactions", () => {
 		// Stores the first word of its calldata in slot 0. Without calldata it returns the slot, and with one byte it reverts.
 		const wallet = `0x${"7a".repeat(20)}`

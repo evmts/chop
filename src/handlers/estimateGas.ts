@@ -1,12 +1,12 @@
 import { Effect } from "effect"
-import { hexToBytes } from "../evm/conversions.js"
+import { bytesToHex, hexToBytes } from "../evm/conversions.js"
 import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
 import type { ExecuteParams } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { warmList } from "./authorizations.js"
 import { simulationTarget } from "./blockContext.js"
 import { buildExecuteParams, type CallParams } from "./call.js"
-import { HandlerError, type UnknownBlockError } from "./errors.js"
+import { ExecutionRevertedError, HandlerError, TransactionRejectedError, type UnknownBlockError } from "./errors.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -54,7 +54,7 @@ export const prepareTrial = (node: TevmNodeShape, params: CallParams) =>
 				)
 				if (cap < minimum) {
 					return yield* Effect.fail(
-						new HandlerError({ message: `Gas limit ${cap} is below the intrinsic gas ${minimum}` }),
+						new TransactionRejectedError({ message: `gas required exceeds allowance (${cap})` }),
 					)
 				}
 				const limit = cap - standard
@@ -80,7 +80,9 @@ export const prepareTrial = (node: TevmNodeShape, params: CallParams) =>
  */
 export const estimateGasHandler =
 	(node: TevmNodeShape) =>
-	(params: EstimateGasParams): Effect.Effect<bigint, HandlerError | UnknownBlockError> =>
+	(
+		params: EstimateGasParams,
+	): Effect.Effect<bigint, HandlerError | UnknownBlockError | ExecutionRevertedError | TransactionRejectedError> =>
 		Effect.gen(function* () {
 			// A transaction without a recipient creates a contract, even when it carries no code.
 			if (!params.data && !params.to) {
@@ -92,7 +94,13 @@ export const estimateGasHandler =
 			const { success, gasUsed, halt } = result
 			const succeeds = (gas: bigint) => Effect.map(trial({ gas }), ({ result }) => result.success)
 			if (!success) {
-				return yield* Effect.fail(new HandlerError({ message: halt ?? "Gas estimation execution failed" }))
+				return yield* Effect.fail(
+					halt === undefined
+						? new ExecutionRevertedError({ message: "execution reverted", data: bytesToHex(result.output) })
+						: halt === "out of gas"
+							? new TransactionRejectedError({ message: `gas required exceeds allowance (${standard + limit})` })
+							: new HandlerError({ message: halt }),
+				)
 			}
 			// Gas used can fall short of the gas required: a call forwards at most 63/64 of what is
 			// left, and refunds arrive only at the end. The two are usually close, so widen the range

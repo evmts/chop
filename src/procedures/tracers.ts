@@ -2,45 +2,16 @@
 
 import { Effect } from "effect"
 import { type CallFrame, EXECUTION_REVERTED } from "../evm/call-tracer.js"
-import { bytesToBigint, bytesToHex } from "../evm/conversions.js"
+import { bytesToHex } from "../evm/conversions.js"
 import type { AccountState, TouchedAccount, TracedExecution } from "../handlers/index.js"
 import { InvalidParamsError } from "./errors.js"
 import { bigintToHex } from "./eth.js"
+import { revertReason } from "./revert-reason.js"
 
 /** Turns an execution into the result of one tracer. */
 export type Report = (execution: TracedExecution) => Record<string, unknown>
 
 type Flags = Readonly<Record<string, boolean>>
-
-const ERROR_SELECTOR = "0x08c379a0"
-const PANIC_SELECTOR = "0x4e487b71"
-
-/** Reasons that Solidity gives for a panic. */
-const PANICS: Record<string, string> = {
-	"0": "generic panic",
-	"1": "assert(false)",
-	"17": "arithmetic underflow or overflow",
-	"18": "division or modulo by zero",
-	"33": "enum overflow",
-	"34": "invalid encoded storage byte array accessed",
-	"49": "out-of-bounds array access; popping on an empty array",
-	"50": "out-of-bounds access of an array or bytesN",
-	"65": "out of memory",
-	"81": "uninitialized function",
-}
-
-/** Text of a Solidity Error(string) or Panic(uint256). */
-const revertReason = (output: Uint8Array): string | undefined => {
-	const selector = bytesToHex(output.slice(0, 4))
-	const word = (index: number) => bytesToBigint(output.slice(4 + index * 32, 36 + index * 32))
-	if (selector === PANIC_SELECTOR && output.length === 36) {
-		return PANICS[String(word(0))] ?? `unknown panic code: ${bigintToHex(word(0))}`
-	}
-	if (selector !== ERROR_SELECTOR || output.length < 68 || word(0) !== 32n) return undefined
-	const size = word(1)
-	if (size > BigInt(output.length - 68)) return undefined
-	return new TextDecoder().decode(output.slice(68, 68 + Number(size)))
-}
 
 /** Fields of a frame other than its subcalls and logs. */
 const frameFields = ({ type, from, to, value, gas, gasUsed, input, output, error }: CallFrame) => {

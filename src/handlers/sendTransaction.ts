@@ -19,9 +19,11 @@ import {
 	HandlerError,
 	InsufficientBalanceError,
 	IntrinsicGasTooLowError,
+	type InvalidTransactionError,
 	MaxFeePerGasTooLowError,
 	NonceTooLowError,
 	NotImpersonatedError,
+	TransactionRejectedError,
 } from "./errors.js"
 import { configuredBlockOptions, mineConfiguredBlocks } from "./mine.js"
 import { DEFAULT_GAS, signTransaction, type TransactionFees, transactionFees } from "./signing.js"
@@ -167,6 +169,8 @@ export type TransactionError =
 	| NonceTooLowError
 	| IntrinsicGasTooLowError
 	| MaxFeePerGasTooLowError
+	| TransactionRejectedError
+	| InvalidTransactionError
 	| ConversionError
 
 /**
@@ -261,12 +265,14 @@ const runOrQueue =
 			const fees = transactionFees(params, baseFee)
 			const maxFeePerGas = "maxFeePerGas" in fees ? fees.maxFeePerGas : signed ? fees.gasPrice : undefined
 			if ("maxFeePerGas" in fees && fees.maxPriorityFeePerGas > fees.maxFeePerGas) {
-				return yield* Effect.fail(new HandlerError({ message: "maxPriorityFeePerGas is higher than maxFeePerGas" }))
+				return yield* Effect.fail(
+					new TransactionRejectedError({ message: "max priority fee per gas higher than max fee per gas" }),
+				)
 			}
 			if (maxFeePerGas !== undefined && maxFeePerGas < baseFee) {
 				return yield* Effect.fail(
 					new MaxFeePerGasTooLowError({
-						message: `maxFeePerGas (${maxFeePerGas}) < baseFee (${baseFee})`,
+						message: `max fee per gas less than block base fee: maxFeePerGas ${maxFeePerGas}, baseFee ${baseFee}`,
 						maxFeePerGas,
 						baseFee,
 					}),
@@ -299,7 +305,7 @@ const runOrQueue =
 
 			// The block could never include it, and running it first could take unbounded time.
 			if (params.gas !== undefined && gasLimit > (settings.gasLimit ?? latestBlock.gasLimit)) {
-				return yield* Effect.fail(new HandlerError({ message: "Transaction exceeds the block gas limit" }))
+				return yield* Effect.fail(new TransactionRejectedError({ message: "exceeds block gas limit" }))
 			}
 
 			// 7. Validate balance >= value + gas * maxGasPrice (worst-case reservation)
@@ -310,7 +316,7 @@ const runOrQueue =
 			if (senderAccount.balance < maxCost) {
 				return yield* Effect.fail(
 					new InsufficientBalanceError({
-						message: `insufficient balance: need ${maxCost}, have ${senderAccount.balance}`,
+						message: `insufficient funds for gas * price + value: have ${senderAccount.balance}, want ${maxCost}`,
 						required: maxCost,
 						available: senderAccount.balance,
 					}),
@@ -383,7 +389,7 @@ const runOrQueue =
 			const standardGasUsed = spentGas - (refund < spentGas / 5n ? refund : spentGas / 5n)
 			const gasUsed = standardGasUsed < floor ? floor : standardGasUsed
 			if (options && gasUsed > (options.gasLimit ?? latestBlock.gasLimit)) {
-				return yield* Effect.fail(new HandlerError({ message: "Transaction exceeds the block gas limit" }))
+				return yield* Effect.fail(new TransactionRejectedError({ message: "exceeds block gas limit" }))
 			}
 
 			const stateBefore = yield* node.hostAdapter.mark()

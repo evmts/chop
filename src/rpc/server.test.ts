@@ -717,7 +717,7 @@ describe("RPC Server — Transaction Processing (T3.1)", () => {
 	// Acceptance: insufficient balance returns error
 	// -----------------------------------------------------------------------
 
-	it.effect("insufficient balance returns -32603 error", () =>
+	it.effect("insufficient balance returns -32003 error", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const server = yield* startRpcServer({ port: 0 }, node)
@@ -746,18 +746,18 @@ describe("RPC Server — Transaction Processing (T3.1)", () => {
 			})) as RpcResult
 
 			expect(res.error).toBeDefined()
-			expect(res.error?.code).toBe(-32603)
-			expect(res.error?.message).toContain("insufficient balance")
+			expect(res.error?.code).toBe(-32003)
+			expect(res.error?.message).toContain("insufficient funds")
 
 			yield* server.close()
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
 	// -----------------------------------------------------------------------
-	// Acceptance: nonce too low returns error
+	// Acceptance: nonce too low is rejected
 	// -----------------------------------------------------------------------
 
-	it.effect("nonce too low returns -32603 error", () =>
+	it.effect("nonce too low returns -32003 error", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const server = yield* startRpcServer({ port: 0 }, node)
@@ -793,7 +793,7 @@ describe("RPC Server — Transaction Processing (T3.1)", () => {
 			})) as RpcResult
 
 			expect(res.error).toBeDefined()
-			expect(res.error?.code).toBe(-32603)
+			expect(res.error?.code).toBe(-32003)
 			expect(res.error?.message).toContain("nonce too low")
 
 			yield* server.close()

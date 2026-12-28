@@ -229,7 +229,7 @@ describe("balance during value transfer", () => {
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: [{ to, value: "0x5" }, "latest"] }),
 		})
-		expect(await response.json()).toMatchObject({ error: { message: expect.stringContaining("Insufficient balance") } })
+		expect(await response.json()).toMatchObject({ error: { message: expect.stringContaining("insufficient funds") } })
 		expect(await balance(to)).toBe(7n)
 	})
 

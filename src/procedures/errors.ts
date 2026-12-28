@@ -1,5 +1,18 @@
 import { Data, Effect } from "effect"
-import { UnknownBlockError, UnknownSignerError } from "../handlers/errors.js"
+import { hexToBytes } from "../evm/conversions.js"
+import {
+	ExecutionRevertedError,
+	InsufficientBalanceError,
+	IntrinsicGasTooLowError,
+	InvalidTransactionError,
+	MaxFeePerGasTooLowError,
+	NonceTooLowError,
+	NotImpersonatedError,
+	TransactionRejectedError,
+	UnknownBlockError,
+	UnknownSignerError,
+} from "../handlers/errors.js"
+import { revertReason } from "./revert-reason.js"
 
 // ---------------------------------------------------------------------------
 // JSON-RPC 2.0 error codes
@@ -12,6 +25,8 @@ export const RpcErrorCode = {
 	METHOD_NOT_FOUND: -32601,
 	INVALID_PARAMS: -32602,
 	INTERNAL_ERROR: -32603,
+	/** EIP-1474: the node will not include the transaction. */
+	TRANSACTION_REJECTED: -32003,
 	EXECUTION_REVERTED: 3,
 } as const
 
@@ -50,8 +65,10 @@ export class CallRevertedError extends Data.TaggedError("CallRevertedError")<{
 }> {}
 
 /** Union of all JSON-RPC error types. */
-export type RpcError =
-	ParseError | InvalidRequestError | MethodNotFoundError | InvalidParamsError | InternalError | CallRevertedError
+export type RpcError = ParseError | InvalidRequestError | MethodNotFoundError | InvalidParamsError | ExecutionError
+
+/** What can go wrong once the parameters are read. */
+export type ExecutionError = InternalError | CallRevertedError | TransactionRejectedError
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -70,6 +87,8 @@ export const rpcErrorCode = (error: RpcError): number => {
 			return RpcErrorCode.INVALID_PARAMS
 		case "CallRevertedError":
 			return RpcErrorCode.EXECUTION_REVERTED
+		case "TransactionRejectedError":
+			return RpcErrorCode.TRANSACTION_REJECTED
 		case "InternalError":
 			return RpcErrorCode.INTERNAL_ERROR
 	}
@@ -87,7 +106,9 @@ export const rpcErrorMessage = (error: RpcError): string => {
 		case "InvalidParamsError":
 			return error.message
 		case "CallRevertedError":
-			return "execution reverted"
+			return ["execution reverted", revertReason(hexToBytes(error.data))].filter(Boolean).join(": ")
+		case "TransactionRejectedError":
+			return error.message
 		case "InternalError":
 			return error.message
 	}
@@ -104,19 +125,33 @@ export const wholeNumber = (value: unknown, what: string): Effect.Effect<bigint,
 		? Effect.succeed(BigInt(value))
 		: Effect.fail(new InvalidParamsError({ message: `${what} must be a whole number` }))
 
-/** Catch all errors AND defects, wrapping them as InternalError. A rejected parameter, block or signer keeps its own code. */
+const isAny = (error: unknown, ...types: readonly (abstract new (...args: never[]) => unknown)[]) =>
+	types.some((type) => error instanceof type)
+
+/** Choose the code that tells a client who has to act: the caller, the sender of the transaction or the node. */
+const toRpcError = (error: unknown): InvalidParamsError | ExecutionError => {
+	if (error instanceof InvalidParamsError) return error
+	if (error instanceof ExecutionRevertedError) return new CallRevertedError({ data: error.data })
+	const message = (error instanceof Error && error.message) || String(error)
+	if (isAny(error, UnknownBlockError, UnknownSignerError, NotImpersonatedError, InvalidTransactionError)) {
+		return new InvalidParamsError({ message })
+	}
+	const rejected = isAny(
+		error,
+		TransactionRejectedError,
+		InsufficientBalanceError,
+		NonceTooLowError,
+		IntrinsicGasTooLowError,
+		MaxFeePerGasTooLowError,
+	)
+	return rejected ? new TransactionRejectedError({ message }) : new InternalError({ message })
+}
+
+/** Turn every failure into a JSON-RPC error. A defect is a bug in the node, so it keeps the name of its type. */
 export const wrapErrors = <A>(
 	effect: Effect.Effect<A, unknown>,
-): Effect.Effect<A, InternalError | InvalidParamsError> =>
+): Effect.Effect<A, InvalidParamsError | ExecutionError> =>
 	effect.pipe(
-		Effect.catchAll((e) =>
-			Effect.fail(
-				e instanceof InvalidParamsError
-					? e
-					: e instanceof UnknownBlockError || e instanceof UnknownSignerError
-						? new InvalidParamsError({ message: e.message })
-						: new InternalError({ message: String(e) }),
-			),
-		),
+		Effect.mapError(toRpcError),
 		Effect.catchAllDefect((defect) => Effect.fail(new InternalError({ message: String(defect) }))),
 	)

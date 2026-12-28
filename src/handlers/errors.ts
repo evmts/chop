@@ -53,6 +53,24 @@ export class MaxFeePerGasTooLowError extends Data.TaggedError("MaxFeePerGasTooLo
 	readonly baseFee: bigint
 }> {}
 
+/** The transaction cannot enter a block, for a reason that has no type of its own. */
+export class TransactionRejectedError extends Data.TaggedError("TransactionRejectedError")<{
+	readonly message: string
+}> {}
+
+/** The bytes are not a signed transaction that this node can read. */
+export class InvalidTransactionError extends Data.TaggedError("InvalidTransactionError")<{
+	readonly message: string
+	readonly cause?: unknown
+}> {}
+
+/** Code gave up with REVERT and returned this data. */
+export class ExecutionRevertedError extends Data.TaggedError("ExecutionRevertedError")<{
+	readonly message: string
+	/** 0x-prefixed. */
+	readonly data: string
+}> {}
+
 /** The requested block does not exist here, or its state is not available. */
 export class UnknownBlockError extends Data.TaggedError("UnknownBlockError")<{
 	readonly message: string
@@ -66,9 +84,17 @@ export class UnknownSignerError extends Data.TaggedError("UnknownSignerError")<{
 /** Transaction not found in the pool or chain. */
 export class TransactionNotFoundError extends Data.TaggedError("TransactionNotFoundError")<{
 	readonly hash: string
-}> {}
+}> {
+	override get message() {
+		return `Transaction ${this.hash} not found`
+	}
+}
 
 /** Sender is not a known account and not impersonated. */
 export class NotImpersonatedError extends Data.TaggedError("NotImpersonatedError")<{
 	readonly address: string
-}> {}
+}> {
+	override get message() {
+		return `No private key for ${this.address}. Use an address from eth_accounts, or call anvil_impersonateAccount first`
+	}
+}

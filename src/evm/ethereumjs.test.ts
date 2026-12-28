@@ -254,7 +254,7 @@ describe("EvmLive", () => {
 	it.effect("rejects a transfer the caller cannot fund, and lets code handle its own", () =>
 		Effect.gen(function* () {
 			const params = { address: target, caller: sender, value: bigintToBytes32(1n) }
-			expect((yield* Effect.flip(run(params, world({})))).message).toContain("Insufficient balance")
+			expect((yield* Effect.flip(run(params, world({})))).message).toContain("insufficient funds")
 			const inner = yield* run({ bytecode: code(`${call("b2", "6001")}${RET}`), address: target }, world({}))
 			expect(inner).toMatchObject({ success: true, output: bigintToBytes32(0n) })
 		}),

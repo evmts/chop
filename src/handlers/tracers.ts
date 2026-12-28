@@ -147,7 +147,7 @@ export const traceCallTree =
 			const gas = requested > MAX_SIMULATION_GAS ? MAX_SIMULATION_GAS : requested
 			if (gas < costs.minimum) {
 				return yield* Effect.fail(
-					new HandlerError({ message: `Gas limit ${gas} is below the intrinsic gas ${costs.minimum}` }),
+					new HandlerError({ message: `intrinsic gas too low: have ${gas}, want ${costs.minimum}` }),
 				)
 			}
 			return yield* run(

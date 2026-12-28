@@ -169,7 +169,7 @@ describe("transaction signing", () => {
 			}
 			const tip = { maxFeePerGas: "0x3b9aca00", maxPriorityFeePerGas: "0x3b9aca01" }
 			expect(yield* rejection("eth_sendTransaction", { from: A, to: TO, ...tip })).toMatchObject({
-				message: expect.stringContaining("maxPriorityFeePerGas is higher than maxFeePerGas"),
+				message: expect.stringContaining("max priority fee per gas higher"),
 			})
 			expect(yield* rpc("eth_getTransactionCount", A)).toBe("0x0")
 		}).pipe(local),

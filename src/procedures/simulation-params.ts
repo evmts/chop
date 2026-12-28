@@ -2,7 +2,7 @@
 // A field that the node cannot apply fails the request, because ignoring it would return a wrong answer.
 
 import { Effect } from "effect"
-import { bigintToBytes32, hexToBytes } from "../evm/conversions.js"
+import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { AccountOverride, BlockOverrides, StateOverrides } from "../handlers/overrides.js"
 import type { BlockRef } from "../handlers/stateAt.js"
 import { InvalidParamsError } from "./errors.js"
@@ -28,6 +28,10 @@ const quantity = (value: unknown, what: string): bigint => {
 	if (typeof value !== "string" || !/^0x[0-9a-fA-F]{1,64}$/.test(value)) throw invalid(`${what} must be a hex quantity`)
 	return BigInt(value)
 }
+
+/** Read a 20-byte address. */
+export const addressParam = (value: unknown, what = "Address"): Effect.Effect<string, InvalidParamsError> =>
+	parse(() => bytesToHex(hex(value, what, 20)))
 
 /** Read a block tag, a hex number or an EIP-1898 object. Nothing selects the current state. */
 export const blockParam = (value: unknown): Effect.Effect<{ block?: BlockRef }, InvalidParamsError> =>

@@ -206,7 +206,7 @@ describe("callTracer", () => {
 				// A failed creation has no address.
 				expect(yield* trace(calls(), { to: undefined, data: "0xfe" })).not.toHaveProperty("to")
 				const short = yield* Effect.flip(trace(calls(), { gas: "0x5207" }))
-				expect(short.message).toContain("below the intrinsic gas")
+				expect(short.message).toContain("intrinsic gas too low")
 				// The limit for simulations also applies here.
 				expect(yield* trace(calls(), { gas: "0xffffffff" })).toMatchObject({ gas: "0x2faf080", gasUsed: "0x5208" })
 			}),
@@ -311,7 +311,7 @@ describe("tracer options", () => {
 				expect(yield* message(calls({ diffMode: true }))).toContain("diffMode")
 				expect(yield* message(prestate({ diffMode: "yes" }))).toContain("true or false")
 				const unknown = yield* Effect.flip(router("debug_traceTransaction", [slot(1), calls()]))
-				expect(unknown.message).toContain("TransactionNotFoundError")
+				expect(unknown.message).toBe(`Transaction ${slot(1)} not found`)
 			}),
 		),
 	)

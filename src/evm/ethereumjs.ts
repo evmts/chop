@@ -205,7 +205,7 @@ export const EvmLive = (hardfork = "prague"): Layer.Layer<EvmWasmService> =>
 							// A jump error ends with the code hash and position. Keep only the reason.
 							const [reason = ""] = exceptionError.error.split(" at ")
 							// The transfer itself was impossible, so no code ran. A nested shortfall never gets here.
-							if (reason === "insufficient balance") throw new Error("Insufficient balance for the transferred value")
+							if (reason === "insufficient balance") throw new Error("insufficient funds for transfer")
 							const halt = reason === "revert" ? {} : { halt: reason }
 							return { success: false, output, gasUsed, reads: state.reads, ...halt, ...recorded }
 						}

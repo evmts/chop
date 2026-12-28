@@ -3,7 +3,7 @@ import { bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { TevmNodeShape } from "../node/index.js"
 import type { SignedEnvelope } from "../node/tx-pool.js"
 import { chainIdHandler } from "./chainId.js"
-import { HandlerError } from "./errors.js"
+import { InvalidTransactionError } from "./errors.js"
 import {
 	runTransaction,
 	type SendTransactionParams,
@@ -14,13 +14,14 @@ import {
 /** Half the order of secp256k1. EIP-2 rejects a larger s, because negating s signs the same content under a second hash. */
 const MAX_S = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n
 
-const invalid = (message: string, cause?: unknown) => new HandlerError({ message, ...(cause ? { cause } : {}) })
+const invalid = (message: string, cause?: unknown) =>
+	new InvalidTransactionError({ message, ...(cause ? { cause } : {}) })
 
 type Decoded = { readonly params: SendTransactionParams; readonly envelope: SignedEnvelope }
-type Decode = <A>(read: () => A) => Effect.Effect<A, HandlerError>
+type Decode = <A>(read: () => A) => Effect.Effect<A, InvalidTransactionError>
 
 /** Decode an EIP-7702 transaction, which Voltaire cannot read. */
-const decodeSetCode = (bytes: Uint8Array, decode: Decode): Effect.Effect<Decoded, HandlerError> =>
+const decodeSetCode = (bytes: Uint8Array, decode: Decode): Effect.Effect<Decoded, InvalidTransactionError> =>
 	Effect.gen(function* () {
 		const { Transaction } = yield* Effect.promise(() => import("micro-eth-signer"))
 		const tx = yield* decode(() => Transaction.fromBytes(bytes) as InstanceType<typeof Transaction<"eip7702">>)
@@ -48,7 +49,7 @@ const decodeSetCode = (bytes: Uint8Array, decode: Decode): Effect.Effect<Decoded
 	})
 
 /** Decode a signed transaction of any type but blob and recover its sender. */
-export const decodeSignedTransaction = (raw: string): Effect.Effect<Decoded, HandlerError> =>
+export const decodeSignedTransaction = (raw: string): Effect.Effect<Decoded, InvalidTransactionError> =>
 	Effect.gen(function* () {
 		const { deserialize, getSender, hash, serialize } = yield* Effect.promise(
 			() => import("@tevm/voltaire/Transaction"),
@@ -57,7 +58,10 @@ export const decodeSignedTransaction = (raw: string): Effect.Effect<Decoded, Han
 			Effect.try({
 				try: read,
 				catch: (cause) =>
-					invalid(`Invalid signed transaction: ${cause instanceof Error ? cause.message : cause}`, cause),
+					invalid(
+						`Invalid signed transaction: ${String(cause instanceof Error ? cause.message : cause).split("\n")[0]}`,
+						cause,
+					),
 			})
 
 		const bytes = yield* decode(() => hexToBytes(raw))
