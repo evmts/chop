@@ -1,0 +1,18 @@
+{
+  "name": "chop-examples",
+  "private": true,
+  "description": "Runnable, offline examples for the chop Ethereum CLI",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "gate": "node create2-release-gate/gate.mjs",
+    "smoke": "node --test create2-release-gate/smoke.test.mjs"
+  },
+  "dependencies": {
+    "@tevm/chop": "file:vendor/tevm-chop-0.1.0.tgz"
+  }
+}
