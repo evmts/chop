@@ -128,6 +128,7 @@ describe("buildTopicFilter", () => {
 				["E(address indexed)", "alice.eth"],
 				["E(bool indexed)", "yes"],
 				["E(uint8 indexed)", "300"],
+				["E(uint256 indexed)", " "],
 				["E(bytes4 indexed)", "0xa9"],
 				["E(bytes indexed)", "ops"],
 				["E(uint256[] indexed)", "[1]"],
@@ -184,6 +185,28 @@ describe("decodeEventLog", () => {
 		}),
 	)
 
+	it.effect("decodes an event whose parameters are all indexed", () =>
+		Effect.gen(function* () {
+			const event = yield* parseEventSignature("Transfer(address indexed, address indexed, uint256 indexed tokenId)")
+			const params = yield* decodeEventLog(event, {
+				topics: [TRANSFER_TOPIC, word(ALICE), word(CAROL), word("7")],
+				data: "0x",
+			})
+			expect(params.map((p) => p.name)).toEqual(["arg0", "arg1", "tokenId"])
+			expect(params.map((p) => p.value.toLowerCase())).toEqual([ALICE, CAROL, "7"])
+		}),
+	)
+
+	// The ABI decoder has no tuple support yet
+	it.effect("fails on tuples in the data instead of printing wrong values", () =>
+		Effect.gen(function* () {
+			const event = yield* parseEventSignature("Filled((uint256 amount, bool done) order)")
+			const data = `${word("5")}${word("1").slice(2)}`
+			const error = yield* decodeEventLog(event, { topics: [event.topic0], data }).pipe(Effect.flip)
+			expect(error._tag).toBe("AbiError")
+		}),
+	)
+
 	it.effect("escapes control characters in emitted strings", () =>
 		Effect.gen(function* () {
 			const event = yield* parseEventSignature("Note(string text)")
@@ -191,7 +214,13 @@ describe("decodeEventLog", () => {
 				topics: [event.topic0],
 				data: `${word("20")}${word("6").slice(2)}${"1b5b324a0a7f".padEnd(64, "0")}`,
 			})
-			expect(param?.value).toBe('"\\u001b[2J\\n\\x7f"')
+			expect(param?.value).toBe('"\\u001b[2J\\n\\u007f"')
+			// U+202E reverses the text that follows it
+			const [reversed] = yield* decodeEventLog(event, {
+				topics: [event.topic0],
+				data: `${word("20")}${word("4").slice(2)}${"e280ae61".padEnd(64, "0")}`,
+			})
+			expect(reversed?.value).toBe('"\\u202ea"')
 		}),
 	)
 })

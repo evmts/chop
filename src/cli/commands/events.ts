@@ -155,6 +155,8 @@ const encodeTopic = (
 	if (!isValueType(param.type)) return reject("arrays and tuples can only be matched with raw topics")
 	if (param.type === "address" && !/^0x[0-9a-fA-F]{40}$/.test(value)) return reject("expected a 20-byte hex address")
 	if (param.type === "bool" && !/^(true|false)$/.test(value)) return reject("expected true or false")
+	// BigInt reads blank text as zero
+	if (value.trim() === "") return reject("expected a value")
 	return abiEncodeHandler(`(${param.type})`, [value], false).pipe(Effect.catchAll((e) => reject(firstLine(e))))
 }
 
@@ -204,11 +206,11 @@ export const buildTopicFilter = (
 // Log decoding
 // ============================================================================
 
-/** Quote strings and escape control characters, since log contents are chosen by the contract. */
+/** Quote strings and escape characters that move the cursor or reorder text, since contracts choose log contents. */
 const display = (type: string, value: string): string =>
 	(type === "string" ? JSON.stringify(value) : value).replace(
-		/\p{Cc}/gu,
-		(c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`,
+		/[\p{Cc}\p{Bidi_Control}]/gu,
+		(c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
 	)
 
 /**

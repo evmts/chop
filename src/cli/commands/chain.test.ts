@@ -156,9 +156,9 @@ describe("parseBlockBound", () => {
 		}),
 	)
 
-	it.effect("rejects block hashes and unknown tags", () =>
+	it.effect("rejects block hashes, unknown tags and blank text", () =>
 		Effect.gen(function* () {
-			for (const id of [`0x${"ab".repeat(32)}`, "newest", "-1"]) {
+			for (const id of [`0x${"ab".repeat(32)}`, "newest", "-1", "", " "]) {
 				const error = yield* parseBlockBound(id).pipe(Effect.flip)
 				expect(error._tag).toBe("InvalidBlockIdError")
 			}

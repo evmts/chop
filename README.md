@@ -133,7 +133,7 @@ These commands require `-r <rpc-url>` (or a running `chop node`).
 | `chop rpc <method> [params...]` | Raw JSON-RPC call |
 | `chop find-block <timestamp>` | Find block by timestamp |
 
-An event signature must mark its `indexed` parameters. Values are matched to them in order, and `''` matches any value. Text output decodes each log, while `--json` returns the raw logs. Pass 32-byte topics instead of a signature to filter by raw topics.
+An event signature must mark its `indexed` parameters. Values are matched to them in order, and `''` matches any value. Text output decodes the logs that fit the signature and have no tuples in their data, while `--json` returns the raw logs. Pass 32-byte topics instead of a signature to filter by raw topics.
 
 ```bash
 # Transfers received by one address

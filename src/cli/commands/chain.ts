@@ -72,10 +72,10 @@ export const parseBlockId = (id: string): Effect.Effect<{ method: string; params
 			return Effect.fail(new InvalidBlockIdError({ message: `Invalid block ID: ${id}` }))
 		}
 	}
-	// Decimal number
+	// Decimal number. BigInt reads blank text as zero.
 	try {
 		const num = BigInt(id)
-		if (num >= 0n) {
+		if (id.trim() !== "" && num >= 0n) {
 			return Effect.succeed({ method: "eth_getBlockByNumber", params: [`0x${num.toString(16)}`, true] })
 		}
 	} catch {
