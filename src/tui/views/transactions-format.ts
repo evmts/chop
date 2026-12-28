@@ -12,7 +12,7 @@ import type { FormattedField } from "./call-history-format.js"
 // Re-exports from dashboard-format for convenience
 // ---------------------------------------------------------------------------
 
-export { truncateAddress, truncateHash, formatWei, formatGas, addCommas } from "./dashboard-format.js"
+export { addCommas, formatGas, formatWei, truncateAddress, truncateHash } from "./dashboard-format.js"
 
 // ---------------------------------------------------------------------------
 // Status formatting (numeric — from receipt status field)

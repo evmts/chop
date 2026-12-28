@@ -13,6 +13,7 @@ import { Hex } from "voltaire-effect"
 import { z } from "zod"
 import type { CallParams } from "../../handlers/index.js"
 import { callHandler, getBalanceHandler, getCodeHandler, getStorageAtHandler } from "../../handlers/index.js"
+import { parseStorageSlot } from "../../procedures/eth.js"
 import type { McpRuntime } from "../runtime.js"
 import { toolError, toolResult } from "../runtime.js"
 
@@ -125,12 +126,13 @@ export const registerContractTools = (server: McpServer, runtime: McpRuntime): v
 				"Example: eth_getStorageAt({ address: '0xContract', slot: '0x0' }) to read slot 0.",
 			inputSchema: {
 				address: z.string().describe("The contract address to query (0x-prefixed, 20 bytes)."),
-				slot: z.string().describe("The storage slot to read (0x-prefixed hex of up to 32 bytes, or a decimal number)."),
+				slot: z.string().describe("Storage key as 0x followed by 1 to 64 hex digits."),
 			},
 		},
 		async ({ address, slot }) => {
 			try {
-				const result = await runtime.runWithNode((node) => getStorageAtHandler(node)({ address, slot }))
+				const key = await runtime.runPure(parseStorageSlot(slot))
+				const result = await runtime.runWithNode((node) => getStorageAtHandler(node)({ address, slot: key }))
 				return toolResult(`0x${result.toString(16)}`)
 			} catch (e) {
 				return toolError((e as Error).message)

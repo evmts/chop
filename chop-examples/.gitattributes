@@ -1,0 +1,3 @@
+# solc hashes source bytes into the bytecode, so a CRLF checkout would move every address.
+*.sol text eol=lf
+*.txt text eol=lf

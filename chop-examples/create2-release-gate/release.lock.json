@@ -1,0 +1,29 @@
+{
+  "compiler": {
+    "solc": "0.8.39",
+    "evmVersion": "paris",
+    "optimizerRuns": 200
+  },
+  "factory": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+  "contracts": {
+    "FeeSchedule": {
+      "address": "0x7e701388B5615A317D37997208749D126F979996",
+      "salt": "0xb19246c939ef5ef3d7c278581faf76ddfb047e1c422cd69bbe6f34ba65a83a06",
+      "constructorArgs": {
+        "initialAdmin": "0xCd14Dd533686F56bF7111bdeFCD2a57f0BE4EF1e",
+        "initialFeeBps": "25"
+      },
+      "creationCodeHash": "0x291359eb38bc1ffa11d6a27ae13393e5ec45340badce33f2cf7510a4f046af65"
+    },
+    "PayoutLimiter": {
+      "address": "0x660bc4620773c5a22DA7c78971BeA7B43e317842",
+      "salt": "0xc671791425eaed98bae4cacfcc32cb042b463a23947368439e525a89987d7202",
+      "constructorArgs": {
+        "feeSchedule": "0x7e701388B5615A317D37997208749D126F979996",
+        "payoutOperator": "0xD624ad0993561B580d664Ff92988eA393a3A9B7c",
+        "capPerDay": "250000000000"
+      },
+      "creationCodeHash": "0x7a65dafc95ffa0af684a4cad373cd985cf0e68804b8c909cf6c807259902112b"
+    }
+  }
+}

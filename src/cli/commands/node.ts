@@ -8,11 +8,11 @@
  */
 
 import { Command, Options } from "@effect/cli"
-import { Console, Effect } from "effect"
+import { Console, Context, Effect, Exit, Layer, Scope } from "effect"
 import { DEFAULT_BALANCE, type TestAccount } from "../../node/accounts.js"
 import type { ForkDataError } from "../../node/fork/errors.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
-import type { RpcServer } from "../../rpc/server.js"
+import type { RpcCompletion, RpcServer } from "../../rpc/server.js"
 import { startRpcServer } from "../../rpc/server.js"
 
 // ---------------------------------------------------------------------------
@@ -26,8 +26,8 @@ const portOption = Options.integer("port").pipe(
 )
 
 const chainIdOption = Options.integer("chain-id").pipe(
-	Options.withDescription("Chain ID for the local devnet"),
-	Options.withDefault(31337),
+	Options.withDescription("Chain ID (default: 31337 locally, upstream chain ID when forking)"),
+	Options.optional,
 )
 
 const accountsOption = Options.integer("accounts").pipe(
@@ -114,6 +114,8 @@ export const formatBanner = (
 // Server starter (testable, separated from CLI wiring)
 // ---------------------------------------------------------------------------
 
+const logCompletion = (event: RpcCompletion) => console.error(JSON.stringify(event))
+
 /** Options for startNodeServer. */
 export interface NodeServerOptions {
 	readonly port: number
@@ -138,44 +140,42 @@ export const startNodeServer = (
 		readonly close: () => Effect.Effect<void>
 		readonly forkBlockNumber?: bigint
 	},
-	ForkDataError
+	ForkDataError | NodeJS.ErrnoException
 > =>
 	Effect.gen(function* () {
-		if (options.forkUrl !== undefined) {
-			// Fork mode
-			const forkNodeLayer = yield* TevmNode.ForkTest({
-				forkUrl: options.forkUrl,
-				...(options.forkBlockNumber !== undefined ? { forkBlockNumber: options.forkBlockNumber } : {}),
-				...(options.chainId !== undefined ? { chainId: options.chainId } : {}),
-				...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
-			})
-
-			const node = yield* Effect.provide(TevmNodeService, forkNodeLayer)
-			const server = yield* startRpcServer({ port: options.port }, node)
-
-			return {
-				server,
-				accounts: node.accounts,
-				close: server.close,
-				...(options.forkBlockNumber !== undefined ? { forkBlockNumber: options.forkBlockNumber } : {}),
-			}
-		}
-
-		// Local mode
 		const nodeOpts = {
 			...(options.chainId !== undefined ? { chainId: options.chainId } : {}),
 			...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
 		}
-		const nodeLayer = TevmNode.LocalTest(nodeOpts)
+		const layer =
+			options.forkUrl === undefined
+				? TevmNode.LocalTest(nodeOpts)
+				: yield* TevmNode.ForkTest({
+						...nodeOpts,
+						forkUrl: options.forkUrl,
+						...(options.forkBlockNumber !== undefined ? { forkBlockNumber: options.forkBlockNumber } : {}),
+					})
 
-		const node = yield* Effect.provide(TevmNodeService, nodeLayer)
-		const server = yield* startRpcServer({ port: options.port }, node)
-
-		return {
-			server,
-			accounts: node.accounts,
-			close: server.close,
-		}
+		// Keep node resources alive across requests, until either public close method is called.
+		const scope = yield* Scope.make()
+		const dispose = Scope.close(scope, Exit.void)
+		return yield* Effect.gen(function* () {
+			const node = Context.get(yield* Layer.buildWithScope(layer, scope), TevmNodeService)
+			const server = yield* startRpcServer(
+				{
+					port: options.port,
+					...(process.env.CHOP_RPC_LOG === "1" ? { onComplete: logCompletion } : {}),
+				},
+				node,
+			)
+			const close = () => server.close().pipe(Effect.ensuring(dispose))
+			return {
+				server: { ...server, close },
+				accounts: node.accounts,
+				close,
+				...(node.forkBlockNumber !== undefined ? { forkBlockNumber: node.forkBlockNumber } : {}),
+			}
+		}).pipe(Effect.onError(() => dispose))
 	})
 
 // ---------------------------------------------------------------------------
@@ -202,16 +202,20 @@ export const nodeCommand = Command.make(
 			const forkUrlValue = forkUrl._tag === "Some" ? forkUrl.value : undefined
 			const forkBlockValue = forkBlockNumber._tag === "Some" ? BigInt(forkBlockNumber.value) : undefined
 
-			const { server, accounts } = yield* startNodeServer({
+			const {
+				server,
+				accounts,
+				forkBlockNumber: resolvedHeight,
+			} = yield* startNodeServer({
 				port,
-				chainId: BigInt(chainId),
+				...(chainId._tag === "Some" ? { chainId: BigInt(chainId.value) } : {}),
 				accounts: accountsCount,
 				...(forkUrlValue !== undefined ? { forkUrl: forkUrlValue } : {}),
 				...(forkBlockValue !== undefined ? { forkBlockNumber: forkBlockValue } : {}),
 			})
 
 			// Print startup banner
-			yield* Console.log(formatBanner(server.port, accounts, forkUrlValue, forkBlockValue))
+			yield* Console.log(formatBanner(server.port, accounts, forkUrlValue, resolvedHeight))
 
 			// Block until interrupted (Ctrl+C)
 			yield* Effect.never.pipe(

@@ -1,6 +1,6 @@
 # Contributing to Chop
 
-The root TypeScript package contains the current CLI, development node, OpenTUI interface, and MCP server. Build and test it with Node.js 22, Bun 1.4.1, Anvil 1.5.1, and Python 3. Anvil and Python are used by the end-to-end tests.
+The root TypeScript package contains the current CLI, development node, OpenTUI interface, and MCP server. Build and test it with Node.js 26.15.1, Bun 1.4.5, Anvil 1.5.1, and Python 3. Anvil and Python are used by the end-to-end tests.
 
 ```bash
 bun install --frozen-lockfile --ignore-scripts

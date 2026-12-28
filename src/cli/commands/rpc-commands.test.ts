@@ -13,7 +13,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { type TestServer, runCli, startTestServer } from "../test-helpers.js"
+import { runCli, startTestServer, type TestServer } from "../test-helpers.js"
 
 const ZERO_ADDR = "0x0000000000000000000000000000000000000000"
 const FUNDED_ADDR = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"

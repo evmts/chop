@@ -1,0 +1,18 @@
+; DUP1..16 (128..143) and SWAP1..16 (144..159) on a dense, bounded stack.
+(set-logic QF_LIA)
+(declare-const op Int)
+(declare-const height Int)
+(assert (and (<= 128 op) (<= op 159) (<= 0 height) (<= height 1024)))
+(define-fun depth () Int (+ 1 (mod op 16)))
+(define-fun swap () Bool (>= op 144))
+(define-fun index () Int (- height depth (ite swap 1 0)))
+(define-fun next () Int (+ height (ite swap 0 1)))
+(define-fun required () Int (ite swap (- op 142) (- op 127)))
+(define-fun readable () Bool (and (> height 0) (<= 0 index) (< index height)))
+(check-sat)
+(assert (not (and
+  (= readable (>= height required))
+  (=> readable (= (- height index) required))
+  (=> (and readable swap) (and (< index (- height 1)) (= next height)))
+  (= (> next 1024) (and (< op 144) (= height 1024))))))
+(check-sat)

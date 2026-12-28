@@ -429,11 +429,11 @@ export const createContracts = (renderer: CliRenderer): ContractsHandle => {
 		// Switch containers if mode changed
 		const isDetail = viewState.viewMode !== "list"
 		if (isDetail && currentMode === "list") {
-			container.remove(listBox.id)
+			container.remove(listBox)
 			container.add(detailBox)
 			currentMode = viewState.viewMode
 		} else if (!isDetail && currentMode !== "list") {
-			container.remove(detailBox.id)
+			container.remove(detailBox)
 			container.add(listBox)
 			currentMode = "list"
 		} else {

@@ -43,8 +43,13 @@ export const makeSuccessResponse = (id: number | string | null, result: unknown)
 })
 
 /** Create a JSON-RPC 2.0 error response. */
-export const makeErrorResponse = (id: number | string | null, code: number, message: string): JsonRpcErrorResponse => ({
+export const makeErrorResponse = (
+	id: number | string | null,
+	code: number,
+	message: string,
+	data?: unknown,
+): JsonRpcErrorResponse => ({
 	jsonrpc: "2.0",
-	error: { code, message },
+	error: { code, message, ...(data === undefined ? {} : { data }) },
 	id,
 })

@@ -7,6 +7,7 @@
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
+import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import { createTestRuntime } from "../runtime.js"
 import { createServer } from "../server.js"
@@ -254,29 +255,6 @@ describe("devnet tools", () => {
 		expect(text).toContain("1000000000000000000")
 	})
 
-	it("anvil_setStorageAt changes the slot that contract code reads", async () => {
-		const { client } = await setupClient()
-		const address = `0x${"11".repeat(20)}`
-		// SLOAD slot 0, store it in memory, return 32 bytes
-		await callTool(client, "anvil_setCode", { address, code: "0x60005460005260206000f3" })
-
-		// "0x0" is the tool's own example and "0" is the inspect-storage prompt's
-		for (const [slot, value] of [
-			["0x0", "0x2a"],
-			["0x00", "0x2b"],
-			["0", "0x2c"],
-		] as const) {
-			const set = await callTool(client, "anvil_setStorageAt", { address, slot, value })
-			expect(set.isError ?? false, getText(set)).toBe(false)
-
-			const read = JSON.parse(getText(await callTool(client, "eth_call", { to: address })))
-			expect(read.output, slot).toBe(`0x${value.slice(2).padStart(64, "0")}`)
-
-			const stored = await callTool(client, "eth_getStorageAt", { address, slot })
-			expect(getText(stored), slot).toBe(value)
-		}
-	})
-
 	it("evm_snapshot and evm_revert round-trips", async () => {
 		const { client } = await setupClient()
 		const snapResult = await callTool(client, "evm_snapshot")
@@ -291,3 +269,69 @@ describe("devnet tools", () => {
 		expect(revertText).toContain("Reverted:")
 	})
 })
+
+describe("MCP storage keys", () => {
+	const address = `0x${"33".repeat(20)}`
+	const padded = (slot: string) => `0x${slot.slice(2).padStart(64, "0")}`
+	it.each(["0x0", "0x0a", "0xA", "0x100", "0x00000001"])(
+		"maps %s to one full slot in both directions",
+		async (slot) => {
+			const { client, runtime } = await setupClient()
+			try {
+				for (const [key, alias, value] of [
+					[slot, padded(slot), "0x2a"],
+					[padded(slot), slot, "0x25"],
+				] as const) {
+					const result = await callTool(client, "anvil_setStorageAt", { address, slot: key, value })
+					expect(result.isError).not.toBe(true)
+					expect(getText(await callTool(client, "eth_getStorageAt", { address, slot: alias }))).toBe(value)
+				}
+			} finally {
+				await client.close()
+				await runtime.dispose()
+			}
+		},
+	)
+	it.each(["0x", "-1", "1", "0x00gg", `0x${"ff".repeat(33)}`])(
+		"rejects invalid key %s without creating a slot",
+		async (slot) => {
+			const { client, runtime } = await setupClient()
+			try {
+				const write = await callTool(client, "anvil_setStorageAt", { address, slot, value: "0x2a" })
+				expect(write.isError).toBe(true)
+				expect(getText(write)).toMatch(/storage slot/i)
+				expect((await callTool(client, "eth_getStorageAt", { address, slot })).isError).toBe(true)
+				expect(getText(await callTool(client, "eth_getStorageAt", { address, slot: padded("0x0") }))).toBe("0x0")
+			} finally {
+				await client.close()
+				await runtime.dispose()
+			}
+		},
+	)
+})
+
+it("MCP storage keys map random widths to the same 256-bit slot", async () => {
+	const { client, runtime } = await setupClient()
+	const address = `0x${"44".repeat(20)}`
+	try {
+		await fc.assert(
+			fc.asyncProperty(
+				fc.integer({ min: 1, max: 64 }),
+				fc.bigInt({ min: 0n, max: (1n << 256n) - 1n }),
+				async (width, bits) => {
+					const n = BigInt.asUintN(4 * width, bits)
+					const slot = `0x${n.toString(16).padStart(width, "0").toUpperCase()}`
+					const padded = `0x${n.toString(16).padStart(64, "0")}`
+					const value = `0x${((n + 1n) & ((1n << 256n) - 1n)).toString(16)}`
+					const result = await callTool(client, "anvil_setStorageAt", { address, slot, value })
+					expect(result.isError).not.toBe(true)
+					expect(getText(await callTool(client, "eth_getStorageAt", { address, slot: padded }))).toBe(value)
+				},
+			),
+			{ numRuns: 256, seed: 20261227 },
+		)
+	} finally {
+		await client.close()
+		await runtime.dispose()
+	}
+}, 30_000)

@@ -28,6 +28,8 @@ export interface Filter {
 
 /** Shape of the FilterManager API. */
 export interface FilterManagerApi {
+	/** Discard all filters without recycling IDs held by clients. */
+	readonly clear: () => void
 	/** Create a new log filter. Returns the hex filter ID. */
 	readonly newFilter: (criteria: LogFilterCriteria, currentBlock: bigint) => string
 	/** Create a new block filter. Returns the hex filter ID. */
@@ -42,6 +44,11 @@ export interface FilterManagerApi {
 	readonly updateLastPolled: (id: string, blockNumber: bigint) => void
 }
 
+interface NodeFilterManager extends FilterManagerApi {
+	/** Discard progress above the restored head, preserving unread history and filter lifetimes. */
+	readonly rewind: (head: bigint) => void
+}
+
 // ---------------------------------------------------------------------------
 // Factory
 // ---------------------------------------------------------------------------
@@ -52,7 +59,7 @@ export interface FilterManagerApi {
  * Tracks a mutable map of filters with monotonic counter for IDs.
  * Each filter ID is a hex string (e.g. "0x1", "0x2").
  */
-export const makeFilterManager = (): FilterManagerApi => {
+export const makeFilterManager = (): NodeFilterManager => {
 	const filters = new Map<string, Filter>()
 	let nextId = 1
 
@@ -81,6 +88,15 @@ export const makeFilterManager = (): FilterManagerApi => {
 			return id
 		},
 
+		rewind: (head) => {
+			for (const filter of filters.values()) {
+				if (filter.type !== "pendingTransaction" && filter.lastPolledBlock > head) {
+					filter.lastPolledBlock = head
+				}
+			}
+		},
+
+		clear: () => filters.clear(),
 		getFilter: (id) => filters.get(id),
 
 		removeFilter: (id) => filters.delete(id),
@@ -91,5 +107,5 @@ export const makeFilterManager = (): FilterManagerApi => {
 				filter.lastPolledBlock = blockNumber
 			}
 		},
-	} satisfies FilterManagerApi
+	} satisfies NodeFilterManager
 }

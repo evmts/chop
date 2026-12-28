@@ -24,6 +24,7 @@ import {
 	setStorageAtHandler,
 	snapshotHandler,
 } from "../../handlers/index.js"
+import { parseStorageSlot } from "../../procedures/eth.js"
 import type { McpRuntime } from "../runtime.js"
 import { toolError, toolResult } from "../runtime.js"
 
@@ -182,15 +183,14 @@ export const registerDevnetTools = (server: McpServer, runtime: McpRuntime): voi
 				"Example: anvil_setStorageAt({ address: '0x...', slot: '0x0', value: '0x01' }).",
 			inputSchema: {
 				address: z.string().describe("The contract address (0x-prefixed, 20 bytes)."),
-				slot: z
-					.string()
-					.describe("The storage slot to write (0x-prefixed hex of up to 32 bytes, or a decimal number)."),
+				slot: z.string().describe("Storage key as 0x followed by 1 to 64 hex digits."),
 				value: z.string().describe("The value to store (0x-prefixed hex, 32 bytes)."),
 			},
 		},
 		async ({ address, slot, value }) => {
 			try {
-				await runtime.runWithNode((node) => setStorageAtHandler(node)({ address, slot, value }))
+				const key = await runtime.runPure(parseStorageSlot(slot))
+				await runtime.runWithNode((node) => setStorageAtHandler(node)({ address, slot: key, value }))
 				return toolResult(`Storage set for ${address} at slot ${slot}`)
 			} catch (e) {
 				return toolError((e as Error).message)

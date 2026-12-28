@@ -10,7 +10,7 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y z3
-      - uses: wevm/uphill@86db4167606025a07deff65b3059a3f284b2fc7b # v0.0.14
+      - uses: wevm/uphill@ead4c312ff3ab700c3210975347931c3ae14b09e # v0.0.15
         with:
           comment: 'false'
           args: --require-targets

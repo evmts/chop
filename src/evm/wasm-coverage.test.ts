@@ -4,7 +4,7 @@
  * Covers:
  * - REVERT opcode in the non-trace `execute` path (lines 547-558)
  * - BALANCE without callback in the trace `executeWithTrace` path (lines 635-636)
- * - PUSH2 opcode (0x61) — unsupported in the mini EVM, should fail
+ * - Reserved opcode (0x0c) — unsupported in the mini EVM, should fail
  */
 
 import { describe, it } from "@effect/vitest"
@@ -147,22 +147,22 @@ describe("EvmWasm — BALANCE without callback in executeWithTrace", () => {
 })
 
 // ---------------------------------------------------------------------------
-// PUSH2 opcode (0x61) — unsupported in the mini EVM
+// Reserved opcode (0x0c) — unsupported in the mini EVM
 // ---------------------------------------------------------------------------
 
-describe("EvmWasm — PUSH2 opcode", () => {
-	it.effect("PUSH2 in execute fails with unsupported opcode error", () =>
+describe("EvmWasm — reserved opcode", () => {
+	it.effect("Reserved opcode in execute fails with unsupported opcode error", () =>
 		Effect.gen(function* () {
 			const evm = yield* EvmWasmService
 
-			// PUSH2 0x01 0x00 — push the 2-byte value 0x0100 (256)
-			const bytecode = new Uint8Array([0x61, 0x01, 0x00])
+			// An unassigned opcode must not act like STOP.
+			const bytecode = new Uint8Array([0x0c])
 
 			const result = yield* evm.execute({ bytecode }).pipe(Effect.flip)
 
 			expect(result).toBeInstanceOf(WasmExecutionError)
 			expect(result.message).toContain("Unsupported opcode")
-			expect(result.message).toContain("0x61")
+			expect(result.message).toContain("0x0c")
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
 })
