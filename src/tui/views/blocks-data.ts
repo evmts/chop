@@ -83,4 +83,5 @@ export const getBlocksData = (node: TevmNodeShape): Effect.Effect<BlocksViewData
  *
  * @param node - The TevmNode facade.
  */
-export const mineBlock = (node: TevmNodeShape): Effect.Effect<readonly Block[]> => mineConfiguredBlocks(node)
+export const mineBlock = (node: TevmNodeShape): Effect.Effect<readonly Block[]> =>
+	node.stateLock.exclusive(mineConfiguredBlocks(node))

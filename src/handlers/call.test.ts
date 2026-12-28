@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import { expect } from "vitest"
 import { bigintToBytes32, bytesToBigint, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
-import { callHandler } from "./call.js"
+import { callHandler, MAX_SIMULATION_GAS } from "./call.js"
 
 const CONTRACT_ADDR = `0x${"00".repeat(19)}42`
 
@@ -150,19 +150,27 @@ describe("callHandler", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
-	it.effect("wraps WasmExecutionError as HandlerError", () =>
+	it.effect("caps the gas of a simulation", () =>
+		Effect.gen(function* () {
+			const node = yield* TevmNodeService
+			// GAS, PUSH0, MSTORE, PUSH1 32, PUSH0, RETURN
+			const { output } = yield* callHandler(node)({ data: "0x5a5f5260205ff3", gas: (1n << 64n) - 1n })
+			expect(bytesToBigint(output)).toBe(MAX_SIMULATION_GAS - 2n)
+		}).pipe(Effect.provide(TevmNode.LocalTest())),
+	)
+
+	it.effect("reports an exceptional halt as HandlerError", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 
-			// 0xFE (INVALID) is an unsupported opcode in the mini EVM — triggers WasmExecutionError
+			// INVALID consumes all gas and returns no data, unlike REVERT
 			const data = bytesToHex(new Uint8Array([0xfe]))
 
 			const error = yield* callHandler(node)({ data }).pipe(
 				Effect.flip, // flip success/error so we can inspect the error
 			)
 			expect(error._tag).toBe("HandlerError")
-			expect(error.message).toContain("0xfe")
-			expect(error.cause).toBeDefined()
+			expect(error.message).toBe("invalid opcode")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })

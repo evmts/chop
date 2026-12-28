@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { VERSION } from "../../cli/version.js"
 import type { DashboardData } from "./dashboard-data.js"
 import { formatGas, formatTimestamp, formatWei, truncateAddress, truncateHash } from "./dashboard-format.js"
 
@@ -28,7 +29,7 @@ const makeDashboardData = (overrides: Partial<DashboardData> = {}): DashboardDat
 		blockNumber: 42n,
 		gasPrice: 1_000_000_000n,
 		baseFee: 1_000_000_000n,
-		clientVersion: "chop/0.1.0",
+		clientVersion: `chop/${VERSION}`,
 		miningMode: "auto",
 	},
 	recentBlocks: [
@@ -69,7 +70,7 @@ describe("Dashboard view", () => {
 				expect(data.chainInfo.blockNumber).toBe(42n)
 				expect(data.chainInfo.gasPrice).toBe(1_000_000_000n)
 				expect(data.chainInfo.baseFee).toBe(1_000_000_000n)
-				expect(data.chainInfo.clientVersion).toBe("chop/0.1.0")
+				expect(data.chainInfo.clientVersion).toBe(`chop/${VERSION}`)
 				expect(data.chainInfo.miningMode).toBe("auto")
 			}),
 		)
@@ -206,7 +207,7 @@ describe("Dashboard view", () => {
 						blockNumber: 0n,
 						gasPrice: 0n,
 						baseFee: 1_000_000_000n,
-						clientVersion: "chop/0.1.0",
+						clientVersion: `chop/${VERSION}`,
 						miningMode: "auto",
 					},
 				})
@@ -222,7 +223,7 @@ describe("Dashboard view", () => {
 						blockNumber: 19_000_000n,
 						gasPrice: 30_000_000_000n,
 						baseFee: 25_000_000_000n,
-						clientVersion: "chop/0.1.0",
+						clientVersion: `chop/${VERSION}`,
 						miningMode: "manual",
 					},
 				})

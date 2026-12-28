@@ -32,6 +32,7 @@ import {
 	ethBlockNumber,
 	ethCall,
 	ethChainId,
+	ethCreateAccessList,
 	ethEstimateGas,
 	ethFeeHistory,
 	ethGasPrice,
@@ -96,6 +97,7 @@ const methods: Record<string, (node: TevmNodeShape) => Procedure> = {
 	eth_gasPrice: ethGasPrice,
 	eth_maxPriorityFeePerGas: ethMaxPriorityFeePerGas,
 	eth_estimateGas: ethEstimateGas,
+	eth_createAccessList: ethCreateAccessList,
 	eth_feeHistory: ethFeeHistory,
 	eth_getLogs: ethGetLogs,
 	eth_sign: ethSign,
@@ -188,6 +190,10 @@ const resolveMethodAlias = (method: string): string => {
  * Unknown methods fail with MethodNotFoundError. Known methods preserve their procedure errors.
  *
  * Supports hardhat_* and ganache_* compatibility aliases for all anvil_* methods.
+ *
+ * Contract execution is asynchronous, so requests can overlap. A method that can change the node runs alone.
+ * Every other method shares the lock with its peers, so it sees no half-applied change. Requests take the lock
+ * in arrival order, so later items of a batch see the changes of earlier ones.
  */
 export const methodRouter =
 	(node: TevmNodeShape) =>
@@ -200,5 +206,7 @@ export const methodRouter =
 		if (!factory) {
 			return Effect.fail(new MethodNotFoundError({ method }))
 		}
-		return factory(node)(params)
+		const { exclusive, shared } = node.stateLock
+		const run = /^(eth_send|anvil_|evm_)/.test(resolved) ? exclusive : shared
+		return run(factory(node)(params))
 	}

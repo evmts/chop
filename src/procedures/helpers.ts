@@ -1,7 +1,9 @@
 // Shared helpers for JSON-RPC procedures — block serialization.
 
+import { hash as keccak256 } from "@tevm/voltaire/Keccak256"
 import type { Block } from "../blockchain/block-store.js"
-import type { PoolTransaction, ReceiptLog } from "../node/tx-pool.js"
+import { bytesToHex, hexToBytes } from "../evm/conversions.js"
+import type { PoolTransaction, ReceiptLog, SignedEnvelope } from "../node/tx-pool.js"
 import { bigintToHex } from "./eth.js"
 
 // ---------------------------------------------------------------------------
@@ -20,7 +22,7 @@ const ZERO_ADDRESS = `0x${"00".repeat(20)}`
  * When includeFullTxs is false, transactions is an array of hashes.
  * When true, transactions is an array of full transaction objects.
  *
- * @param fullTxs - When includeFullTxs is true, provide pre-resolved PoolTransaction[] here.
+ * @param fullTxs - The block's transactions. Their logs make up the bloom, so pass them for a list of hashes too.
  */
 export const serializeBlock = (
 	block: Block,
@@ -32,11 +34,11 @@ export const serializeBlock = (
 	parentHash: block.parentHash,
 	nonce: "0x0000000000000000",
 	sha3Uncles: ZERO_HASH,
-	logsBloom: `0x${"00".repeat(256)}`,
+	logsBloom: logsBloom((fullTxs ?? []).flatMap(({ logs = [] }) => logs)),
 	transactionsRoot: ZERO_HASH,
 	stateRoot: ZERO_HASH,
 	receiptsRoot: ZERO_HASH,
-	miner: ZERO_ADDRESS,
+	miner: block.coinbase ?? ZERO_ADDRESS,
 	difficulty: "0x0",
 	totalDifficulty: "0x0",
 	extraData: "0x",
@@ -69,16 +71,52 @@ export const serializeTransaction = (tx: PoolTransaction): Record<string, unknow
 	value: bigintToHex(tx.value),
 	gasPrice: bigintToHex(tx.gasPrice),
 	gas: bigintToHex(tx.gas),
+	...(tx.maxFeePerGas !== undefined ? { maxFeePerGas: bigintToHex(tx.maxFeePerGas) } : {}),
+	...(tx.maxPriorityFeePerGas !== undefined ? { maxPriorityFeePerGas: bigintToHex(tx.maxPriorityFeePerGas) } : {}),
 	input: tx.data,
-	v: "0x0",
-	r: ZERO_HASH,
-	s: ZERO_HASH,
+	...(tx.accessList
+		? {
+				accessList: tx.accessList.map(({ address, storageKeys }) => ({
+					address: bytesToHex(address),
+					storageKeys: storageKeys.map(bytesToHex),
+				})),
+			}
+		: {}),
+	...serializeEnvelope(tx.envelope),
 	type: bigintToHex(BigInt(tx.type ?? 0)),
 })
+
+/** Signed fields of a transaction. The node does not sign what it sends itself, so those get zeros. */
+const serializeEnvelope = (envelope: SignedEnvelope | undefined): Record<string, unknown> => {
+	if (!envelope) return { v: "0x0", r: ZERO_HASH, s: ZERO_HASH }
+	const { chainId, type, signature } = envelope
+	return {
+		v: bigintToHex(signature.v),
+		r: bigintToHex(signature.r),
+		s: bigintToHex(signature.s),
+		...(chainId === undefined ? {} : { chainId: bigintToHex(chainId) }),
+		...(type === 0 ? {} : { yParity: bigintToHex(signature.v) }),
+	}
+}
 
 // ---------------------------------------------------------------------------
 // Log serialization
 // ---------------------------------------------------------------------------
+
+/** Bloom filter of the addresses and topics in a receipt. Clients reject a receipt without one. */
+export const logsBloom = (logs: readonly Pick<ReceiptLog, "address" | "topics">[]): string => {
+	const bloom = new Uint8Array(256)
+	for (const entry of logs.flatMap(({ address, topics }) => [address, ...topics])) {
+		const hash = keccak256(hexToBytes(entry))
+		// Three bits, each chosen by the low 11 bits of a two-byte group. Bit zero is the last bit of the filter.
+		for (const i of [0, 2, 4]) {
+			const bit = (((hash[i] ?? 0) << 8) | (hash[i + 1] ?? 0)) & 0x7ff
+			const byte = 255 - (bit >> 3)
+			bloom[byte] = (bloom[byte] ?? 0) | (1 << (bit & 7))
+		}
+	}
+	return bytesToHex(bloom)
+}
 
 /**
  * Convert a ReceiptLog to JSON-RPC log object format.

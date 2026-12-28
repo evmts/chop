@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
 import { describe, expect, it } from "vitest"
+import { VERSION } from "../cli/version.js"
 import { createRuntime } from "./runtime.js"
 import { createServer } from "./server.js"
 
@@ -20,7 +21,7 @@ describe("MCP Server", () => {
 		const info = client.getServerVersion()
 		expect(info).toBeDefined()
 		expect(info?.name).toBe("chop")
-		expect(info?.version).toBe("0.1.0")
+		expect(info?.version).toBe(VERSION)
 	})
 
 	it("reports tool capabilities", async () => {

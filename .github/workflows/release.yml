@@ -35,7 +35,11 @@ jobs:
           package="$(npm pack --ignore-scripts --silent)"
           sha256sum "$package" > SHA256SUMS
           echo "digest=$(cut -d ' ' -f1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
-          gh release create "$GITHUB_REF_NAME" "$package" --verify-tag --generate-notes
+          version="${GITHUB_REF_NAME#v}"
+          awk -v heading="## [$version]" 'index($0, heading) == 1 { found = 1; next } found && /^(## )?\[/ { exit } found' \
+            CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "::error::CHANGELOG.md has no notes for $version"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" "$package" --verify-tag --notes-file notes.md --generate-notes
 
   publish:
     needs: release
@@ -48,7 +52,22 @@ jobs:
         with:
           node-version: "26.15.1"
           package-manager-cache: false
+      # Trusted publishing can only add versions to a package that already exists.
+      - name: Check that the package exists on npm
+        id: npm
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' https://registry.npmjs.org/@tevm%2fchop)"
+          case "$status" in
+            200) echo 'exists=true' >> "$GITHUB_OUTPUT" ;;
+            404)
+              echo 'exists=false' >> "$GITHUB_OUTPUT"
+              echo "::warning::@tevm/chop is not on npm yet, so this release was not published there. See RELEASE_GUIDE.md, First npm publication."
+              ;;
+            *) echo "::error::The npm registry returned HTTP $status"; exit 1 ;;
+          esac
       - name: Verify the release archive and publish with npm trusted publishing
+        if: steps.npm.outputs.exists == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ needs.release.outputs.digest }}

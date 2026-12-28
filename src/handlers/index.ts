@@ -6,6 +6,8 @@ export { blockNumberHandler } from "./blockNumber.js"
 export type { CallParams, CallResult } from "./call.js"
 export { callHandler } from "./call.js"
 export { chainIdHandler } from "./chainId.js"
+export type { CreateAccessListResult } from "./createAccessList.js"
+export { createAccessListHandler } from "./createAccessList.js"
 export {
 	HandlerError,
 	InsufficientBalanceError,
@@ -44,6 +46,7 @@ export {
 } from "./impersonate.js"
 export type { MineParams, MineResult } from "./mine.js"
 export { mineHandler, setAutomineHandler, setIntervalMiningHandler } from "./mine.js"
+export { sendRawTransactionHandler } from "./sendRawTransaction.js"
 export type { SendTransactionParams, SendTransactionResult } from "./sendTransaction.js"
 export { sendTransactionHandler } from "./sendTransaction.js"
 export type { SetBalanceParams } from "./setBalance.js"

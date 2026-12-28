@@ -71,6 +71,9 @@ const HARDFORK_CONFIGS: Record<string, ReleaseSpecShape> = {
 // Layer — factory function
 // ---------------------------------------------------------------------------
 
+/** Name of the hardfork that `ReleaseSpecLive` selects, so the EVM runs the same rules. */
+export const supportedHardfork = (hardfork: string): string => (HARDFORK_CONFIGS[hardfork] ?? PRAGUE).hardfork
+
 /**
  * Create a ReleaseSpec layer for a given hardfork.
  * Defaults to "prague". Unknown hardforks fall back to "prague".

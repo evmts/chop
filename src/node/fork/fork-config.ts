@@ -103,6 +103,24 @@ export const resolveForkConfig = (
 		return { chainId, blockNumber }
 	})
 
+/** Read the nonce of each account at the fork block, in one batch. */
+export const fetchForkNonces = (
+	transport: HttpTransportApi,
+	addresses: readonly string[],
+	blockNumber: bigint,
+): Effect.Effect<readonly bigint[], ForkDataError> => {
+	if (addresses.length === 0) return Effect.succeed([])
+	const block = `0x${blockNumber.toString(16)}`
+	return transport
+		.batchRequest(addresses.map((address) => ({ method: "eth_getTransactionCount", params: [address, block] })))
+		.pipe(
+			Effect.mapError((e) => new ForkDataError({ message: `Failed to fetch account nonces: ${e.message}` })),
+			Effect.flatMap((results) =>
+				Effect.forEach(addresses, (address, i) => parseHexBigint(results[i], `nonce of ${address}`)),
+			),
+		)
+}
+
 // ---------------------------------------------------------------------------
 // Layer — resolves config from RPC (requires HttpTransportService)
 // ---------------------------------------------------------------------------

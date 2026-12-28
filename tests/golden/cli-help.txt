@@ -1,6 +1,6 @@
 chop
 
-chop 0.1.0
+chop 0.2.0
 
 USAGE
 

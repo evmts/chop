@@ -117,14 +117,18 @@ export const generateTestAccounts = (previous: readonly TestAccount[]): readonly
 
 /**
  * Fund test accounts with DEFAULT_BALANCE on the host adapter.
- * Sets each account's balance to 10,000 ETH with nonce 0.
+ * Sets each account's balance to 10,000 ETH and removes its code. Nonces start at zero unless given.
  */
-export const fundAccounts = (hostAdapter: HostAdapterShape, accounts: readonly TestAccount[]): Effect.Effect<void> =>
+export const fundAccounts = (
+	hostAdapter: HostAdapterShape,
+	accounts: readonly TestAccount[],
+	nonces: readonly bigint[] = [],
+): Effect.Effect<void> =>
 	Effect.gen(function* () {
-		for (const acct of accounts) {
+		for (const [i, acct] of accounts.entries()) {
 			const addrBytes = hexToBytes(acct.address)
 			yield* hostAdapter.setAccount(addrBytes, {
-				nonce: 0n,
+				nonce: nonces[i] ?? 0n,
 				balance: DEFAULT_BALANCE,
 				codeHash: EMPTY_CODE_HASH,
 				code: new Uint8Array(0),

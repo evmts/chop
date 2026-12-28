@@ -96,9 +96,13 @@ export const rpcErrorMessage = (error: RpcError): string => {
 // Procedure helpers
 // ---------------------------------------------------------------------------
 
-/** Catch all errors AND defects, wrapping them as InternalError. */
-export const wrapErrors = <A>(effect: Effect.Effect<A, unknown>): Effect.Effect<A, InternalError> =>
+/** Catch all errors AND defects, wrapping them as InternalError. A rejected parameter keeps its own code. */
+export const wrapErrors = <A>(
+	effect: Effect.Effect<A, unknown>,
+): Effect.Effect<A, InternalError | InvalidParamsError> =>
 	effect.pipe(
-		Effect.catchAll((e) => Effect.fail(new InternalError({ message: String(e) }))),
+		Effect.catchAll((e) =>
+			Effect.fail(e instanceof InvalidParamsError ? e : new InternalError({ message: String(e) })),
+		),
 		Effect.catchAllDefect((defect) => Effect.fail(new InternalError({ message: String(defect) }))),
 	)

@@ -11,8 +11,8 @@
     {
       "path": "src/evm/intrinsic-gas.ts",
       "start": "const TX_BASE_COST",
-      "end": "const AUTHORIZATION_GAS = 12500n",
-      "sha256": "31332d75e344c012c48c94eb50e31b1d78616ebcdee5ed0231a752d9e0e9be67"
+      "end": "const AUTHORIZATION_GAS = 25000n",
+      "sha256": "7b5b2a33d98515114b0d9c16a307ed4b8074f0d9dfb2afd5721a5f8fbaa2b2b8"
     },
     {
       "path": "src/evm/intrinsic-gas.ts",
@@ -42,13 +42,13 @@
       "path": "src/handlers/sendTransaction.ts",
       "start": "const txNonce =",
       "end": "// 3.",
-      "sha256": "04b515f9302567fd8b56664e5b446443bd040945412053f8c44f4b86289907ac"
+      "sha256": "60216fbcf26b38701f7e1439daee7d5ddb2e46b273c61de93c3bda5032dc4e95"
     },
     {
       "path": "src/handlers/sendTransaction.ts",
-      "start": "const actualCost =",
-      "end": "balance: senderAccount.balance - actualCost,\n\t\t\t})",
-      "sha256": "e735c3b414a58f131c3f0e615a088d08b6be91fe35dfd32771ea361627df3b70"
+      "start": "const settled = yield*",
+      "end": "gasUsed * effectiveGasPrice,\n\t\t\t})",
+      "sha256": "c9b56e37676eb90bb99aca52354f6303d7fef952c83302f2383fe3c877a6514e"
     }
   ],
   "execution": [
@@ -56,13 +56,13 @@
       "path": "src/handlers/sendTransaction.ts",
       "start": "const { standard, minimum }",
       "end": "// 7.",
-      "sha256": "c22db06fc8d392fbd896b55bc51654095855931bf4eddf0f0ac3ee87ded80cd1"
+      "sha256": "a6912f94aac8acd64ed2572783c1a7a8d258ddcd38e984aa430f7cad1e59e082"
     },
     {
       "path": "src/handlers/sendTransaction.ts",
       "start": "const execution = yield* executeTransaction",
-      "end": "const succeeded =",
-      "sha256": "6fabc4c099b2be662d2cd19f30384cfb005150cf6f573ee44e1aba10706b8e53"
+      "end": "minimum : standardGasUsed",
+      "sha256": "56475f6215c24287590d3c424989e85132cce63ef382789cfa33d510e249a68a"
     }
   ],
   "stack": [

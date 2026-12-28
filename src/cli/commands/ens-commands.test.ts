@@ -21,10 +21,18 @@ import { runCli, startTestServer, type TestServer } from "../test-helpers.js"
 // ============================================================================
 
 describe("CLI E2E — resolve-name command wiring", () => {
+	const registry = "0x00000000000c2e074ec69a0dfb2997ba6c7d2e1e"
 	let server: TestServer
 
 	beforeAll(async () => {
 		server = await startTestServer()
+		// Answer every query with the contract's own address: ADDRESS, PUSH0, MSTORE, PUSH1 32, PUSH0, RETURN.
+		const response = await fetch(`http://127.0.0.1:${server.port}`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "anvil_setCode", params: [registry, "0x305f5260205ff3"] }),
+		})
+		expect(await response.json()).not.toHaveProperty("error")
 	}, 35_000)
 
 	afterAll(() => {
@@ -34,9 +42,7 @@ describe("CLI E2E — resolve-name command wiring", () => {
 	it("resolve-name outputs address (exercises non-JSON output path)", async () => {
 		const result = await runCli(`resolve-name vitalik.eth -r http://127.0.0.1:${server.port}`)
 		expect(result.exitCode).toBe(0)
-		// Without ENS registry, resolves to "0x" (bogus but exercises command wiring)
-		const output = result.stdout.trim()
-		expect(output.startsWith("0x")).toBe(true)
+		expect(result.stdout.trim().toLowerCase()).toBe(registry)
 	})
 
 	it("resolve-name --json outputs structured JSON (exercises JSON output path)", async () => {
@@ -44,14 +50,13 @@ describe("CLI E2E — resolve-name command wiring", () => {
 		expect(result.exitCode).toBe(0)
 		const json = JSON.parse(result.stdout.trim())
 		expect(json).toHaveProperty("name", "vitalik.eth")
-		expect(json).toHaveProperty("address")
+		expect(json.address.toLowerCase()).toBe(registry)
 	})
 
 	it("resolve-name with multi-level name exercises command wiring", async () => {
 		const result = await runCli(`resolve-name sub.domain.eth -r http://127.0.0.1:${server.port}`)
 		expect(result.exitCode).toBe(0)
-		const output = result.stdout.trim()
-		expect(output.startsWith("0x")).toBe(true)
+		expect(result.stdout.trim().toLowerCase()).toBe(registry)
 	})
 
 	it("resolve-name --json with multi-level name outputs structured JSON", async () => {
@@ -59,7 +64,7 @@ describe("CLI E2E — resolve-name command wiring", () => {
 		expect(result.exitCode).toBe(0)
 		const json = JSON.parse(result.stdout.trim())
 		expect(json).toHaveProperty("name", "sub.domain.eth")
-		expect(json).toHaveProperty("address")
+		expect(json.address.toLowerCase()).toBe(registry)
 	})
 })
 

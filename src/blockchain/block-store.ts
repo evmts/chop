@@ -14,6 +14,8 @@ export interface Block {
 	readonly gasLimit: bigint
 	readonly gasUsed: bigint
 	readonly baseFeePerGas: bigint
+	/** Block producer address (0x-prefixed hex). Omitted means the zero address. */
+	readonly coinbase?: string
 	/** Transaction hashes included in this block. Optional for backward compat with genesis blocks. */
 	readonly transactionHashes?: readonly string[]
 }
