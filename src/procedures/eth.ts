@@ -28,6 +28,7 @@ import type { TevmNodeShape } from "../node/index.js"
 import type { PoolTransaction } from "../node/tx-pool.js"
 import { CallRevertedError, InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
 import { logsBloom, serializeBlock, serializeLog, serializeTransaction } from "./helpers.js"
+import { blockParam, overrideParams } from "./simulation-params.js"
 
 // ---------------------------------------------------------------------------
 // Serialization helpers
@@ -125,13 +126,19 @@ export const callParams = (value: unknown): Effect.Effect<CallParams, InvalidPar
 		}
 	})
 
+/** Read the arguments that simulations share: transaction, block, state overrides and block overrides. */
+const simulationParams = ([call, block, state, header]: readonly unknown[]) =>
+	Effect.gen(function* () {
+		return { ...(yield* callParams(call)), ...(yield* blockParam(block)), ...(yield* overrideParams(state, header)) }
+	})
+
 /** eth_call → hex return data from EVM execution. */
 export const ethCall =
 	(node: TevmNodeShape): Procedure =>
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				return yield* callHandler(node)(yield* callParams(params[0]))
+				return yield* callHandler(node)(yield* simulationParams(params))
 			}),
 		).pipe(
 			Effect.flatMap((result) => {
@@ -147,7 +154,7 @@ export const ethGetBalance =
 		wrapErrors(
 			Effect.gen(function* () {
 				const address = params[0] as string
-				const balance = yield* getBalanceHandler(node)({ address })
+				const balance = yield* getBalanceHandler(node)({ address, ...(yield* blockParam(params[1])) })
 				return bigintToHex(balance)
 			}),
 		)
@@ -159,7 +166,7 @@ export const ethGetCode =
 		wrapErrors(
 			Effect.gen(function* () {
 				const address = params[0] as string
-				const code = yield* getCodeHandler(node)({ address })
+				const code = yield* getCodeHandler(node)({ address, ...(yield* blockParam(params[1])) })
 				return bytesToHex(code)
 			}),
 		)
@@ -171,7 +178,7 @@ export const ethGetStorageAt =
 		Effect.gen(function* () {
 			const slot = yield* parseStorageSlot(params[1])
 			const address = params[0] as string
-			const value = yield* wrapErrors(getStorageAtHandler(node)({ address, slot }))
+			const value = yield* wrapErrors(getStorageAtHandler(node)({ address, slot, ...(yield* blockParam(params[2])) }))
 			return bigintToHex32(value)
 		})
 
@@ -182,7 +189,7 @@ export const ethGetTransactionCount =
 		wrapErrors(
 			Effect.gen(function* () {
 				const address = params[0] as string
-				const nonce = yield* getTransactionCountHandler(node)({ address })
+				const nonce = yield* getTransactionCountHandler(node)({ address, ...(yield* blockParam(params[1])) })
 				return bigintToHex(nonce)
 			}),
 		)
@@ -345,7 +352,7 @@ export const ethEstimateGas =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const gas = yield* estimateGasHandler(node)(yield* callParams(params[0]))
+				const gas = yield* estimateGasHandler(node)(yield* simulationParams(params))
 				return bigintToHex(gas)
 			}),
 		)
@@ -356,7 +363,7 @@ export const ethCreateAccessList =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const { gasUsed, ...result } = yield* createAccessListHandler(node)(yield* callParams(params[0]))
+				const { gasUsed, ...result } = yield* createAccessListHandler(node)(yield* simulationParams(params))
 				return { ...result, gasUsed: bigintToHex(gasUsed) } satisfies Record<string, unknown>
 			}),
 		)

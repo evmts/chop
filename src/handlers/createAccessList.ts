@@ -3,7 +3,7 @@ import { bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { AccessList } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import type { CallParams } from "./call.js"
-import type { HandlerError } from "./errors.js"
+import type { HandlerError, UnknownBlockError } from "./errors.js"
 import { prepareTrial } from "./estimateGas.js"
 
 /** Result of createAccessListHandler. */
@@ -27,7 +27,7 @@ export interface CreateAccessListResult {
  */
 export const createAccessListHandler =
 	(node: TevmNodeShape) =>
-	(params: CallParams): Effect.Effect<CreateAccessListResult, HandlerError> =>
+	(params: CallParams): Effect.Effect<CreateAccessListResult, HandlerError | UnknownBlockError> =>
 		Effect.gen(function* () {
 			const { trial } = yield* prepareTrial(node, params)
 			const found = new Map<string, Set<string>>()

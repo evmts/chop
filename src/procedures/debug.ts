@@ -9,6 +9,7 @@ import type { TevmNodeShape } from "../node/index.js"
 import { wrapErrors } from "./errors.js"
 import type { Procedure } from "./eth.js"
 import { bigintToHex, callParams } from "./eth.js"
+import { blockParam, overrideParams } from "./simulation-params.js"
 
 // ---------------------------------------------------------------------------
 // Serialization helpers
@@ -50,7 +51,12 @@ export const debugTraceCall =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const result = yield* traceCallHandler(node)(yield* callParams(params[0]))
+				const { stateOverrides, blockOverrides } = (params[2] ?? {}) as Record<string, unknown>
+				const result = yield* traceCallHandler(node)({
+					...(yield* callParams(params[0])),
+					...(yield* blockParam(params[1])),
+					...(yield* overrideParams(stateOverrides, blockOverrides)),
+				})
 				return serializeTraceResult(result)
 			}),
 		)

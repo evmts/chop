@@ -7,6 +7,7 @@
 - The devnet runs complete Solidity contracts on EthereumJS. Contracts can call and create other contracts, use precompiles, selfdestruct, emit logs from nested calls and use more than 4 KiB of memory. Gas follows Prague rules, including warm access and refunds. An automated test compares results with Anvil.
 - `eth_sendRawTransaction` runs signed legacy, access-list and fee-market transactions, so wallets and scripts can use their own keys. It answered "not yet implemented" before. Blob and set-code transactions are rejected.
 - `eth_createAccessList` returns the accounts and storage slots a transaction touches and the gas it uses with that list. `eth_sendTransaction`, `eth_call`, `eth_estimateGas` and `debug_traceCall` apply an `accessList`. They ignored it before.
+- `eth_call`, `eth_estimateGas`, `eth_createAccessList` and `debug_traceCall` apply state overrides (`balance`, `nonce`, `code`, `state`, `stateDiff`) and block overrides. A field they cannot apply fails the request. They ignored overrides before.
 
 ### Changed
 
@@ -18,6 +19,7 @@
 
 ### Fixed
 
+- State requests use their block argument: `eth_call`, `eth_getBalance`, `eth_getCode`, `eth_getStorageAt`, `eth_getTransactionCount`, `eth_estimateGas`, `eth_createAccessList` and `debug_traceCall`. They always answered for the latest state before, whatever block was asked for. A block that the node does not have returns error -32602.
 - `eth_feeHistory` returns the tips at the requested reward percentiles. `reward` was always empty.
 - A request with invalid parameters, such as different `data` and `input`, returns error -32602 instead of -32603.
 - Blocks report the `logsBloom` of their transactions. It was always zero, so an indexer could skip a block with events.

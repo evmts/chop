@@ -16,6 +16,7 @@ export {
 	NonceTooLowError,
 	NotImpersonatedError,
 	TransactionNotFoundError,
+	UnknownBlockError,
 } from "./errors.js"
 export type { EstimateGasParams } from "./estimateGas.js"
 export { estimateGasHandler } from "./estimateGas.js"

@@ -1,16 +1,16 @@
 import { Effect } from "effect"
 import { bigintToBytes32, hexToBytes } from "../evm/conversions.js"
-import type { AccessList, BlockContext, ExecuteParams } from "../evm/wasm.js"
+import type { AccessList, ExecuteParams } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { executionCallbacks, latestContext } from "./blockContext.js"
-import { HandlerError } from "./errors.js"
+import { type SimulationTarget, simulationTarget } from "./blockContext.js"
+import { HandlerError, type UnknownBlockError } from "./errors.js"
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
 /** Parameters for callHandler. */
-export interface CallParams {
+export interface CallParams extends SimulationTarget {
 	/** Target contract address (0x-prefixed hex). If omitted, `data` is treated as raw bytecode. */
 	readonly to?: string
 	/** Caller address (0x-prefixed hex). Defaults to zero address. */
@@ -68,22 +68,22 @@ export const buildExecuteParams = (params: CallParams, name = "call"): Effect.Ef
 
 /**
  * Handler for eth_call.
- * Executes EVM bytecode against the current state without modifying it.
+ * Executes EVM bytecode against the state of a block without modifying it.
  *
  * If `to` is provided, looks up the code at that address and uses `data` as calldata.
  * If `to` is omitted, uses `data` as raw bytecode directly.
  *
  * @param node - The TevmNode facade.
- * @param block - Block to run in. Defaults to the latest block.
  * @returns A function that takes call params and returns the execution result.
  */
 export const callHandler =
-	(node: TevmNodeShape, block?: BlockContext) =>
-	(params: CallParams): Effect.Effect<CallResult, HandlerError> =>
+	(node: TevmNodeShape) =>
+	(params: CallParams): Effect.Effect<CallResult, HandlerError | UnknownBlockError> =>
 		Effect.gen(function* () {
-			const executeParams = { ...(yield* buildExecuteParams(params)), block: block ?? (yield* latestContext(node)) }
+			const { block, host } = yield* simulationTarget(node, params)
+			const executeParams = { ...(yield* buildExecuteParams(params)), block }
 			const { success, output, gasUsed, halt } = yield* node.evm
-				.executeAsync(executeParams, executionCallbacks(node))
+				.executeAsync(executeParams, host)
 				.pipe(
 					Effect.catchTag("WasmExecutionError", (e) => Effect.fail(new HandlerError({ message: e.message, cause: e }))),
 				)

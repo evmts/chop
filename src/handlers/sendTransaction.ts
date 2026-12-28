@@ -336,6 +336,8 @@ export const runTransaction =
 				return yield* Effect.fail(new HandlerError({ message: "Transaction exceeds the block gas limit" }))
 			}
 
+			const stateBefore = yield* node.hostAdapter.mark()
+
 			// 10. Commit the changes, transferred value included. A failed transaction changes only the sender.
 			if (result.success) yield* commitExecution(node, result)
 
@@ -362,6 +364,7 @@ export const runTransaction =
 				gasUsed,
 				effectiveGasPrice,
 				status: result.success ? 1 : 0,
+				stateBefore,
 				type: envelope?.type ?? (params.maxFeePerGas !== undefined ? 2 : params.accessList ? 1 : 0),
 				...(params.accessList ? { accessList: params.accessList } : {}),
 				...(params.maxFeePerGas !== undefined

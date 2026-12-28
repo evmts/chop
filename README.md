@@ -188,6 +188,13 @@ storage, balances and return data.
   Geth. Sends, calls and estimates accept an `accessList`.
 - `eth_call` without `to` runs `data` as code and returns its output. Omitted addresses read as zero.
 - Simulated transfers fail when the caller cannot fund them.
+- `eth_call`, `eth_estimateGas`, `eth_createAccessList` and `debug_traceCall` accept state overrides (`balance`,
+  `nonce`, `code`, `state` and `stateDiff`) and block overrides, with Geth's names and argument positions. A field
+  that the node cannot apply, such as `movePrecompileToAddress`, returns error -32602.
+
+Requests for state accept a block: a tag, a number, or an EIP-1898 object with `blockNumber` or `blockHash`. They read
+the state after that block, including changes from methods such as `anvil_setBalance` made before the next block. The
+node keeps the state of every block since it started or was last reset. Any other block returns error -32602.
 
 The values contracts read from the block depend on how the code runs:
 
@@ -195,12 +202,12 @@ The values contracts read from the block depend on how the code runs:
 |---|---|
 | `eth_sendTransaction` with automatic mining | The block that includes the transaction |
 | `eth_sendTransaction` with manual or interval mining | The next block as configured when the transaction is sent. The mined timestamp can be later |
-| `eth_estimateGas` | The next block, including pending timestamp and base fee overrides |
-| `eth_call`, `debug_traceCall` | The latest block. Mine a block after `evm_increaseTime` to move its clock |
+| `eth_estimateGas`, `eth_createAccessList` | The next block, including pending timestamp and base fee overrides. With an earlier block argument, that block |
+| `eth_call`, `debug_traceCall` | The requested block, or the latest one. Mine a block after `evm_increaseTime` to move its clock |
 | `debug_traceTransaction` | The values from the original execution |
 
 `anvil_setCoinbase` sets `COINBASE` and the `miner` field of later blocks. It does not credit fees to that address.
-`PREVRANDAO` and `BLOBHASH` return zero, and `BLOBBASEFEE` returns one.
+`PREVRANDAO` and `BLOBHASH` return zero, and `BLOBBASEFEE` returns one. Block overrides can replace all of these but `BLOBHASH`.
 `BLOCKHASH` covers the previous 256 blocks. On a fork it fails for blocks before the starting height,
 because the node does not store them.
 

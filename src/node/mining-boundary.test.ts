@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect"
 import { expect } from "vitest"
 import type { Block } from "../blockchain/block-store.js"
 import { BlockchainLive, BlockchainService, BlockStoreLive } from "../blockchain/index.js"
+import { HostAdapterTest } from "../evm/host-adapter.js"
 import { MiningService, MiningServiceLive } from "./mining.js"
 import type { PoolTransaction } from "./tx-pool.js"
 import { TxPoolLive, TxPoolService } from "./tx-pool.js"
@@ -32,6 +33,7 @@ const MiningTestLayer = Layer.effect(
 	Layer.provide(MiningServiceLive),
 	Layer.provideMerge(BlockchainLive.pipe(Layer.provide(BlockStoreLive()))),
 	Layer.provideMerge(TxPoolLive()),
+	Layer.provide(HostAdapterTest),
 )
 
 // Helper: make a tx with optional field omissions to test fallbacks

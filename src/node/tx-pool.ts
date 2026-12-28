@@ -66,6 +66,8 @@ export interface PoolTransaction {
 	readonly logs?: readonly Pick<ReceiptLog, "address" | "topics" | "data">[]
 	/** Inputs of the original execution and the state it read, so a trace replays it exactly. */
 	readonly execution?: { readonly params: ExecuteParams; readonly reads: HostReads }
+	/** Mark of the state before the transaction ran. */
+	readonly stateBefore?: number
 }
 
 /** Transaction receipt — generated after mining. */

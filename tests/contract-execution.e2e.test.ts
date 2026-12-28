@@ -483,4 +483,75 @@ describe("contract execution matches Anvil", { timeout: 60_000 }, () => {
 	})
 })
 
+describe("state at a block matches Anvil", { timeout: 60_000 }, () => {
+	const contract = `0x${"c0".repeat(20)}`
+	const word = (value: number) => `0x${value.toString(16).padStart(64, "0")}`
+	const returning = (code: string) => `0x${code}60005260206000f3`
+	let nodes: Awaited<ReturnType<typeof launch>>[] = []
+	const same = async (method: string, ...params: unknown[]) => {
+		const [ours, theirs] = await Promise.all(nodes.map((node) => node.rpc(method, params)))
+		expect(ours, `${method} ${JSON.stringify(params)}`).toEqual(theirs)
+		return ours
+	}
+
+	beforeAll(async () => {
+		nodes = await Promise.all([
+			launch(process.execPath, [cli, "node", "--port", "0", "--accounts", "2"]),
+			launch("anvil", ["--port", "0", "--accounts", "2", "--hardfork", "prague"]),
+		])
+		for (const { rpc, send } of nodes) {
+			// Stores calldata in slot 0, or returns slot 0 when there is none.
+			await rpc("anvil_setCode", [contract, "0x3615600c57600035600055005b60005460005260206000f3"])
+			await rpc("evm_mine")
+			for (const value of [11, 22]) await send({ to: contract, data: word(value) })
+			await send({ to: contract, data: word(33), value: "0x5" })
+			await rpc("anvil_setBalance", [contract, "0x9"])
+			await rpc("evm_mine")
+			await send({ to: contract, data: word(44) })
+		}
+	}, 60_000)
+	afterAll(() => {
+		for (const { stop } of nodes) stop()
+	})
+
+	it("reads storage, balances, nonces, code and call results at every block", async () => {
+		const [from] = (await same("eth_accounts")) as string[]
+		const values = new Set()
+		for (const block of ["earliest", "0x0", "0x1", "0x2", "0x3", "0x4", "0x5", "0x6", "latest", "pending"]) {
+			values.add(await same("eth_getStorageAt", contract, "0x0", block))
+			await same("eth_call", { to: contract }, block)
+			await same("eth_getBalance", contract, block)
+			await same("eth_getTransactionCount", from, block)
+			await same("eth_getCode", contract, block)
+		}
+		expect(values.size).toBe(5)
+		await same("eth_call", { to: contract }, { blockNumber: "0x3" })
+	})
+
+	it("rejects a block that does not exist with the same code", async () => {
+		for (const node of nodes) {
+			expect((await node.request("eth_getBalance", [contract, "0x99"])).error?.code).toBe(-32602)
+		}
+	})
+
+	it("applies state and block overrides", async () => {
+		const to = `0x${"e0".repeat(20)}`
+		await same("eth_call", { to: contract }, "latest", { [contract]: { stateDiff: { [word(0)]: word(77) } } })
+		await same("eth_call", { to: contract }, "latest", { [contract]: { state: { [word(1)]: word(77) } } })
+		await same("eth_call", { to }, "0x2", { [to]: { code: returning("47"), balance: "0x7b" } })
+		// The value stays above the gas that a call needs, because it also replaces the block gas limit.
+		for (const [opcode, field] of [
+			["43", "number"],
+			["42", "time"],
+			["45", "gasLimit"],
+			["48", "baseFee"],
+			["44", "random"],
+		] as const) {
+			const header = { [field]: field === "random" ? word(999_999) : "0xf423f" }
+			const code = { [to]: { code: returning(opcode) } }
+			expect(await same("eth_call", { to }, "latest", code, header)).toBe(word(999_999))
+		}
+	})
+})
+
 const selectorTopic = (signature: string) => bytesToHex(keccak256(new TextEncoder().encode(signature)))

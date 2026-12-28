@@ -183,9 +183,9 @@ export const EvmLive = (hardfork = "prague"): Layer.Layer<EvmWasmService> =>
 									coinbase,
 									difficulty: 0n,
 									// Devnet headers carry a zero mixHash and no blobs, which cost at least one wei.
-									prevRandao: new Uint8Array(32),
+									prevRandao: block?.prevRandao ?? new Uint8Array(32),
 									slotNumber: 0n,
-									getBlobGasPrice: () => 1n,
+									getBlobGasPrice: () => block?.blobBaseFee ?? 1n,
 								},
 							},
 						})

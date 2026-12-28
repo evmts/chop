@@ -3,6 +3,7 @@ import { bytesToHex, hexToBytes } from "../evm/conversions.js"
 import { ConversionError } from "../evm/errors.js"
 import { type Account, EMPTY_ACCOUNT, EMPTY_CODE_HASH } from "./account.js"
 import { type InvalidSnapshotError, MissingAccountError } from "./errors.js"
+import { type Overlay, overlayBefore, type PriorOverlay } from "./history.js"
 import { type JournalApi, type JournalEntry, JournalLive, JournalService } from "./journal.js"
 
 // ---------------------------------------------------------------------------
@@ -27,13 +28,6 @@ export interface SerializedAccount {
 
 /** Serialized world state for anvil_dumpState / anvil_loadState. */
 export type WorldStateDump = Record<string, SerializedAccount>
-
-interface PriorOverlay {
-	readonly address: string
-	readonly account: Account | undefined
-	readonly slots: Map<string, bigint> | undefined
-	readonly deleted: boolean
-}
 
 /** Shared by the local world and fork overlay. Never materialize the upstream cache. */
 export const makeStateLoader = (
@@ -64,10 +58,11 @@ export const makeStateLoader = (
 				return { address, account, slots }
 			})
 			if (changes.length === 0) return
-			const previousValue: PriorOverlay[] = changes.map(({ address }) => ({
+			const previousValue: PriorOverlay[] = changes.map(({ address, slots }) => ({
 				address,
 				account: accounts.get(address),
 				slots: storage.get(address),
+				detached: slots !== undefined,
 				deleted: deleted?.has(address) ?? false,
 			}))
 			yield* journal.append({ key: "loadState", tag: "Update", previousValue }, { onlyIfSnapshotted: true })
@@ -91,18 +86,26 @@ export const makeStateLoader = (
 	},
 })
 
-/** Shape of the WorldState service API. */
-export interface WorldStateApi {
+/** Accounts and storage at one point in time. */
+export interface WorldStateReader {
 	/** Get account at address. Returns EMPTY_ACCOUNT for non-existent addresses. */
 	readonly getAccount: (address: string) => Effect.Effect<Account>
+	/** Get storage value at address + slot. Returns 0n for non-existent slots. */
+	readonly getStorage: (address: string, slot: string) => Effect.Effect<bigint>
+}
+
+/** Shape of the WorldState service API. */
+export interface WorldStateApi extends WorldStateReader {
 	/** Set account at address. */
 	readonly setAccount: (address: string, account: Account) => Effect.Effect<void>
 	/** Delete account and its storage. */
 	readonly deleteAccount: (address: string) => Effect.Effect<void>
-	/** Get storage value at address + slot. Returns 0n for non-existent slots. */
-	readonly getStorage: (address: string, slot: string) => Effect.Effect<bigint>
 	/** Set storage value. Fails if account doesn't exist. */
 	readonly setStorage: (address: string, slot: string, value: bigint) => Effect.Effect<void, MissingAccountError>
+	/** Mark the current state, so `at` can read it after later changes. */
+	readonly mark: () => Effect.Effect<number>
+	/** Read the state at a mark. The reader is valid until the next change. */
+	readonly at: (mark: number) => Effect.Effect<WorldStateReader>
 	/** Create a snapshot for later restore/commit. */
 	readonly snapshot: () => Effect.Effect<WorldStateSnapshot>
 	/** Restore state to snapshot, undoing all changes after the snapshot. */
@@ -174,8 +177,22 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 				}
 			})
 
+		const live: Overlay = {
+			account: (address) => accounts.get(address),
+			slot: (address, slot) => storage.get(address)?.get(slot),
+			deleted: () => false,
+		}
+		const reader = ({ account, slot }: Overlay): WorldStateReader => ({
+			getAccount: (address) => Effect.sync(() => account(address) ?? EMPTY_ACCOUNT),
+			getStorage: (address, key) => Effect.sync(() => slot(address, key) ?? 0n),
+		})
+
 		return {
-			getAccount: (address) => Effect.sync(() => accounts.get(address) ?? EMPTY_ACCOUNT),
+			...reader(live),
+
+			mark: () => journal.mark(),
+
+			at: (mark) => Effect.map(journal.since(mark), (entries) => reader(overlayBefore(entries, live))),
 
 			setAccount: (address, account) =>
 				Effect.gen(function* () {
@@ -202,8 +219,6 @@ export const WorldStateLive: Layer.Layer<WorldStateService, never, JournalServic
 						storage.delete(address)
 					}
 				}),
-
-			getStorage: (address, slot) => Effect.sync(() => storage.get(address)?.get(slot) ?? 0n),
 
 			setStorage: (address, slot, value) =>
 				Effect.gen(function* () {

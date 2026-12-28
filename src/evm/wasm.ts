@@ -17,6 +17,10 @@ export interface BlockContext {
 	/** Block producer address (20 bytes). */
 	readonly coinbase: Uint8Array
 	readonly chainId: bigint
+	/** PREVRANDAO (32 bytes). Defaults to zero. */
+	readonly prevRandao?: Uint8Array
+	/** BLOBBASEFEE in wei. Defaults to one, the lowest possible. */
+	readonly blobBaseFee?: bigint
 }
 
 /** EIP-2930 accounts and storage slots that start warm. */

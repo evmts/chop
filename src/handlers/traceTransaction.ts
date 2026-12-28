@@ -48,7 +48,7 @@ export const traceTransactionHandler =
 			return yield* trace.pipe(
 				// The execution excludes intrinsic gas, refunds and the calldata floor. The receipt includes them.
 				Effect.map((result) => ({ ...result, gas: tx.gasUsed ?? result.gas })),
-				Effect.catchTag("HandlerError", () =>
+				Effect.catchAll(() =>
 					Effect.succeed({ gas: 0n, failed: true, returnValue: "0x", structLogs: [] } satisfies TraceResult),
 				),
 			)
