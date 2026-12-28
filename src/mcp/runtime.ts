@@ -72,7 +72,8 @@ export const createRuntime = (nodeLayer?: Layer.Layer<TevmNodeService, unknown>)
 			getRuntime().runPromise(
 				Effect.gen(function* () {
 					const node = yield* TevmNodeService
-					return yield* fn(node)
+					// A tool can call several handlers, so it holds the lock for all of them.
+					return yield* node.stateLock.exclusive(fn(node))
 				}).pipe(Effect.catchAll((e) => Effect.fail(new Error(extractMessage(e))))),
 			),
 

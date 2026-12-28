@@ -89,7 +89,7 @@ describe("namehashHandler — pure computation", () => {
 // ---------------------------------------------------------------------------
 
 describe("resolveNameHandler — local devnet (no ENS registry)", () => {
-	it.effect("returns malformed address when ENS registry has no code (empty return data)", () =>
+	it.effect("fails when the chain has no ENS registry (empty return data)", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 
@@ -98,14 +98,11 @@ describe("resolveNameHandler — local devnet (no ENS registry)", () => {
 			const rpcUrl = `http://127.0.0.1:${server.port}`
 
 			try {
-				// The local devnet has no ENS registry deployed, so eth_call
-				// returns "0x" (empty return data). The handler parses this as
-				// a short/malformed address string rather than the zero-address
-				// pattern, so it falls through and returns "0x" as the result.
-				const result = yield* resolveNameHandler(rpcUrl, "vitalik.eth").pipe(Effect.provide(FetchHttpClient.layer))
-
-				// The handler succeeds but returns a malformed address
-				expect(typeof result).toBe("string")
+				const error = yield* resolveNameHandler(rpcUrl, "vitalik.eth").pipe(
+					Effect.provide(FetchHttpClient.layer),
+					Effect.flip,
+				)
+				expect(error.message).toBe("No resolver found for name: vitalik.eth")
 			} finally {
 				yield* server.close()
 			}
@@ -127,16 +124,14 @@ describe("lookupAddressHandler — local devnet (no ENS registry)", () => {
 			const rpcUrl = `http://127.0.0.1:${server.port}`
 
 			try {
-				// The local devnet has no ENS registry, so eth_call returns "0x"
-				// (empty return data). The handler parses this and eventually
-				// hits the "No name found" error path because nameHex === "0x".
+				// The local devnet has no ENS registry, so eth_call returns "0x".
 				const error = yield* lookupAddressHandler(rpcUrl, "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045").pipe(
 					Effect.provide(FetchHttpClient.layer),
 					Effect.flip,
 				)
 
 				expect(error).toBeInstanceOf(EnsError)
-				expect((error as EnsError).message).toContain("No name found")
+				expect((error as EnsError).message).toContain("No resolver found for address")
 			} finally {
 				yield* server.close()
 			}

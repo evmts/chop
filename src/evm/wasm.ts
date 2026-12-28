@@ -21,8 +21,10 @@ export interface BlockContext {
 
 /** Parameters for EVM bytecode execution. */
 export interface ExecuteParams {
-	/** EVM bytecode to execute. */
-	readonly bytecode: Uint8Array
+	/** Code to run, or init code when `create` is set. Defaults to the code stored at `address`. */
+	readonly bytecode?: Uint8Array
+	/** Run `bytecode` as init code and return the code it deploys. The new address comes from `nonce`. */
+	readonly create?: boolean
 	/** Caller address (20 bytes). Defaults to zero address. */
 	readonly caller?: Uint8Array
 	/** Contract address (20 bytes). Defaults to zero address. */
@@ -37,6 +39,10 @@ export interface ExecuteParams {
 	readonly block?: BlockContext
 	/** Effective gas price in wei. Defaults to 0. The WASM adapter ignores it. */
 	readonly gasPrice?: bigint
+	/** Transaction nonce of the caller. Defaults to the caller's stored nonce. */
+	readonly nonce?: bigint
+	/** Gas payment withheld from the caller's balance while the code runs. */
+	readonly prepaidGas?: bigint
 }
 
 /** Result of EVM execution. */
@@ -54,6 +60,18 @@ export interface ExecuteResult {
 	readonly storageWrites?: readonly StorageWrite[]
 	/** Logs emitted by a successful execution, in emission order. Omitted when there are none. */
 	readonly logs?: readonly ExecutionLog[]
+	/** Why execution stopped, such as "out of gas". Omitted on success and on REVERT. */
+	readonly halt?: string
+	/** Gas refund counter, before the EIP-3529 cap. */
+	readonly refund?: bigint
+	/** Address of the contract that `create` deployed. */
+	readonly createdAddress?: Uint8Array
+	/** Accounts to remove, with their storage, before applying the writes. */
+	readonly deletedAccounts?: readonly Uint8Array[]
+	/** Host state the code read, enough to run it again after the chain moves on. */
+	readonly reads?: HostReads
+	/** Final values of every account that execution changed. */
+	readonly accountWrites?: readonly AccountWrite[]
 }
 
 /** Log entry emitted by LOG0..LOG4 during execution. */
@@ -64,6 +82,32 @@ export interface ExecutionLog {
 	readonly topics: readonly Uint8Array[]
 	/** Unindexed log data. */
 	readonly data: Uint8Array
+}
+
+/** Account fields that execution can read. */
+export interface HostAccount {
+	readonly nonce: bigint
+	readonly balance: bigint
+	readonly code: Uint8Array
+}
+
+/** Host values one execution read, before any change. Keys are lowercase 0x hex. */
+export interface HostReads {
+	/** Accounts by address. */
+	readonly accounts: ReadonlyMap<string, HostAccount>
+	/** Storage values by address followed by the 0x-prefixed slot. */
+	readonly slots: ReadonlyMap<string, bigint>
+	readonly blockHashes: ReadonlyMap<bigint, Uint8Array>
+}
+
+/** Final state of one changed account. The caller's balance excludes `prepaidGas`. */
+export interface AccountWrite {
+	/** Account address (20 bytes). */
+	readonly address: Uint8Array
+	readonly nonce: bigint
+	readonly balance: bigint
+	/** New code. Omitted when execution left it alone. */
+	readonly code?: Uint8Array
 }
 
 /** Final value written to one storage slot during execution. */
@@ -86,7 +130,9 @@ export interface ExecuteTraceResult extends ExecuteResult {
 export interface HostCallbacks {
 	/** Called when EVM needs a storage value. Returns 32-byte value. */
 	readonly onStorageRead?: (address: Uint8Array, slot: Uint8Array) => Effect.Effect<Uint8Array, WasmExecutionError>
-	/** Called when EVM needs an account balance. Returns 32-byte value. */
+	/** Called when EVM needs an account. Absent accounts read as empty. */
+	readonly onAccountRead?: (address: Uint8Array) => Effect.Effect<HostAccount, WasmExecutionError>
+	/** Called when EVM needs an account balance and `onAccountRead` is absent. Returns 32-byte value. */
 	readonly onBalanceRead?: (address: Uint8Array) => Effect.Effect<Uint8Array, WasmExecutionError>
 	/** Called for BLOCKHASH within the previous 256 blocks. Returns the 32-byte hash. */
 	readonly onBlockHash?: (blockNumber: bigint) => Effect.Effect<Uint8Array, WasmExecutionError>
@@ -283,9 +329,10 @@ const makeEvmWasmLive = (wasmPath: string, hardfork: string): Effect.Effect<EvmW
 				resetScratch()
 
 				// Set bytecode
-				const bcPtr = alloc(params.bytecode.length)
-				writeToWasm(memory, params.bytecode, bcPtr)
-				if (!exports.evm_set_bytecode(handle, bcPtr, params.bytecode.length)) {
+				const bytecode = params.bytecode ?? new Uint8Array(0)
+				const bcPtr = alloc(bytecode.length)
+				writeToWasm(memory, bytecode, bcPtr)
+				if (!exports.evm_set_bytecode(handle, bcPtr, bytecode.length)) {
 					return yield* Effect.fail(new WasmExecutionError({ message: "evm_set_bytecode failed" }))
 				}
 
@@ -341,9 +388,10 @@ const makeEvmWasmLive = (wasmPath: string, hardfork: string): Effect.Effect<EvmW
 				exports.evm_enable_storage_injector(handle)
 
 				// Set bytecode
-				const bcPtr = alloc(params.bytecode.length)
-				writeToWasm(memory, params.bytecode, bcPtr)
-				if (!exports.evm_set_bytecode(handle, bcPtr, params.bytecode.length)) {
+				const bytecode = params.bytecode ?? new Uint8Array(0)
+				const bcPtr = alloc(bytecode.length)
+				writeToWasm(memory, bytecode, bcPtr)
+				if (!exports.evm_set_bytecode(handle, bcPtr, bytecode.length)) {
 					return yield* Effect.fail(new WasmExecutionError({ message: "evm_set_bytecode failed" }))
 				}
 
@@ -650,7 +698,7 @@ const runMiniEvm = (
 	steps?: StructLog[],
 ): Effect.Effect<ExecuteResult, WasmExecutionError> =>
 	Effect.gen(function* () {
-		const { bytecode } = params
+		const { bytecode = new Uint8Array(0) } = params
 		const stack: bigint[] = []
 		const memory = new Uint8Array(4096)
 		// Logical extent is independent of buffer capacity. Zero-filled reads count too.

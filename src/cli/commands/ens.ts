@@ -128,10 +128,10 @@ export const resolveNameHandler = (
 		]).pipe(Effect.mapError((e) => new EnsError({ message: `ENS registry call failed: ${e.message}`, cause: e })))
 
 		const resolverHex = String(resolverResult)
-		// Extract address from 32-byte return (last 20 bytes of 32-byte word)
+		// Extract address from 32-byte return (last 20 bytes of 32-byte word). A chain without ENS returns no data.
 		const resolverAddr = `0x${resolverHex.slice(26)}`
 
-		if (resolverAddr === `0x${"00".repeat(20)}`) {
+		if (resolverHex === "0x" || resolverAddr === `0x${"00".repeat(20)}`) {
 			return yield* Effect.fail(new EnsError({ message: `No resolver found for name: ${name}` }))
 		}
 
@@ -180,7 +180,7 @@ export const lookupAddressHandler = (
 		const resolverHex = String(resolverResult)
 		const resolverAddr = `0x${resolverHex.slice(26)}`
 
-		if (resolverAddr === `0x${"00".repeat(20)}`) {
+		if (resolverHex === "0x" || resolverAddr === `0x${"00".repeat(20)}`) {
 			return yield* Effect.fail(new EnsError({ message: `No resolver found for address: ${address}` }))
 		}
 

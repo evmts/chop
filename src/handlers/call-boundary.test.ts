@@ -36,7 +36,7 @@ describe("callHandler — value parameter", () => {
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const data = bytesToHex(new Uint8Array([0x00])) // STOP
-			const result = yield* callHandler(node)({ data, value: 1000n })
+			const result = yield* callHandler(node)({ data, value: 1000n, from: node.accounts[0]?.address ?? "" })
 			expect(result.success).toBe(true)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
@@ -91,7 +91,7 @@ describe("callHandler — all parameters set", () => {
 
 			const result = yield* callHandler(node)({
 				to: CONTRACT_ADDR,
-				from: `0x${"00".repeat(19)}aa`,
+				from: node.accounts[0]?.address ?? "",
 				data: "0xdeadbeef",
 				value: 100n,
 				gas: 5_000_000n,

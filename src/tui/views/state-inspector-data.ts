@@ -106,4 +106,4 @@ export const setStorageValue = (
 		const slotBytes = hexToBytes(slot)
 		yield* node.hostAdapter.setStorage(addrBytes, slotBytes, value).pipe(Effect.catchAll(() => Effect.void))
 		return true as const
-	})
+	}).pipe(node.stateLock.exclusive)

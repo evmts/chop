@@ -154,7 +154,7 @@ describe("ethEstimateGas", () => {
 	it.effect("returns gas estimate for simple transfer", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const result = yield* ethEstimateGas(node)([{ to: "0x1234", from: "0x5678" }])
+			const result = yield* ethEstimateGas(node)([{ to: `0x${"12".repeat(20)}`, from: `0x${"34".repeat(20)}` }])
 			expect(typeof result).toBe("string")
 			expect((result as string).startsWith("0x")).toBe(true)
 			// Simple transfer = 21000 = 0x5208

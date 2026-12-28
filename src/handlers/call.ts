@@ -1,6 +1,5 @@
 import { Effect } from "effect"
 import { bigintToBytes32, hexToBytes } from "../evm/conversions.js"
-import { frameBalances } from "../evm/host-adapter.js"
 import type { BlockContext, ExecuteParams } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
 import { executionCallbacks, latestContext } from "./blockContext.js"
@@ -20,7 +19,7 @@ export interface CallParams {
 	readonly data?: string
 	/** Value to send in wei. */
 	readonly value?: bigint
-	/** Gas limit. Defaults to 10_000_000. */
+	/** Gas limit. Defaults to 10_000_000. Larger values than `MAX_SIMULATION_GAS` are lowered to it. */
 	readonly gas?: bigint
 	/** Gas price in wei that GASPRICE reports. Defaults to 0. No fee is charged. */
 	readonly gasPrice?: bigint
@@ -40,19 +39,25 @@ export interface CallResult {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Build ExecuteParams, only including optional fields when they have values.
- * Uses conditional spreading to maintain type safety with exactOptionalPropertyTypes.
- */
-const buildExecuteParams = (base: { bytecode: Uint8Array }, extras: CallParams): ExecuteParams => ({
-	bytecode: base.bytecode,
-	...(extras.from ? { caller: hexToBytes(extras.from) } : {}),
-	...(extras.value !== undefined ? { value: bigintToBytes32(extras.value) } : {}),
-	...(extras.gas !== undefined ? { gas: extras.gas } : {}),
-	...(extras.gasPrice !== undefined ? { gasPrice: extras.gasPrice } : {}),
-	...(extras.to ? { address: hexToBytes(extras.to) } : {}),
-	...(extras.data && extras.to ? { calldata: hexToBytes(extras.data) } : {}),
-})
+/** Most gas one simulation can use. Without a cap, a loop with a huge limit would hold up every change. */
+export const MAX_SIMULATION_GAS = 50_000_000n
+
+/** With `to`, run the code stored there on `data`. Without it, run `data` itself as code. */
+export const buildExecuteParams = (params: CallParams, name = "call"): Effect.Effect<ExecuteParams, HandlerError> =>
+	Effect.gen(function* () {
+		if (!params.to && !params.data) {
+			return yield* Effect.fail(new HandlerError({ message: `${name} requires either 'to' or 'data'` }))
+		}
+		return {
+			...(params.to
+				? { address: hexToBytes(params.to), ...(params.data ? { calldata: hexToBytes(params.data) } : {}) }
+				: { bytecode: hexToBytes(params.data ?? "0x") }),
+			...(params.from ? { caller: hexToBytes(params.from) } : {}),
+			...(params.value !== undefined ? { value: bigintToBytes32(params.value) } : {}),
+			...(params.gas !== undefined ? { gas: params.gas < MAX_SIMULATION_GAS ? params.gas : MAX_SIMULATION_GAS } : {}),
+			...(params.gasPrice !== undefined ? { gasPrice: params.gasPrice } : {}),
+		}
+	})
 
 // ---------------------------------------------------------------------------
 // Handler
@@ -73,43 +78,12 @@ export const callHandler =
 	(node: TevmNodeShape, block?: BlockContext) =>
 	(params: CallParams): Effect.Effect<CallResult, HandlerError> =>
 		Effect.gen(function* () {
-			// Resolve bytecode: from deployed contract or raw data
-			let bytecode: Uint8Array
-
-			if (params.to) {
-				// Contract call: look up code at `to`, use `data` as calldata
-				const toBytes = hexToBytes(params.to)
-				const account = yield* node.hostAdapter.getAccount(toBytes)
-
-				if (account.code.length === 0) {
-					// No code at address — return success with empty output (like a transfer)
-					return { success: true, output: new Uint8Array(0), gasUsed: 0n } satisfies CallResult
-				}
-
-				bytecode = account.code
-			} else {
-				// No `to` — treat `data` as raw bytecode
-				if (!params.data) {
-					return yield* Effect.fail(new HandlerError({ message: "call requires either 'to' or 'data'" }))
-				}
-
-				bytecode = hexToBytes(params.data)
-			}
-
-			// Execute once with resolved bytecode
-			const executeParams = {
-				...buildExecuteParams({ bytecode }, params),
-				block: block ?? (yield* latestContext(node)),
-			}
-			const result = yield* node.evm
-				.executeAsync(executeParams, frameBalances(executionCallbacks(node), executeParams))
+			const executeParams = { ...(yield* buildExecuteParams(params)), block: block ?? (yield* latestContext(node)) }
+			const { success, output, gasUsed, halt } = yield* node.evm
+				.executeAsync(executeParams, executionCallbacks(node))
 				.pipe(
 					Effect.catchTag("WasmExecutionError", (e) => Effect.fail(new HandlerError({ message: e.message, cause: e }))),
 				)
-
-			return {
-				success: result.success,
-				output: result.output,
-				gasUsed: result.gasUsed,
-			} satisfies CallResult
+			if (halt) return yield* Effect.fail(new HandlerError({ message: halt }))
+			return { success, output, gasUsed } satisfies CallResult
 		})

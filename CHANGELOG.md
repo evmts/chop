@@ -4,12 +4,23 @@
 
 ### Added
 
-- The devnet runs more Solidity bytecode: `KECCAK256`, `EXP`, signed and unsigned integer arithmetic, packed-field operations, `MSTORE8`, `MCOPY`, `CALLDATACOPY`, `CODESIZE`, `TLOAD`, `TSTORE`, `SELFBALANCE`, `GAS`, `PC` and `MSIZE`. Compact constructors can use `RETURNDATASIZE` as zero.
+- The devnet runs complete Solidity contracts on EthereumJS. Contracts can call and create other contracts, use precompiles, selfdestruct, emit logs from nested calls and use more than 4 KiB of memory. Gas follows Prague rules, including warm access and refunds. An automated test compares results with Anvil.
 - Contracts can read block, chain and fee values: `TIMESTAMP`, `NUMBER`, `CHAINID`, `BASEFEE`, `COINBASE`, `GASLIMIT`, `GASPRICE` and `BLOCKHASH`. Timelocks and chain-bound signatures work. `PREVRANDAO` and `BLOBHASH` return zero, and `BLOBBASEFEE` returns one.
 - `CHOP_RPC_LOG=1 chop node` writes one JSON record to stderr for each completed RPC request. Records leave out URLs, parameters and results.
 
+### Changed
+
+- `eth_estimateGas` returns the smallest gas limit that succeeds, which can exceed the gas used.
+- `debug_traceTransaction` replays the original execution against the state it read. Its `gas` matches the receipt, and a call step's `gasCost` includes the gas it forwards, as in Geth.
+- Calls and call traces use at most 50,000,000 gas. Estimates stay within the block gas limit, and `gas` in `eth_estimateGas` now covers the intrinsic cost.
+- A transaction with a `gas` value above the block gas limit is rejected before it runs.
+- `eth_call` and `debug_traceCall` reject a transfer that the caller cannot fund, and reject malformed addresses.
+
 ### Fixed
 
+- `chop resolve-name` reports a missing resolver on a chain without ENS. It printed `0x` as the address before.
+- Simultaneous RPC requests and MCP tool calls that change the node run one at a time, so none is lost. `eth_call` never sees part of a transaction, and interval mining never cuts into one.
+- A failed read from a fork's upstream fails the request. It could mine a failed transaction before.
 - `chop node` reports a port that is already in use instead of failing silently, and library callers can handle the error.
 - Memory expansion charges only the added words. Contracts that reuse memory cost less gas than in 0.1.0.
 - Mining several blocks at once carries pending transactions that do not fit into the later blocks.

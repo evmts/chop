@@ -77,7 +77,7 @@ export const fundAccount = (node: TevmNodeShape, address: string, amountWei: big
 			balance: account.balance + amountWei,
 		})
 		return true as const
-	})
+	}).pipe(node.stateLock.exclusive)
 
 /**
  * Impersonate an account (mark it for transactions without private key).

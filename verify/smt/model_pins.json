@@ -46,9 +46,9 @@
     },
     {
       "path": "src/handlers/sendTransaction.ts",
-      "start": "const actualCost =",
-      "end": "balance: senderAccount.balance - actualCost,\n\t\t\t})",
-      "sha256": "e735c3b414a58f131c3f0e615a088d08b6be91fe35dfd32771ea361627df3b70"
+      "start": "const settled = yield*",
+      "end": "gasUsed * effectiveGasPrice,\n\t\t\t})",
+      "sha256": "c9b56e37676eb90bb99aca52354f6303d7fef952c83302f2383fe3c877a6514e"
     }
   ],
   "execution": [
@@ -56,13 +56,13 @@
       "path": "src/handlers/sendTransaction.ts",
       "start": "const { standard, minimum }",
       "end": "// 7.",
-      "sha256": "c22db06fc8d392fbd896b55bc51654095855931bf4eddf0f0ac3ee87ded80cd1"
+      "sha256": "f2d92408dcee65a38e1d23b285cf190fd75cc9d407ac9b13b531013df1e1f8de"
     },
     {
       "path": "src/handlers/sendTransaction.ts",
       "start": "const execution = yield* executeTransaction",
-      "end": "const succeeded =",
-      "sha256": "69a9a98b1992740df3d6e8a8a55b65848e135e3118ef2e7bc94fa830c6e949e2"
+      "end": "minimum : standardGasUsed",
+      "sha256": "ad0a52217352e5727e79107230505dac0ea2e57808a710f7bbf949ae14831eb2"
     }
   ],
   "stack": [
