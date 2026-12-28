@@ -78,6 +78,11 @@ contract Workload {
 		mixed = keccak256(abi.encode(digest, signer, ripemd160("chop"), power));
 		emit Step("mixed", uint256(mixed));
 	}
+	function probe(address to, bytes calldata input) external view returns (bool ok, uint256 spent, bytes memory output) {
+		uint256 before = gasleft();
+		(ok, output) = to.staticcall{gas: 1_000_000}(input);
+		spent = before - gasleft();
+	}
 	function wide() external pure returns (bytes memory data) { data = new bytes(20000); data[19999] = 0x01; }
 	function codes() external view returns (bytes32 token_, bytes32 sender, bytes32 nobody, uint256 size) {
 		return (address(token).codehash, msg.sender.codehash, address(0x1234567890).codehash, address(token).code.length);
@@ -152,7 +157,8 @@ const launch = async (command: string, args: readonly string[]) => {
 	return { request, rpc, send, trace, stop: () => child.kill("SIGTERM") }
 }
 
-const selector = (name: string) => bytesToHex(keccak256(new TextEncoder().encode(`${name}()`))).slice(0, 10)
+const selector = (name: string, types = "") =>
+	bytesToHex(keccak256(new TextEncoder().encode(`${name}(${types})`))).slice(0, 10)
 const outcome = ({ status, gasUsed, contractAddress, logs }: Receipt) => ({
 	status,
 	gasUsed: BigInt(gasUsed),
@@ -280,6 +286,80 @@ describe("contract execution matches Anvil", { timeout: 60_000 }, () => {
 		await same("eth_call", [{ to, data: claim("0") }, "latest"])
 		await both({ to, data: claim("0") })
 		await both({ to, data: claim("1") })
+	})
+
+	it("runs every Prague precompile with valid and malformed input", async () => {
+		const word = (value: bigint | number) => value.toString(16).padStart(64, "0")
+		const words = (...values: (bigint | number)[]) => values.map(word).join("")
+		const g2 = words(
+			0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2n,
+			0x1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6edn,
+			0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975bn,
+			0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daan,
+		)
+		const minusG1 = words(1, 0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd45n)
+		const blake = `${"48c9bdf267e6096a3ba7ca8485ae67bb2bf894fe72f36e3cf1361d5f3af54fa5"}${"d182e6ad7f520e511f6c3e2b8c68059b6bbd41fbabd9831f79217e1319cde05b"}${"616263".padEnd(256, "0")}${"03".padEnd(32, "0")}`
+		const g1 = `${"0".repeat(32)}17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb${"0".repeat(32)}08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1`
+		// The zero polynomial commits to the point at infinity and proves the value zero everywhere.
+		const infinity = "c0".padEnd(96, "0")
+		const valid: Record<number, string[]> = {
+			1: [
+				words(
+					0x456e9aea5e197a1f1af7a3e85a3212fa4049a3ba34c2289b4c860fc0b0c64ef3n,
+					28,
+					0x9242685bf161793cc25603c231bc2f568eb630ea16aa137d2664ac8038825608n,
+					0x4f8ae3bd7535248d0bd448298cc2e2071e56992d0774dc340c368ae950852adan,
+				),
+			],
+			2: ["616263"],
+			3: ["616263"],
+			4: ["616263"],
+			5: [
+				`${words(1, 1, 1)}030507`,
+				`${words(1, 32, 32)}03${words(2n ** 255n, 2n ** 255n - 19n)}`,
+				words(0, 0, 0),
+				words(1, 1, 0),
+			],
+			6: [words(1, 2, 1, 2), `${words(1, 2)}${minusG1}`, words(1, 1, 0, 0)],
+			7: [words(1, 2, 3), words(1, 2, 0), words(1, 3, 1)],
+			8: [`${words(1, 2)}${g2}${minusG1}${g2}`, `${words(1, 2)}${g2}`],
+			9: [`0000000c${blake}01`, `00000000${blake}00`, `0000000c${blake}02`],
+			10: [
+				`01${createHash("sha256").update(infinity, "hex").digest("hex").slice(2)}${words(5, 0)}${infinity}${infinity}`,
+			],
+			11: [g1 + g1, "0".repeat(512), g1 + "0".repeat(256)],
+			12: [g1 + word(3), g1 + word(3) + g1 + word(5)],
+			13: ["0".repeat(1024)],
+			14: ["0".repeat(576)],
+			15: ["0".repeat(768), g1 + "0".repeat(512)],
+			16: ["1".padStart(128, "0")],
+			17: ["1".padStart(256, "0")],
+		}
+		// probe(address,bytes) forwards one million gas and returns the success flag, the gas spent and the output.
+		const succeeded = new Set<number>()
+		for (let precompile = 1; precompile <= 18; precompile++) {
+			for (const input of [
+				"",
+				"00",
+				"ff".repeat(31),
+				"ff".repeat(200),
+				"00".repeat(128),
+				...(valid[precompile] ?? []),
+			]) {
+				const args = [
+					word(precompile),
+					word(64),
+					word(input.length / 2),
+					input.padEnd(Math.ceil(input.length / 64) * 64, "0"),
+				]
+				const data = `${selector("probe", "address,bytes")}${args.join("")}`
+				const result = String(await same("eth_call", [{ to: workload, data, gas: "0x4c4b40" }, "latest"]))
+				// A successful call with output returns more than the flag, the gas, an offset and a zero length.
+				if (BigInt(result.slice(0, 66)) === 1n && result.length > 2 + 4 * 64) succeeded.add(precompile)
+			}
+		}
+		// 0x12 is not a precompile.
+		expect([...succeeded]).toEqual(Array.from({ length: 17 }, (_, i) => i + 1))
 	})
 
 	it("calls a precompile directly", async () => {
