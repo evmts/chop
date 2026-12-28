@@ -206,14 +206,15 @@ describe("calculateIntrinsicGas", () => {
 	// EIP-7702 authorization cost
 	// -----------------------------------------------------------------------
 
-	it("charges 12500 per authorization tuple (EIP-7702)", () => {
+	it("charges 25000 per authorization tuple (EIP-7702)", () => {
 		const params: IntrinsicGasParams = {
 			data: new Uint8Array(0),
 			isCreate: false,
 			authorizationCount: 2,
 		}
-		// 21000 + 2 * 12500 = 46000
-		expect(calculateIntrinsicGas(params, PRAGUE)).toBe(46000n)
+		// 21000 + 2 * 25000 = 71000
+		expect(calculateIntrinsicGas(params, PRAGUE)).toBe(71000n)
+		expect(calculateIntrinsicGas({ ...params, authorizationCount: 1 }, PRAGUE)).toBe(46000n)
 	})
 
 	it("ignores authorization count when EIP-7702 is disabled", () => {
@@ -242,10 +243,10 @@ describe("calculateIntrinsicGas", () => {
 		// Calldata: 1*4 + 1*16 = 20
 		// Access list: 2400 + 1900 = 4300
 		// Initcode (EIP-3860): ceil(2/32) * 2 = 1*2 = 2
-		// Authorization (EIP-7702): 1 * 12500 = 12500
-		// Standard: 21000 + 32000 + 20 + 4300 + 2 + 12500 = 69822
+		// Authorization (EIP-7702): 1 * 25000 = 25000
+		// Standard: 21000 + 32000 + 20 + 4300 + 2 + 25000 = 82322
 		// Floor (EIP-7623): 21000 + 10 * 5 = 21050
-		// max(69822, 21050) = 69822
-		expect(calculateIntrinsicGas(params, PRAGUE)).toBe(69822n)
+		// max(82322, 21050) = 82322
+		expect(calculateIntrinsicGas(params, PRAGUE)).toBe(82322n)
 	})
 })

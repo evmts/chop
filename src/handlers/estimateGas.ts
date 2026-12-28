@@ -20,7 +20,7 @@ export type EstimateGasParams = CallParams
  * Handler for eth_estimateGas.
  *
  * Executes the call and returns the gas used.
- * If no data/to is provided, returns the intrinsic gas cost (21000).
+ * If no data/to is provided, returns the intrinsic cost of an empty contract creation (53000).
  *
  * @param node - The TevmNode facade.
  * @returns A function that takes params and returns the estimated gas as bigint.
@@ -29,9 +29,9 @@ export const estimateGasHandler =
 	(node: TevmNodeShape) =>
 	(params: EstimateGasParams): Effect.Effect<bigint, HandlerError> =>
 		Effect.gen(function* () {
-			// Simple transfer with no data
+			// A transaction without a recipient creates a contract, even when it carries no code.
 			if (!params.data && !params.to) {
-				return 21000n
+				return intrinsicGasCosts({ data: new Uint8Array(), isCreate: true }, node.releaseSpec).minimum
 			}
 
 			const data = yield* Effect.try({
