@@ -1,0 +1,34 @@
+# Changelog
+
+## [0.2.0] - 2026-12-28
+
+### Added
+
+- The devnet runs more Solidity bytecode: `KECCAK256`, `EXP`, signed and unsigned integer arithmetic, packed-field operations, `MSTORE8`, `MCOPY`, `CALLDATACOPY`, `CODESIZE`, `TLOAD`, `TSTORE`, `SELFBALANCE`, `GAS`, `PC` and `MSIZE`. Compact constructors can use `RETURNDATASIZE` as zero.
+- Contracts can read block, chain and fee values: `TIMESTAMP`, `NUMBER`, `CHAINID`, `BASEFEE`, `COINBASE`, `GASLIMIT`, `GASPRICE` and `BLOCKHASH`. Timelocks and chain-bound signatures work. `PREVRANDAO` and `BLOBHASH` return zero, and `BLOBBASEFEE` returns one.
+- `CHOP_RPC_LOG=1 chop node` writes one JSON record to stderr for each completed RPC request. Records leave out URLs, parameters and results.
+
+### Fixed
+
+- `chop node` reports a port that is already in use instead of failing silently, and library callers can handle the error.
+- Memory expansion charges only the added words. Contracts that reuse memory cost less gas than in 0.1.0.
+- Mining several blocks at once carries pending transactions that do not fit into the later blocks.
+- Blocks mined from the terminal UI, and blocks mined with default settings, use the configured gas limit, timestamp and base fee.
+- `evm_revert` undoes `anvil_loadState` imports. An import with one invalid value changes nothing.
+- Installed log and block filters return blocks mined after a snapshot revert.
+- `eth_estimateGas` charges 25,000 gas for each EIP-7702 authorization, and an empty contract creation costs its intrinsic 53,000 gas.
+- The Solidity compiler's watch mode retries a file that is briefly missing while an editor replaces it.
+- Contract deployment rejects malformed JSON-RPC replies instead of reporting them as node errors.
+- `anvil_setCoinbase` sets the `miner` field of later blocks and rejects malformed addresses. It had no effect before.
+- `web3_clientVersion` reports the installed version. It was fixed at `chop/0.1.0`.
+- MCP storage tools accept the same slot formats as the RPC methods.
+- Hex input with an invalid digit is rejected instead of being read as zero.
+- Signature lookups reject malformed results from the lookup service.
+- The terminal UI help screen captures its own input, and the arrow keys move within the current view.
+
+## [0.1.0] - 2026-12-26
+
+First release. See the [release notes](https://github.com/evmts/chop/releases/tag/v0.1.0).
+
+[0.2.0]: https://github.com/evmts/chop/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/evmts/chop/releases/tag/v0.1.0

@@ -1,6 +1,6 @@
 {
 	"name": "@tevm/chop",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Ethereum Swiss Army knife - cast-compatible CLI, TUI, and MCP server",
 	"type": "module",
 	"license": "MIT",

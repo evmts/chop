@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { VERSION } from "../../cli/version.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import {
 	getAccountSummaries,
@@ -28,11 +29,11 @@ describe("dashboard-data", () => {
 			}).pipe(Effect.provide(TevmNode.LocalTest())),
 		)
 
-		it.effect("returns client version chop/0.1.0", () =>
+		it.effect("returns the package version as the client version", () =>
 			Effect.gen(function* () {
 				const node = yield* TevmNodeService
 				const info = yield* getChainInfo(node)
-				expect(info.clientVersion).toBe("chop/0.1.0")
+				expect(info.clientVersion).toBe(`chop/${VERSION}`)
 			}).pipe(Effect.provide(TevmNode.LocalTest())),
 		)
 

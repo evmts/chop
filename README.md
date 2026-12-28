@@ -13,7 +13,7 @@ Use Node.js 22 or later for the CLI and MCP server. The terminal UI requires Bun
 bun install --frozen-lockfile --ignore-scripts
 bun run build
 npm pack --ignore-scripts
-npm install -g ./tevm-chop-0.1.0.tgz
+npm install -g ./tevm-chop-0.2.0.tgz
 ```
 
 ## Quick Start
