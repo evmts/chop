@@ -211,6 +211,10 @@ The values contracts read from the block depend on how the code runs:
 | `eth_call`, `debug_traceCall` | The requested block, or the latest one. Mine a block after `evm_increaseTime` to move its clock |
 | `debug_traceTransaction` | The values from the original execution |
 
+The clock follows real time plus an offset. `evm_increaseTime` and `anvil_setTime` move it. A block with an explicit
+timestamp, from `evm_setNextBlockTimestamp` or `evm_mine`, moves it too, and later blocks continue from there.
+`anvil_mine` with an interval advances the clock by that many seconds before each block.
+
 `anvil_setCoinbase` sets `COINBASE` and the `miner` field of later blocks. It does not credit fees to that address.
 `PREVRANDAO` and `BLOBHASH` return zero, and `BLOBBASEFEE` returns one. Block overrides can replace all of these but `BLOBHASH`.
 `BLOCKHASH` covers the previous 256 blocks. On a fork it fails for blocks before the starting height,

@@ -97,6 +97,13 @@ export const rpcErrorMessage = (error: RpcError): string => {
 // Procedure helpers
 // ---------------------------------------------------------------------------
 
+/** Read a non-negative whole number that a client sent as a JSON number, a hex string or a decimal string. */
+export const wholeNumber = (value: unknown, what: string): Effect.Effect<bigint, InvalidParamsError> =>
+	(typeof value === "number" && Number.isSafeInteger(value) && value >= 0) ||
+	(typeof value === "string" && /^(0x[0-9a-fA-F]{1,64}|[0-9]{1,78})$/.test(value))
+		? Effect.succeed(BigInt(value))
+		: Effect.fail(new InvalidParamsError({ message: `${what} must be a whole number` }))
+
 /** Catch all errors AND defects, wrapping them as InternalError. A rejected parameter, block or signer keeps its own code. */
 export const wrapErrors = <A>(
 	effect: Effect.Effect<A, unknown>,

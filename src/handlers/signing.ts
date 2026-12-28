@@ -80,7 +80,7 @@ const attempt = <A>(what: string, sign: () => A): Effect.Effect<A, HandlerError>
 export const signTransaction = (
 	node: TevmNodeShape,
 	tx: CompleteTransaction,
-): Effect.Effect<{ readonly raw: string; readonly envelope: SignedEnvelope }, HandlerError> =>
+): Effect.Effect<SignedEnvelope, HandlerError> =>
 	Effect.gen(function* () {
 		const { Transaction } = yield* signer
 		const chainId = yield* chainIdHandler(node)()
@@ -111,14 +111,14 @@ export const signTransaction = (
 		if (key === undefined) {
 			const content = unsigned.toBytes()
 			const hash = bytesToHex(keccak256(new Uint8Array([...content, ...hexToBytes(tx.from)])))
-			return { raw: bytesToHex(content), envelope: { hash, type, chainId, signature: { v: 0n, r: 0n, s: 0n } } }
+			return { hash, type, chainId, signature: { v: 0n, r: 0n, s: 0n } }
 		}
 		return yield* attempt("transaction", () => {
 			const signed = unsigned.signBy(key, false)
 			const { r = 0n, s = 0n, yParity = 0 } = signed.raw
 			// EIP-155 puts the chain ID in v. Later types sign it as a field.
 			const v = type === 0 ? BigInt(yParity) + chainId * 2n + 35n : BigInt(yParity)
-			return { raw: signed.toHex(), envelope: { hash: signed.hash, type, chainId, signature: { v, r, s } } }
+			return { hash: signed.hash, raw: signed.toHex(), type, chainId, signature: { v, r, s } }
 		})
 	})
 
@@ -130,7 +130,7 @@ export const signTransactionHandler =
 			yield* requireKey(node, params.from)
 			const { baseFee } = yield* pendingContext(node)
 			const account = yield* node.hostAdapter.getAccount(hexToBytes(params.from))
-			const { raw } = yield* signTransaction(node, {
+			const { raw = "0x" } = yield* signTransaction(node, {
 				from: params.from,
 				...(params.to === undefined ? {} : { to: params.to }),
 				nonce: params.nonce ?? account.nonce,

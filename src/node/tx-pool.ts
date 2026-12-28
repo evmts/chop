@@ -13,6 +13,8 @@ import { TransactionNotFoundError } from "../handlers/errors.js"
 export interface SignedEnvelope {
 	/** Keccak-256 of the signed bytes. For an impersonated sender, of the unsigned bytes and the sender. */
 	readonly hash: string
+	/** Signed bytes. Absent for an impersonated sender, whose signature is not valid. */
+	readonly raw?: string
 	/** EIP-2718 type. */
 	readonly type: number
 	/** Absent for legacy signatures from before EIP-155. */
@@ -130,6 +132,8 @@ export interface TxPoolApi {
 	readonly addReceipt: (receipt: TransactionReceipt) => Effect.Effect<void>
 	/** Get a receipt by transaction hash. Fails with TransactionNotFoundError if missing. */
 	readonly getReceipt: (hash: string) => Effect.Effect<TransactionReceipt, TransactionNotFoundError>
+	/** Hashes that arrived after a cursor, in order, whether or not they are mined by now. Start at `next`. */
+	readonly arrivals: (cursor: number) => Effect.Effect<{ readonly hashes: readonly string[]; readonly next: number }>
 	/** Get all pending (unmined) transaction hashes. */
 	readonly getPendingHashes: () => Effect.Effect<readonly string[]>
 	/** Get all pending (unmined) transactions (full objects). */
@@ -167,6 +171,8 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 		let receipts = new Map<string, TransactionReceipt>()
 		/** Set of pending (unmined) transaction hashes. */
 		let pending = new Set<string>()
+		/** Every arrival. A snapshot revert keeps it, so cursors stay valid. */
+		const arrived: string[] = []
 
 		return {
 			checkpoint: () =>
@@ -186,6 +192,7 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 				Effect.sync(() => {
 					transactions.set(tx.hash, tx)
 					pending.add(tx.hash)
+					arrived.push(tx.hash)
 				}),
 
 			getTransaction: (hash) =>
@@ -206,6 +213,8 @@ export const TxPoolLive = (): Layer.Layer<TxPoolService> =>
 						receipt !== undefined ? Effect.succeed(receipt) : Effect.fail(new TransactionNotFoundError({ hash })),
 					),
 				),
+
+			arrivals: (cursor) => Effect.sync(() => ({ hashes: arrived.slice(cursor), next: arrived.length })),
 
 			getPendingHashes: () => Effect.sync(() => Array.from(pending)),
 

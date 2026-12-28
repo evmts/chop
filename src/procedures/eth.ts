@@ -28,7 +28,7 @@ import {
 import type { TevmNodeShape } from "../node/index.js"
 import type { PoolTransaction } from "../node/tx-pool.js"
 import { CallRevertedError, type InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
-import { logsBloom, serializeBlock, serializeLog, serializeTransaction } from "./helpers.js"
+import { serializeBlock, serializeLog, serializeReceipt, serializeTransaction } from "./helpers.js"
 import { blockParam, overrideParams } from "./simulation-params.js"
 
 // ---------------------------------------------------------------------------
@@ -55,7 +55,7 @@ export const parseStorageSlot = (slot: unknown): Effect.Effect<string, InvalidPa
 
 /** A JSON-RPC procedure: takes params array, returns a JSON-serializable result. */
 export type ProcedureResult =
-	string | boolean | readonly string[] | readonly Record<string, unknown>[] | Record<string, unknown> | null
+	string | number | boolean | readonly string[] | readonly Record<string, unknown>[] | Record<string, unknown> | null
 export type Procedure = (
 	params: readonly unknown[],
 ) => Effect.Effect<ProcedureResult, InternalError | CallRevertedError | InvalidParamsError>
@@ -262,33 +262,7 @@ export const ethGetTransactionReceipt =
 				const hash = params[0] as string
 				const receipt = yield* getTransactionReceiptHandler(node)({ hash })
 				if (receipt === null) return null
-				// Serialize receipt to JSON-RPC format (bigints → hex strings)
-				return {
-					transactionHash: receipt.transactionHash,
-					transactionIndex: bigintToHex(BigInt(receipt.transactionIndex)),
-					blockHash: receipt.blockHash,
-					blockNumber: bigintToHex(receipt.blockNumber),
-					from: receipt.from,
-					to: receipt.to,
-					cumulativeGasUsed: bigintToHex(receipt.cumulativeGasUsed),
-					gasUsed: bigintToHex(receipt.gasUsed),
-					contractAddress: receipt.contractAddress,
-					logs: receipt.logs.map((log) => ({
-						address: log.address,
-						topics: log.topics,
-						data: log.data,
-						blockNumber: bigintToHex(log.blockNumber),
-						transactionHash: log.transactionHash,
-						transactionIndex: bigintToHex(BigInt(log.transactionIndex)),
-						blockHash: log.blockHash,
-						logIndex: bigintToHex(BigInt(log.logIndex)),
-						removed: log.removed,
-					})),
-					logsBloom: logsBloom(receipt.logs),
-					status: bigintToHex(BigInt(receipt.status)),
-					effectiveGasPrice: bigintToHex(receipt.effectiveGasPrice),
-					type: bigintToHex(BigInt(receipt.type)),
-				} satisfies Record<string, unknown>
+				return serializeReceipt(receipt)
 			}),
 		)
 
@@ -607,10 +581,10 @@ export const ethGetFilterChanges =
 				}
 
 				if (filter.type === "pendingTransaction") {
-					// Return pending tx hashes
-					const pending = yield* node.txPool.getPendingHashes()
-					node.filterManager.updateLastPolled(filterId, head.number)
-					return pending
+					// A transaction that was mined before this poll still counts as an arrival.
+					const { hashes, next } = yield* node.txPool.arrivals(Number(filter.lastPolledBlock))
+					node.filterManager.updateLastPolled(filterId, BigInt(next))
+					return hashes
 				}
 
 				// Intersect the unpolled interval with the requested inclusive
@@ -661,14 +635,7 @@ export const ethNewBlockFilter =
 export const ethNewPendingTransactionFilter =
 	(node: TevmNodeShape): Procedure =>
 	(_params) =>
-		wrapErrors(
-			Effect.gen(function* () {
-				const head = yield* node.blockchain
-					.getHead()
-					.pipe(Effect.catchTag("GenesisError", () => Effect.succeed({ number: 0n })))
-				return node.filterManager.newPendingTransactionFilter(head.number)
-			}),
-		)
+		Effect.map(node.txPool.arrivals(0), ({ next }) => node.filterManager.newPendingTransactionFilter(BigInt(next)))
 
 // ---------------------------------------------------------------------------
 // Raw transaction

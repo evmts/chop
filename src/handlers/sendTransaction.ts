@@ -277,19 +277,19 @@ export const runTransaction =
 			}
 
 			// 8. Sign with the sender's development key
-			const { envelope } = signed
-				? { envelope: signed }
-				: yield* signTransaction(node, {
-						from: params.from,
-						...(params.to === undefined ? {} : { to: params.to }),
-						nonce: txNonce,
-						gas: gasLimit,
-						value,
-						data: params.data ?? "0x",
-						fees,
-						...(params.type === undefined ? {} : { type: params.type }),
-						...(params.accessList ? { accessList: params.accessList } : {}),
-					})
+			const envelope =
+				signed ??
+				(yield* signTransaction(node, {
+					from: params.from,
+					...(params.to === undefined ? {} : { to: params.to }),
+					nonce: txNonce,
+					gas: gasLimit,
+					value,
+					data: params.data ?? "0x",
+					fees,
+					...(params.type === undefined ? {} : { type: params.type }),
+					...(params.accessList ? { accessList: params.accessList } : {}),
+				}))
 			const txHash = envelope.hash
 
 			// 9. Run the transaction against current state. Nothing is stored yet.

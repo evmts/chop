@@ -295,6 +295,12 @@ export const MiningServiceLive: Layer.Layer<
 					yield* Ref.update(config.nextBlockTimestamp, (time) =>
 						time === options.nextBlockTimestamp ? undefined : time,
 					)
+					// The clock continues from an explicit timestamp. Otherwise a jump far ahead would leave later
+					// blocks one second apart, and evm_increaseTime without effect.
+					const { nextBlockTimestamp, wallClock } = options
+					if (nextBlockTimestamp !== undefined && wallClock !== undefined) {
+						yield* Ref.set(config.timeOffset, nextBlockTimestamp - wallClock)
+					}
 				}
 				return blocks
 			}).pipe(Effect.uninterruptible, production.withPermits(1))

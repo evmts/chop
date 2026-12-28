@@ -607,6 +607,77 @@ describe("state at a block matches Anvil", { timeout: 60_000 }, () => {
 			expect(await same("eth_call", { to }, "latest", code, header)).toBe(word(999_999))
 		}
 	})
+
+	it("reads the pool, receipts and raw transactions alike", async () => {
+		const [from, to] = (await same("eth_accounts")) as string[]
+		await same("eth_syncing")
+		await same("eth_blobBaseFee")
+		await same("eth_getUncleCountByBlockNumber", "0x1")
+		await same("eth_getBlockReceipts", "0x99")
+		await same("txpool_status")
+		const nonce = Number(await same("eth_getTransactionCount", from, "latest"))
+		const fees = { gas: "0x5208", maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x1" }
+		const tx = (offset: number) => ({ from, to, value: "0x1", nonce: `0x${(nonce + offset).toString(16)}`, ...fees })
+		const filters = await Promise.all(nodes.map(({ rpc }) => rpc("eth_newPendingTransactionFilter")))
+		const changes = () => Promise.all(nodes.map(({ rpc }, i) => rpc("eth_getFilterChanges", [filters[i]])))
+		for (const { rpc } of nodes) await rpc("evm_setAutomine", [false])
+		const hashes = [await same("eth_sendTransaction", tx(0)), await same("eth_sendTransaction", tx(1))]
+		expect(await changes()).toEqual([hashes, hashes])
+		expect(await changes()).toEqual([[], []])
+		await same("txpool_status")
+		await same("txpool_inspect")
+		await same("eth_getRawTransactionByHash", hashes[0])
+		for (const { rpc } of nodes) await rpc("evm_mine")
+		await same("txpool_content")
+		const receipts = await Promise.all(
+			nodes.map(async ({ rpc }) => {
+				const found = (await rpc("eth_getBlockReceipts", ["latest"])) as Record<string, string>[]
+				return found.map(({ transactionHash, transactionIndex, gasUsed, cumulativeGasUsed, status, type }) =>
+					[transactionHash, transactionIndex, status, type].concat(
+						String(BigInt(gasUsed ?? 0)),
+						String(BigInt(cumulativeGasUsed ?? 0)),
+					),
+				)
+			}),
+		)
+		expect(receipts[0]).toEqual(receipts[1])
+		expect(receipts[0]).toHaveLength(2)
+		for (const { rpc } of nodes) await rpc("evm_setAutomine", [true])
+	})
+
+	it("moves the clock alike", async () => {
+		const start = 4_000_000_000
+		// Both clocks also advance with real time, so allow a few seconds.
+		const clock = async (expected: number) => {
+			for (const { rpc } of nodes) {
+				const { timestamp } = (await rpc("eth_getBlockByNumber", ["latest", false])) as { timestamp: string }
+				expect(Number(timestamp)).toBeGreaterThanOrEqual(expected)
+				expect(Number(timestamp)).toBeLessThan(expected + 15)
+			}
+		}
+		const each = async (method: string, ...params: unknown[]) => {
+			for (const { rpc } of nodes) await rpc(method, params)
+		}
+		await each("evm_mine", start)
+		await clock(start)
+		await each("evm_increaseTime", 3600)
+		await each("evm_mine")
+		await clock(start + 3600)
+		await each("anvil_mine", "0x3", "0x64")
+		await clock(start + 3900)
+		await each("evm_setNextBlockTimestamp", start + 10_000)
+		await each("evm_mine")
+		await clock(start + 10_000)
+		await each("evm_mine")
+		await clock(start + 10_000)
+		for (const { request } of nodes) {
+			expect((await request("evm_setNextBlockTimestamp", [start])).error).toBeDefined()
+			expect((await request("evm_mine", [start])).error).toBeDefined()
+		}
+		await each("anvil_setTime", start + 50_000)
+		await each("evm_mine")
+		await clock(start + 50_000)
+	})
 })
 
 const selectorTopic = (signature: string) => bytesToHex(keccak256(new TextEncoder().encode(signature)))

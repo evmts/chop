@@ -202,16 +202,14 @@ describe("ethGetFilterChanges — log filter", () => {
 			// Add a pending transaction
 			const accounts = (yield* ethAccounts(node)([])) as string[]
 			const sender = accounts[0]!
-			yield* ethSendTransaction(node)([
-				{
-					from: sender,
-					to: `0x${"22".repeat(20)}`,
-					value: "0x0",
-				},
-			])
-
-			const result = yield* ethGetFilterChanges(node)([filterId])
-			expect(Array.isArray(result)).toBe(true)
+			const send = ethSendTransaction(node)([{ from: sender, to: `0x${"22".repeat(20)}`, value: "0x0" }])
+			const first = yield* send
+			expect(yield* ethGetFilterChanges(node)([filterId])).toEqual([first])
+			// A poll returns only what is new, and includes a transaction that is mined by then.
+			expect(yield* ethGetFilterChanges(node)([filterId])).toEqual([])
+			yield* node.mining.setAutomine(true)
+			const second = yield* send
+			expect(yield* ethGetFilterChanges(node)([filterId])).toEqual([second])
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })
