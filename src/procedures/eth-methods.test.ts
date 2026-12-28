@@ -25,7 +25,6 @@ import {
 	ethNewPendingTransactionFilter,
 	ethSendRawTransaction,
 	ethSendTransaction,
-	ethSign,
 	ethUninstallFilter,
 } from "./eth.js"
 
@@ -279,21 +278,8 @@ describe("ethGetLogs", () => {
 })
 
 // ---------------------------------------------------------------------------
-// Signing / proof stubs
+// Proof stub
 // ---------------------------------------------------------------------------
-
-describe("ethSign", () => {
-	it.effect("returns error", () =>
-		Effect.gen(function* () {
-			const node = yield* TevmNodeService
-			const result = yield* ethSign(node)(["0x1234", "0xdata"]).pipe(
-				Effect.map(() => "success" as const),
-				Effect.catchTag("InternalError", (e) => Effect.succeed(e.message)),
-			)
-			expect(result).toContain("not supported")
-		}).pipe(Effect.provide(TevmNode.LocalTest())),
-	)
-})
 
 describe("ethGetProof", () => {
 	it.effect("returns stub proof structure", () =>

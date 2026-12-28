@@ -16,6 +16,7 @@ import {
 	NotImpersonatedError,
 } from "./errors.js"
 import { configuredBlockOptions, mineConfiguredBlocks } from "./mine.js"
+import { DEFAULT_GAS, signTransaction, type TransactionFees, transactionFees } from "./signing.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -31,11 +32,13 @@ export interface SendTransactionParams {
 	readonly value?: bigint
 	/** Gas limit. Defaults to 10_000_000. */
 	readonly gas?: bigint
-	/** Max fee per gas (EIP-1559). Defaults to baseFee. */
+	/** EIP-2718 type: 0, 1 or 2. Defaults to 2 without a gas price, to 1 with an access list and to 0 otherwise. */
+	readonly type?: number
+	/** Max fee per gas (EIP-1559). Defaults to the base fee and the priority fee. */
 	readonly maxFeePerGas?: bigint
 	/** Max priority fee per gas (EIP-1559). Defaults to 0. */
 	readonly maxPriorityFeePerGas?: bigint
-	/** Legacy gas price. Used if maxFeePerGas is not set. */
+	/** Legacy gas price. Used if no EIP-1559 fee is set. */
 	readonly gasPrice?: bigint
 	/** Explicit nonce. If omitted, uses account's current nonce. */
 	readonly nonce?: bigint
@@ -55,43 +58,11 @@ export interface SendTransactionResult {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-/** Default gas limit for transactions. */
-const DEFAULT_GAS = 10_000_000n
-
-/**
- * Compute a deterministic transaction hash from sender + nonce.
- * In a real implementation this would be keccak256 of the RLP-encoded tx.
- * For our local devnet, we use a simpler deterministic hash.
- */
-const computeTxHash = (from: string, nonce: bigint): string => {
-	// Simple deterministic hash: pad from + nonce into 32 bytes
-	const fromClean = from.toLowerCase().replace("0x", "")
-	const nonceHex = nonce.toString(16).padStart(24, "0")
-	return `0x${fromClean}${nonceHex}`
-}
-
-/**
- * Calculate effective gas price for EIP-1559 transactions.
- *
- * effectiveGasPrice = min(maxFeePerGas, baseFee + maxPriorityFeePerGas)
- */
-const calculateEffectiveGasPrice = (
-	baseFee: bigint,
-	maxFeePerGas?: bigint,
-	maxPriorityFeePerGas?: bigint,
-	gasPrice?: bigint,
-): bigint => {
-	// Legacy gas price takes precedence if EIP-1559 fields not set
-	if (maxFeePerGas === undefined && gasPrice !== undefined) {
-		return gasPrice
-	}
-
-	const maxFee = maxFeePerGas ?? baseFee
-	const priorityFee = maxPriorityFeePerGas ?? 0n
-
-	// EIP-1559: effective = min(maxFee, baseFee + priorityFee)
-	const basePlusPriority = baseFee + priorityFee
-	return maxFee < basePlusPriority ? maxFee : basePlusPriority
+/** Price of a unit of gas: the base fee and the tip, up to the cap. A legacy transaction pays its whole gas price. */
+const effectivePrice = (fees: TransactionFees, baseFee: bigint): bigint => {
+	if ("gasPrice" in fees) return fees.gasPrice
+	const wanted = baseFee + fees.maxPriorityFeePerGas
+	return fees.maxFeePerGas < wanted ? fees.maxFeePerGas : wanted
 }
 
 /**
@@ -196,7 +167,7 @@ export const sendTransactionHandler =
  * 5. Calculate intrinsic gas
  * 6. Validate gas >= intrinsic
  * 7. Validate balance >= value + gas * maxFeePerGas (worst-case reservation)
- * 8. Choose the transaction hash
+ * 8. Sign, unless the caller did
  * 9. Execute, then apply refunds and the calldata floor
  * 10. Commit the state changes of a successful execution
  * 11. Charge the sender and advance its nonce
@@ -205,7 +176,7 @@ export const sendTransactionHandler =
  */
 export const runTransaction =
 	(node: TevmNodeShape) =>
-	(params: SendTransactionParams, envelope?: SignedEnvelope): Effect.Effect<SendTransactionResult, TransactionError> =>
+	(params: SendTransactionParams, signed?: SignedEnvelope): Effect.Effect<SendTransactionResult, TransactionError> =>
 		Effect.gen(function* () {
 			const fromBytes = yield* safeHexToBytes(params.from)
 			const value = params.value ?? 0n
@@ -228,7 +199,7 @@ export const runTransaction =
 			}
 
 			// A signed nonce cannot be adjusted, and the node keeps no queue for the transactions that must come first.
-			if (envelope && txNonce > senderAccount.nonce) {
+			if (signed && txNonce > senderAccount.nonce) {
 				return yield* Effect.fail(
 					new HandlerError({ message: `nonce too high: expected ${senderAccount.nonce}, got ${txNonce}` }),
 				)
@@ -247,7 +218,11 @@ export const runTransaction =
 
 			// 4. Validate maxFeePerGas >= baseFee (reject underpriced EIP-1559 txs)
 			//    A signed gas price is a cap as well. An unsigned one may be below the base fee, for convenience.
-			const maxFeePerGas = params.maxFeePerGas ?? (envelope ? params.gasPrice : undefined)
+			const fees = transactionFees(params, baseFee)
+			const maxFeePerGas = "maxFeePerGas" in fees ? fees.maxFeePerGas : signed ? fees.gasPrice : undefined
+			if ("maxFeePerGas" in fees && fees.maxPriorityFeePerGas > fees.maxFeePerGas) {
+				return yield* Effect.fail(new HandlerError({ message: "maxPriorityFeePerGas is higher than maxFeePerGas" }))
+			}
 			if (maxFeePerGas !== undefined && maxFeePerGas < baseFee) {
 				return yield* Effect.fail(
 					new MaxFeePerGasTooLowError({
@@ -258,12 +233,7 @@ export const runTransaction =
 				)
 			}
 
-			const effectiveGasPrice = calculateEffectiveGasPrice(
-				baseFee,
-				params.maxFeePerGas,
-				params.maxPriorityFeePerGas,
-				params.gasPrice,
-			)
+			const effectiveGasPrice = effectivePrice(fees, baseFee)
 
 			// 5. Calculate intrinsic gas
 			const { standard, minimum } = intrinsicGasCosts(
@@ -294,10 +264,7 @@ export const runTransaction =
 			// 7. Validate balance >= value + gas * maxGasPrice (worst-case reservation)
 			//    For EIP-1559: reserve gasLimit * maxFeePerGas (not effectiveGasPrice)
 			//    For legacy: reserve gasLimit * gasPrice
-			const maxGasPrice =
-				params.maxFeePerGas === undefined && params.gasPrice !== undefined
-					? params.gasPrice
-					: (params.maxFeePerGas ?? baseFee)
+			const maxGasPrice = "gasPrice" in fees ? fees.gasPrice : fees.maxFeePerGas
 			const maxCost = value + gasLimit * maxGasPrice
 			if (senderAccount.balance < maxCost) {
 				return yield* Effect.fail(
@@ -309,8 +276,21 @@ export const runTransaction =
 				)
 			}
 
-			// 8. Unsigned transactions get a deterministic hash from sender + nonce
-			const txHash = envelope?.hash ?? computeTxHash(params.from, txNonce)
+			// 8. Sign with the sender's development key
+			const { envelope } = signed
+				? { envelope: signed }
+				: yield* signTransaction(node, {
+						from: params.from,
+						...(params.to === undefined ? {} : { to: params.to }),
+						nonce: txNonce,
+						gas: gasLimit,
+						value,
+						data: params.data ?? "0x",
+						fees,
+						...(params.type === undefined ? {} : { type: params.type }),
+						...(params.accessList ? { accessList: params.accessList } : {}),
+					})
+			const txHash = envelope.hash
 
 			// 9. Run the transaction against current state. Nothing is stored yet.
 			const prepaidGas = gasLimit * effectiveGasPrice
@@ -365,12 +345,10 @@ export const runTransaction =
 				effectiveGasPrice,
 				status: result.success ? 1 : 0,
 				stateBefore,
-				type: envelope?.type ?? (params.maxFeePerGas !== undefined ? 2 : params.accessList ? 1 : 0),
+				type: envelope.type,
 				...(params.accessList ? { accessList: params.accessList } : {}),
-				...(params.maxFeePerGas !== undefined
-					? { maxFeePerGas: params.maxFeePerGas, maxPriorityFeePerGas: params.maxPriorityFeePerGas ?? 0n }
-					: {}),
-				...(envelope ? { envelope } : {}),
+				...("maxFeePerGas" in fees ? fees : {}),
+				envelope,
 				...(result.reads ? { execution: { params: execution.params, reads: result.reads } } : {}),
 				...(result.createdAddress ? { contractAddress: bytesToHex(result.createdAddress) } : {}),
 				logs: (result.logs ?? []).map((log) => ({

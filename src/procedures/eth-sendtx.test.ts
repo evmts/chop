@@ -151,7 +151,7 @@ describe("ethGetTransactionReceipt — receipt fields", () => {
 			expect(typeof receipt.effectiveGasPrice).toBe("string")
 			expect((receipt.effectiveGasPrice as string).startsWith("0x")).toBe(true)
 			expect(typeof receipt.type).toBe("string")
-			expect(receipt.type).toBe("0x0") // legacy
+			expect(receipt.type).toBe("0x2") // the default without a gas price
 			expect(Array.isArray(receipt.logs)).toBe(true)
 			expect(receipt.contractAddress).toBeNull()
 		}).pipe(Effect.provide(TevmNode.LocalTest())),

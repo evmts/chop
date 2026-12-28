@@ -1,5 +1,5 @@
 import { Data, Effect } from "effect"
-import { UnknownBlockError } from "../handlers/errors.js"
+import { UnknownBlockError, UnknownSignerError } from "../handlers/errors.js"
 
 // ---------------------------------------------------------------------------
 // JSON-RPC 2.0 error codes
@@ -97,7 +97,7 @@ export const rpcErrorMessage = (error: RpcError): string => {
 // Procedure helpers
 // ---------------------------------------------------------------------------
 
-/** Catch all errors AND defects, wrapping them as InternalError. A rejected parameter or block keeps its own code. */
+/** Catch all errors AND defects, wrapping them as InternalError. A rejected parameter, block or signer keeps its own code. */
 export const wrapErrors = <A>(
 	effect: Effect.Effect<A, unknown>,
 ): Effect.Effect<A, InternalError | InvalidParamsError> =>
@@ -106,7 +106,7 @@ export const wrapErrors = <A>(
 			Effect.fail(
 				e instanceof InvalidParamsError
 					? e
-					: e instanceof UnknownBlockError
+					: e instanceof UnknownBlockError || e instanceof UnknownSignerError
 						? new InvalidParamsError({ message: e.message })
 						: new InternalError({ message: String(e) }),
 			),

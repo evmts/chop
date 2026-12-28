@@ -17,6 +17,7 @@ export {
 	NotImpersonatedError,
 	TransactionNotFoundError,
 	UnknownBlockError,
+	UnknownSignerError,
 } from "./errors.js"
 export type { EstimateGasParams } from "./estimateGas.js"
 export { estimateGasHandler } from "./estimateGas.js"
@@ -58,6 +59,7 @@ export type { SetNonceParams } from "./setNonce.js"
 export { setNonceHandler } from "./setNonce.js"
 export type { SetStorageAtParams } from "./setStorageAt.js"
 export { setStorageAtHandler } from "./setStorageAt.js"
+export { signMessageHandler, signTransactionHandler, signTypedDataHandler } from "./signing.js"
 export { revertHandler, snapshotHandler } from "./snapshot.js"
 export type { BlockTraceResult, TraceBlockByHashParams, TraceBlockByNumberParams } from "./traceBlock.js"
 export { traceBlockByHashHandler, traceBlockByNumberHandler } from "./traceBlock.js"

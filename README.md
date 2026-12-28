@@ -183,6 +183,11 @@ storage, balances and return data.
 - `eth_sendRawTransaction` accepts signed legacy, access-list and fee-market transactions from any funded account.
   It rejects blob and set-code transactions, a chain ID that differs from the node's, and a nonce above the
   account's next one, because the node does not queue transactions that arrive early.
+- `eth_sendTransaction` signs with the sender's development key, so the hash and signature are those of a real
+  transaction. It creates a type 2 transaction unless the request has a `gasPrice` or a `type`. An impersonated
+  account has no key, so its transactions have a zero signature.
+- `personal_sign`, `eth_sign`, `eth_signTypedData_v4` and `eth_signTransaction` sign for the addresses in
+  `eth_accounts`. The same request gives the same signature as Anvil.
 - `eth_createAccessList` lists the accounts and storage slots a transaction touches, and its `gasUsed` is what the
   transaction costs with that list. If the transaction reverts, the result has an `error` and the partial list, as in
   Geth. Sends, calls and estimates accept an `accessList`.

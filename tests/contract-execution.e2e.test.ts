@@ -165,6 +165,7 @@ const launch = async (command: string, args: readonly string[]) => {
 
 const selector = (name: string, types = "") =>
 	bytesToHex(keccak256(new TextEncoder().encode(`${name}(${types})`))).slice(0, 10)
+const word = (value: number) => `0x${value.toString(16).padStart(64, "0")}`
 const outcome = ({ status, gasUsed, contractAddress, logs, logsBloom }: Receipt) => ({
 	logsBloom,
 	status,
@@ -454,6 +455,61 @@ describe("contract execution matches Anvil", { timeout: 60_000 }, () => {
 		expect(sent).toMatchObject({ status: "0x1", gasUsed: BigInt(ours.gasUsed) })
 	})
 
+	it("signs messages, typed data and every transaction type with the same bytes", async () => {
+		const [from] = (await same("eth_accounts", [])) as string[]
+		await same("personal_sign", ["0x68656c6c6f", from])
+		await same("eth_sign", [from, "0x"])
+		const person = [
+			{ name: "name", type: "string" },
+			{ name: "wallet", type: "address" },
+		]
+		const mail = [
+			{ name: "from", type: "Person" },
+			{ name: "to", type: "Person[]" },
+			{ name: "id", type: "bytes32" },
+			{ name: "data", type: "bytes" },
+			{ name: "delta", type: "int64" },
+			{ name: "urgent", type: "bool" },
+		]
+		const cow = { name: "Cow", wallet: "0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826" }
+		const message = { from: cow, to: [cow, cow], id: word(7), data: "0xc0de", delta: "-5", urgent: true }
+		const types = { Person: person, Mail: mail }
+		const EIP712Domain = [
+			{ name: "name", type: "string" },
+			{ name: "version", type: "string" },
+			{ name: "chainId", type: "uint256" },
+			{ name: "verifyingContract", type: "address" },
+		]
+		const domain = { name: "Ether Mail", version: "1", chainId: 31337, verifyingContract: workload }
+		const typed = { types: { EIP712Domain, ...types }, primaryType: "Mail", domain, message }
+		await same("eth_signTypedData_v4", [from, typed])
+		await same("eth_signTypedData_v4", [from, JSON.stringify(typed)])
+
+		const accessList = [{ address: workload, storageKeys: [word(2)] }]
+		const base = { from, to: workload, data: "0x1234", value: "0x7", gas: "0x5208", nonce: "0x9", chainId: "0x7a69" }
+		for (const fields of [
+			{ gasPrice: "0x77359400" },
+			{ gasPrice: "0x77359400", accessList },
+			{ maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x1" },
+			{ maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x0", accessList },
+			{ maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x1", to: undefined },
+		]) {
+			await same("eth_signTransaction", [{ ...base, ...fields }])
+		}
+		// A transaction that the node signs itself has the same hash too.
+		const nonce = await same("eth_getTransactionCount", [from, "latest"])
+		const full = {
+			...base,
+			data: selector("pay"),
+			gas: "0x4c4b40",
+			nonce,
+			maxFeePerGas: "0x77359400",
+			maxPriorityFeePerGas: "0x1",
+		}
+		const [ours, theirs] = await Promise.all([chop.send(full), anvil.send(full)])
+		expect(ours.hash).toBe(theirs.hash)
+	})
+
 	it("serves cast with a private key that the node does not manage", async () => {
 		// Development key 5. Both nodes start with one account.
 		const key = "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba"
@@ -485,7 +541,6 @@ describe("contract execution matches Anvil", { timeout: 60_000 }, () => {
 
 describe("state at a block matches Anvil", { timeout: 60_000 }, () => {
 	const contract = `0x${"c0".repeat(20)}`
-	const word = (value: number) => `0x${value.toString(16).padStart(64, "0")}`
 	const returning = (code: string) => `0x${code}60005260206000f3`
 	let nodes: Awaited<ReturnType<typeof launch>>[] = []
 	const same = async (method: string, ...params: unknown[]) => {

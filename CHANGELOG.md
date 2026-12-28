@@ -7,10 +7,14 @@
 - The devnet runs complete Solidity contracts on EthereumJS. Contracts can call and create other contracts, use precompiles, selfdestruct, emit logs from nested calls and use more than 4 KiB of memory. Gas follows Prague rules, including warm access and refunds. An automated test compares results with Anvil.
 - `eth_sendRawTransaction` runs signed legacy, access-list and fee-market transactions, so wallets and scripts can use their own keys. It answered "not yet implemented" before. Blob and set-code transactions are rejected.
 - `eth_createAccessList` returns the accounts and storage slots a transaction touches and the gas it uses with that list. `eth_sendTransaction`, `eth_call`, `eth_estimateGas` and `debug_traceCall` apply an `accessList`. They ignored it before.
+- `personal_sign`, `eth_sign`, `eth_signTypedData_v4` and `eth_signTransaction` sign with the development accounts, so permits, sign-in messages and offline transactions work. Signatures match Anvil's.
 - `eth_call`, `eth_estimateGas`, `eth_createAccessList` and `debug_traceCall` apply state overrides (`balance`, `nonce`, `code`, `state`, `stateDiff`) and block overrides. A field they cannot apply fails the request. They ignored overrides before.
 
 ### Changed
 
+- The node signs the transactions it sends for its accounts. Their hash and signature are those of the signed bytes. Before, the hash was the sender and nonce, and the signature was zero. A transaction from an impersonated account keeps a zero signature.
+- `eth_sendTransaction` creates a fee-market (type 2) transaction unless it has a `gasPrice` or a `type`. It created a legacy one before. A `maxPriorityFeePerGas` without a `maxFeePerGas` is now paid.
+- `eth_sendTransaction` rejects a blob or set-code transaction, a `chainId` of another chain, and a priority fee above the maximum fee. It ignored these before.
 - `eth_estimateGas` returns the smallest gas limit that succeeds, which can exceed the gas used.
 - `debug_traceTransaction` replays the original execution against the state it read. Its `gas` matches the receipt, and a call step's `gasCost` includes the gas it forwards, as in Geth.
 - Calls and call traces use at most 50,000,000 gas. Estimates stay within the block gas limit, and `gas` in `eth_estimateGas` now covers the intrinsic cost.

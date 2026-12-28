@@ -70,9 +70,6 @@ export const decodeSignedTransaction = (
 		const signed = { ...envelope, chainId: tx.chainId, signature: { ...signature, v: BigInt(tx.yParity) } }
 		if ("gasPrice" in tx) return { params: { ...typed, gasPrice: tx.gasPrice }, envelope: signed }
 		const { maxFeePerGas, maxPriorityFeePerGas } = tx
-		if (maxPriorityFeePerGas > maxFeePerGas) {
-			return yield* Effect.fail(invalid("maxPriorityFeePerGas is higher than maxFeePerGas"))
-		}
 		return { params: { ...typed, maxFeePerGas, maxPriorityFeePerGas }, envelope: signed }
 	})
 

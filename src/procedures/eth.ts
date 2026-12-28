@@ -21,12 +21,13 @@ import {
 	getTransactionByHashHandler,
 	getTransactionCountHandler,
 	getTransactionReceiptHandler,
+	type SendTransactionParams,
 	sendRawTransactionHandler,
 	sendTransactionHandler,
 } from "../handlers/index.js"
 import type { TevmNodeShape } from "../node/index.js"
 import type { PoolTransaction } from "../node/tx-pool.js"
-import { CallRevertedError, InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
+import { CallRevertedError, type InternalError, InvalidParamsError, wrapErrors } from "./errors.js"
 import { logsBloom, serializeBlock, serializeLog, serializeTransaction } from "./helpers.js"
 import { blockParam, overrideParams } from "./simulation-params.js"
 
@@ -126,6 +127,47 @@ export const callParams = (value: unknown): Effect.Effect<CallParams, InvalidPar
 		}
 	})
 
+const quantityFields = ["value", "gas", "gasPrice", "maxFeePerGas", "maxPriorityFeePerGas", "nonce"] as const
+
+/** Read the transaction object that eth_sendTransaction and eth_signTransaction take. */
+export const transactionParams = (
+	node: TevmNodeShape,
+	value: unknown,
+): Effect.Effect<SendTransactionParams, InvalidParamsError> =>
+	Effect.gen(function* () {
+		const tx = (value ?? {}) as Record<string, unknown>
+		const invalid = (message: string) => Effect.fail(new InvalidParamsError({ message }))
+		if (typeof tx.from !== "string") return yield* invalid("A transaction needs a from address")
+		const quantity = (name: string) =>
+			tx[name] == null
+				? Effect.succeed({})
+				: Effect.try({
+						try: () => ({ [name]: BigInt(tx[name] as string) }),
+						catch: () => new InvalidParamsError({ message: `${name} must be a hex quantity` }),
+					})
+		const quantities = Object.assign({}, ...(yield* Effect.forEach(quantityFields, quantity)))
+		const { type, chainId } = Object.assign({}, yield* quantity("type"), yield* quantity("chainId")) as Record<
+			string,
+			bigint
+		>
+		// Sending these as another type would silently drop what makes them different.
+		if ((type !== undefined && type > 2n) || tx.blobVersionedHashes != null || tx.authorizationList != null) {
+			return yield* invalid("Blob (type 3) and set-code (type 4) transactions are not supported")
+		}
+		const expected = yield* chainIdHandler(node)()
+		if (chainId !== undefined && chainId !== expected) {
+			return yield* invalid(`Transaction is for chain ${chainId}, but this node runs chain ${expected}`)
+		}
+		return {
+			from: tx.from,
+			...(typeof tx.to === "string" ? { to: tx.to } : {}),
+			...quantities,
+			...(type === undefined ? {} : { type: Number(type) }),
+			...(yield* transactionData(tx)),
+			...(yield* accessListParam(tx)),
+		}
+	})
+
 /** Read the arguments that simulations share: transaction, block, state overrides and block overrides. */
 const simulationParams = ([call, block, state, header]: readonly unknown[]) =>
 	Effect.gen(function* () {
@@ -206,21 +248,7 @@ export const ethSendTransaction =
 	(params) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const txObj = (params[0] ?? {}) as Record<string, unknown>
-				const result = yield* sendTransactionHandler(node)({
-					from: txObj.from as string,
-					...(typeof txObj.to === "string" ? { to: txObj.to } : {}),
-					...(txObj.value !== undefined ? { value: BigInt(txObj.value as string) } : {}),
-					...(txObj.gas !== undefined ? { gas: BigInt(txObj.gas as string) } : {}),
-					...(txObj.gasPrice !== undefined ? { gasPrice: BigInt(txObj.gasPrice as string) } : {}),
-					...(txObj.maxFeePerGas !== undefined ? { maxFeePerGas: BigInt(txObj.maxFeePerGas as string) } : {}),
-					...(txObj.maxPriorityFeePerGas !== undefined
-						? { maxPriorityFeePerGas: BigInt(txObj.maxPriorityFeePerGas as string) }
-						: {}),
-					...(txObj.nonce !== undefined ? { nonce: BigInt(txObj.nonce as string) } : {}),
-					...(yield* transactionData(txObj)),
-					...(yield* accessListParam(txObj)),
-				})
+				const result = yield* sendTransactionHandler(node)(yield* transactionParams(node, params[0]))
 				return result.hash
 			}),
 		)
@@ -488,14 +516,8 @@ export const ethGetLogs =
 		)
 
 // ---------------------------------------------------------------------------
-// Signing / proof stubs
+// Proof stub
 // ---------------------------------------------------------------------------
-
-/** eth_sign → error (no private key signing in devnet). */
-export const ethSign =
-	(_node: TevmNodeShape): Procedure =>
-	(_params) =>
-		Effect.fail(new InternalError({ message: "eth_sign is not supported — use eth_sendTransaction instead" }))
 
 /** eth_getProof → proof structure with actual account state (proofs are stubs). */
 export const ethGetProof =

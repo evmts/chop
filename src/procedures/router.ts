@@ -57,7 +57,6 @@ import {
 	ethNewPendingTransactionFilter,
 	ethSendRawTransaction,
 	ethSendTransaction,
-	ethSign,
 	ethUninstallFilter,
 	type Procedure,
 	type ProcedureResult,
@@ -72,6 +71,7 @@ import {
 	evmSnapshot,
 } from "./evm.js"
 import { netListening, netPeerCount, netVersion } from "./net.js"
+import { ethSign, ethSignTransaction, ethSignTypedData, personalSign } from "./signing.js"
 import { web3ClientVersion, web3Sha3 } from "./web3.js"
 
 // ---------------------------------------------------------------------------
@@ -101,6 +101,9 @@ const methods: Record<string, (node: TevmNodeShape) => Procedure> = {
 	eth_feeHistory: ethFeeHistory,
 	eth_getLogs: ethGetLogs,
 	eth_sign: ethSign,
+	eth_signTransaction: ethSignTransaction,
+	eth_signTypedData_v4: ethSignTypedData,
+	personal_sign: personalSign,
 	eth_getProof: ethGetProof,
 	eth_newFilter: ethNewFilter,
 	eth_getFilterChanges: ethGetFilterChanges,

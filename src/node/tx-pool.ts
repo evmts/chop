@@ -9,15 +9,15 @@ import { TransactionNotFoundError } from "../handlers/errors.js"
 // Types
 // ---------------------------------------------------------------------------
 
-/** What a signed transaction adds to the request it encodes. */
+/** What signing adds to a request. */
 export interface SignedEnvelope {
-	/** Keccak-256 of the signed bytes. */
+	/** Keccak-256 of the signed bytes. For an impersonated sender, of the unsigned bytes and the sender. */
 	readonly hash: string
 	/** EIP-2718 type. */
 	readonly type: number
 	/** Absent for legacy signatures from before EIP-155. */
 	readonly chainId?: bigint
-	/** `v` as signed for a legacy transaction, and the y parity for later types. */
+	/** `v` as signed for a legacy transaction, and the y parity for later types. All zero for an impersonated sender. */
 	readonly signature: { readonly v: bigint; readonly r: bigint; readonly s: bigint }
 }
 
@@ -58,7 +58,7 @@ export interface PoolTransaction {
 	readonly maxPriorityFeePerGas?: bigint
 	/** Accounts and storage slots that started warm. */
 	readonly accessList?: AccessList
-	/** Signature and chain ID. Absent when the node sent the transaction without one. */
+	/** Hash, signature and chain ID. Absent for a transaction added directly to the pool. */
 	readonly envelope?: SignedEnvelope
 	/** Address created by a successful contract-creation tx (for receipt creation during mining). */
 	readonly contractAddress?: string
