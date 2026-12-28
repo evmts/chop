@@ -463,10 +463,30 @@ describe("MiningService", () => {
 	)
 
 	// -----------------------------------------------------------------------
-	// mine(N) only includes txs in first block
+	// Multi-block transaction selection
 	// -----------------------------------------------------------------------
 
-	it.effect("mine(3) only includes pending txs in first block, rest are empty", () =>
+	it.effect("mine(3) carries transactions that did not fit into the next block", () =>
+		Effect.gen(function* () {
+			const mining = yield* MiningService
+			const txPool = yield* TxPoolService
+			const first = makeTx()
+			const next = makeTx({ hash: `0x${"cd".repeat(32)}`, nonce: 1n, gasPrice: first.gasPrice * 2n })
+			yield* txPool.addTransaction(first)
+			yield* txPool.addTransaction(next)
+
+			const blocks = yield* mining.mine(3, { gasLimit: 21000n })
+			expect(blocks.map((block) => block.transactionHashes)).toEqual([[first.hash], [next.hash], []])
+			expect(blocks.map((block) => block.gasUsed)).toEqual([21000n, 21000n, 0n])
+			expect(yield* txPool.getPendingTransactions()).toHaveLength(0)
+			const receipt = yield* txPool.getReceipt(next.hash)
+			expect(receipt.blockNumber).toBe(2n)
+			expect(receipt.transactionIndex).toBe(0)
+			expect(receipt.cumulativeGasUsed).toBe(21000n)
+		}).pipe(Effect.provide(MiningTestLayer)),
+	)
+
+	it.effect("mine(3) leaves later blocks empty once the pool is drained", () =>
 		Effect.gen(function* () {
 			const mining = yield* MiningService
 			const txPool = yield* TxPoolService
