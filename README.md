@@ -154,6 +154,8 @@ chop node [options]
 | `--fork-url <url>` | Fork from an RPC endpoint |
 | `--fork-block-number <n>` | Pin fork to a specific block |
 
+If startup reports `EADDRINUSE`, release the port or choose another with `chop node --port 8546`. Callers of `startRpcServer` and `startNodeServer` can handle the bind error in the Effect error channel.
+
 The node binds to loopback and uses well-known development keys by default. It rejects browser-originated requests and request bodies over 1 MiB. It supports account funding, balance and block queries, transaction bookkeeping, snapshots, and selected Anvil-compatible methods. Its in-process execution engine runs contract creation init code (installing returned runtime bytecode), persists `SSTORE` writes, records `LOG0`–`LOG4` events in receipts and `eth_getLogs`, and serves `eth_call` reads, but implements a limited opcode subset. For installed event filters, `eth_getFilterChanges` returns each matching log once across sequential polls. Explicit block bounds are inclusive. An omitted start begins after installation, an explicit `fromBlock` can include history, and `toBlock: "latest"` follows the head. Locally mined blocks are immediately safe and final. Use a local Anvil instance for full Solidity contract execution and deployment. Full in-process EVM execution is tracked in [#30](https://github.com/evmts/chop/issues/30).
 
 Mining from the Blocks view uses the current gas limit from Settings.

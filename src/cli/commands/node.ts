@@ -140,7 +140,7 @@ export const startNodeServer = (
 		readonly close: () => Effect.Effect<void>
 		readonly forkBlockNumber?: bigint
 	},
-	ForkDataError
+	ForkDataError | NodeJS.ErrnoException
 > =>
 	Effect.gen(function* () {
 		const nodeOpts = {

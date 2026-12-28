@@ -75,8 +75,11 @@ const observe = (res: http.ServerResponse, onComplete: NonNullable<RpcServerConf
  * @param node - The TevmNode facade for handling RPC requests.
  * @returns An Effect that resolves to the running server.
  */
-export const startRpcServer = (config: RpcServerConfig, node: TevmNodeShape): Effect.Effect<RpcServer> =>
-	Effect.async<RpcServer>((resume) => {
+export const startRpcServer = (
+	config: RpcServerConfig,
+	node: TevmNodeShape,
+): Effect.Effect<RpcServer, NodeJS.ErrnoException> =>
+	Effect.async<RpcServer, NodeJS.ErrnoException>((resume) => {
 		const server = http.createServer((req, res) => {
 			const counts = config.onComplete && observe(res, config.onComplete)
 
@@ -145,7 +148,13 @@ export const startRpcServer = (config: RpcServerConfig, node: TevmNodeShape): Ef
 
 		const host = config.host ?? "127.0.0.1"
 
-		server.listen(config.port, host, () => {
+		function onError(error: NodeJS.ErrnoException) {
+			server.off("listening", onListening)
+			resume(Effect.fail(error))
+		}
+
+		function onListening() {
+			server.off("error", onError)
 			const addr = server.address()
 			const actualPort = typeof addr === "object" && addr !== null ? addr.port : config.port
 
@@ -160,5 +169,13 @@ export const startRpcServer = (config: RpcServerConfig, node: TevmNodeShape): Ef
 						}),
 				}),
 			)
-		})
+		}
+
+		server.once("error", onError)
+		try {
+			server.listen(config.port, host, onListening)
+		} catch (cause) {
+			server.off("error", onError)
+			onError(cause instanceof Error ? cause : new Error(String(cause)))
+		}
 	})
