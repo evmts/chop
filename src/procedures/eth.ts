@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import type { Block } from "../blockchain/block-store.js"
 import { bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { AccessList } from "../evm/wasm.js"
 import { logFilterBound } from "../handlers/getLogs.js"
@@ -260,6 +261,18 @@ export const ethGetTransactionReceipt =
 // Block retrieval procedures
 // ---------------------------------------------------------------------------
 
+/** Even a response with hashes only needs the transactions, because the block's bloom covers their logs. */
+const blockResponse = (node: TevmNodeShape, block: Block, includeFullTxs: boolean) =>
+	Effect.map(
+		Effect.forEach(block.transactionHashes ?? [], (hash) => getTransactionByHashHandler(node)({ hash })),
+		(txs) =>
+			serializeBlock(
+				block,
+				includeFullTxs,
+				txs.filter((tx) => tx !== null),
+			),
+	)
+
 /** eth_getBlockByNumber → block object or null. */
 export const ethGetBlockByNumber =
 	(node: TevmNodeShape): Procedure =>
@@ -270,18 +283,7 @@ export const ethGetBlockByNumber =
 				const includeFullTxs = (params[1] as boolean) ?? false
 				const block = yield* getBlockByNumberHandler(node)({ blockTag, includeFullTxs })
 				if (!block) return null
-
-				// Resolve full transactions when requested
-				let fullTxs: PoolTransaction[] | undefined
-				if (includeFullTxs && block.transactionHashes) {
-					fullTxs = []
-					for (const txHash of block.transactionHashes) {
-						const tx = yield* getTransactionByHashHandler(node)({ hash: txHash })
-						if (tx) fullTxs.push(tx)
-					}
-				}
-
-				return serializeBlock(block, includeFullTxs, fullTxs)
+				return yield* blockResponse(node, block, includeFullTxs)
 			}),
 		)
 
@@ -295,18 +297,7 @@ export const ethGetBlockByHash =
 				const includeFullTxs = (params[1] as boolean) ?? false
 				const block = yield* getBlockByHashHandler(node)({ hash, includeFullTxs })
 				if (!block) return null
-
-				// Resolve full transactions when requested
-				let fullTxs: PoolTransaction[] | undefined
-				if (includeFullTxs && block.transactionHashes) {
-					fullTxs = []
-					for (const txHash of block.transactionHashes) {
-						const tx = yield* getTransactionByHashHandler(node)({ hash: txHash })
-						if (tx) fullTxs.push(tx)
-					}
-				}
-
-				return serializeBlock(block, includeFullTxs, fullTxs)
+				return yield* blockResponse(node, block, includeFullTxs)
 			}),
 		)
 

@@ -95,6 +95,7 @@ interface Receipt {
 	readonly gasUsed: string
 	readonly contractAddress: string | null
 	readonly logsBloom: string
+	readonly blockHash: string
 	readonly logs: readonly { address: string; topics: string[]; data: string }[]
 }
 
@@ -182,6 +183,12 @@ describe("contract execution matches Anvil", { timeout: 60_000 }, () => {
 		const ours = await chop.send(tx)
 		const theirs = await anvil.send(tx)
 		expect(outcome(ours.receipt)).toEqual(outcome(theirs.receipt))
+		// Indexers skip a block whose bloom rules out their contract.
+		for (const [node, { receipt }] of [[chop, ours] as const, [anvil, theirs] as const]) {
+			expect(await node.rpc("eth_getBlockByHash", [receipt.blockHash, false])).toMatchObject({
+				logsBloom: receipt.logsBloom,
+			})
+		}
 		return { ...outcome(ours.receipt), hash: ours.hash, anvilHash: theirs.hash }
 	}
 	const same = async (method: string, params: readonly unknown[]) => {

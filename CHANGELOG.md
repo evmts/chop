@@ -22,6 +22,7 @@
 
 - `eth_feeHistory` returns the tips at the requested reward percentiles. `reward` was always empty.
 - A request with invalid parameters, such as different `data` and `input`, returns error -32602 instead of -32603.
+- Blocks report the `logsBloom` of their transactions. It was always zero, so an indexer could skip a block with events.
 - Receipts include `logsBloom`. `cast send` could not read a receipt without it.
 - `chop resolve-name` reports a missing resolver on a chain without ENS. It printed `0x` as the address before.
 - Simultaneous RPC requests and MCP tool calls that change the node run one at a time, so none is lost. `eth_call` never sees part of a transaction, and interval mining never cuts into one.

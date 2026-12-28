@@ -22,7 +22,7 @@ const ZERO_ADDRESS = `0x${"00".repeat(20)}`
  * When includeFullTxs is false, transactions is an array of hashes.
  * When true, transactions is an array of full transaction objects.
  *
- * @param fullTxs - When includeFullTxs is true, provide pre-resolved PoolTransaction[] here.
+ * @param fullTxs - The block's transactions. Their logs make up the bloom, so pass them for a list of hashes too.
  */
 export const serializeBlock = (
 	block: Block,
@@ -34,7 +34,7 @@ export const serializeBlock = (
 	parentHash: block.parentHash,
 	nonce: "0x0000000000000000",
 	sha3Uncles: ZERO_HASH,
-	logsBloom: `0x${"00".repeat(256)}`,
+	logsBloom: logsBloom((fullTxs ?? []).flatMap(({ logs = [] }) => logs)),
 	transactionsRoot: ZERO_HASH,
 	stateRoot: ZERO_HASH,
 	receiptsRoot: ZERO_HASH,
