@@ -1,12 +1,15 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
+import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
+import { HttpTransportService } from "../node/fork/http-transport.js"
+import { TevmNode } from "../node/index.js"
 import { createRuntime } from "./runtime.js"
 import { createServer } from "./server.js"
 
 describe("MCP Server", () => {
-	const setupClient = async () => {
-		const runtime = createRuntime()
+	const setupClient = async (nodeLayer?: Parameters<typeof createRuntime>[0]) => {
+		const runtime = createRuntime(nodeLayer)
 		const server = createServer(runtime)
 		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
 		await server.connect(serverTransport)
@@ -49,6 +52,28 @@ describe("MCP Server", () => {
 		expect(names).toContain("eth_call")
 		expect(names).toContain("eth_blockNumber")
 		expect(names).toContain("anvil_mine")
+	})
+
+	it("keeps both fields when overlapping calls change one forked account", async () => {
+		const later = <A>(value: A) => Effect.promise(() => new Promise<A>((resolve) => setImmediate(resolve, value)))
+		// Upstream replies arrive on a later event-loop turn, so an unlocked call would write over the other one
+		const slowUpstream = Layer.succeed(HttpTransportService, {
+			request: () => later("0x0"),
+			batchRequest: (calls) => later(calls.map((call) => (call.method === "eth_getCode" ? "0x" : "0x0"))),
+		})
+		const { client } = await setupClient(
+			TevmNode.ForkTestWithTransport({ chainId: 1n, blockNumber: 100n }, slowUpstream),
+		)
+		const address = `0x${"be".repeat(20)}`
+		const call = async (name: string, args: Record<string, unknown>) =>
+			(await client.callTool({ name, arguments: args })).content
+
+		await Promise.all([
+			call("anvil_setBalance", { address, balance: "0x5" }),
+			call("anvil_setCode", { address, code: "0x6001" }),
+		])
+		expect(await call("eth_getBalance", { address })).toEqual([{ type: "text", text: "0x5 (5 wei)" }])
+		expect(await call("eth_getCode", { address })).toEqual([{ type: "text", text: "0x6001" }])
 	})
 
 	it("mines every block requested by overlapping anvil_mine calls", async () => {

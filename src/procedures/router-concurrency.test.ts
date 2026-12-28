@@ -27,7 +27,11 @@ const slowUpstream = Layer.succeed(HttpTransportService, {
 			}),
 		),
 })
-const ForkNode = TevmNode.ForkTestWithTransport({ chainId: 1n, blockNumber: 100n }, slowUpstream)
+const FORK_BLOCK = 100
+const ForkNode = TevmNode.ForkTestWithTransport({ chainId: 1n, blockNumber: BigInt(FORK_BLOCK) }, slowUpstream)
+
+/** The block number a fork reports after mining `mined` blocks. */
+const forkBlock = (mined: number) => `0x${(FORK_BLOCK + mined).toString(16)}`
 
 const request = (method: string, params: readonly unknown[] = []) => ({ jsonrpc: "2.0", id: 1, method, params })
 
@@ -53,7 +57,7 @@ describe("methodRouter — overlapping changes to one node", () => {
 
 			expect(new Set(hashes).size).toBe(4)
 			expect(yield* rpc(node, "eth_getTransactionCount", [from])).toBe("0x4")
-			expect(yield* rpc(node, "eth_blockNumber")).toBe("0x4")
+			expect(yield* rpc(node, "eth_blockNumber")).toBe(forkBlock(4))
 
 			// The sender pays for all four transfers and all four fees
 			let paid = 0n
@@ -115,7 +119,7 @@ describe("methodRouter — overlapping changes to one node", () => {
 				request("eth_blockNumber"),
 			])
 			expect(balance.result).toBe("0x5")
-			expect(blockNumber.result).toBe("0x1")
+			expect(blockNumber.result).toBe(forkBlock(1))
 		}).pipe(Effect.provide(ForkNode)),
 	)
 
@@ -132,15 +136,16 @@ describe("methodRouter — overlapping changes to one node", () => {
 			const node = yield* TevmNodeService
 			const from = node.accounts[0]?.address
 			const transfer = { from, to: RECIPIENTS[0], value: "0x1" }
+			// The transfer waits for the upstream, so a reset that ignored the lock would overtake it
 			const [sent, reset] = yield* together([rpc(node, "eth_sendTransaction", [transfer]), rpc(node, "anvil_reset")])
 			expect(sent).toMatch(/^0x[0-9a-f]{64}$/)
 			expect(reset).toBeNull()
-			expect(yield* rpc(node, "eth_blockNumber")).toBe("0x0")
+			expect(yield* rpc(node, "eth_blockNumber")).toBe(forkBlock(0))
 			expect(yield* rpc(node, "eth_getTransactionCount", [from])).toBe("0x0")
 
 			yield* rpc(node, "eth_sendTransaction", [transfer])
-			expect(yield* rpc(node, "eth_blockNumber")).toBe("0x1")
-		}).pipe(Effect.provide(TevmNode.LocalTest())),
+			expect(yield* rpc(node, "eth_blockNumber")).toBe(forkBlock(1))
+		}).pipe(Effect.provide(ForkNode)),
 	)
 
 	it.effect("answers reads while a change waits for the upstream, and carries on after a change fails", () =>
@@ -151,12 +156,12 @@ describe("methodRouter — overlapping changes to one node", () => {
 			const waiting = yield* Effect.fork(rpc(node, "eth_sendTransaction", [{ from, to: RECIPIENTS[0], value: "0x1" }]))
 			yield* Effect.yieldNow()
 
-			expect(yield* rpc(node, "eth_blockNumber")).toBe("0x0")
+			expect(yield* rpc(node, "eth_blockNumber")).toBe(forkBlock(0))
 			expect(yield* Fiber.poll(failing)).toMatchObject({ _tag: "None" })
 
 			expect((yield* Fiber.join(failing)).error.message).toContain("upstream down")
 			expect(yield* Fiber.join(waiting)).toMatch(/^0x[0-9a-f]{64}$/)
-			expect(yield* rpc(node, "eth_blockNumber")).toBe("0x1")
+			expect(yield* rpc(node, "eth_blockNumber")).toBe(forkBlock(1))
 		}).pipe(Effect.provide(ForkNode)),
 	)
 })
