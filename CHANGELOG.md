@@ -1,14 +1,12 @@
 # Changelog
 
-## [0.2.0] - 2026-12-28
+## [Unreleased]
 
 ### Added
 
 - The devnet runs complete Solidity contracts on EthereumJS. Contracts can call and create other contracts, use precompiles, selfdestruct, emit logs from nested calls and use more than 4 KiB of memory. Gas follows Prague rules, including warm access and refunds. An automated test compares results with Anvil.
 - `eth_sendRawTransaction` runs signed legacy, access-list and fee-market transactions, so wallets and scripts can use their own keys. It answered "not yet implemented" before. Blob and set-code transactions are rejected.
 - `eth_createAccessList` returns the accounts and storage slots a transaction touches and the gas it uses with that list. `eth_sendTransaction`, `eth_call`, `eth_estimateGas` and `debug_traceCall` apply an `accessList`. They ignored it before.
-- Contracts can read block, chain and fee values: `TIMESTAMP`, `NUMBER`, `CHAINID`, `BASEFEE`, `COINBASE`, `GASLIMIT`, `GASPRICE` and `BLOCKHASH`. Timelocks and chain-bound signatures work. `PREVRANDAO` and `BLOBHASH` return zero, and `BLOBBASEFEE` returns one.
-- `CHOP_RPC_LOG=1 chop node` writes one JSON record to stderr for each completed RPC request. Records leave out URLs, parameters and results.
 
 ### Changed
 
@@ -27,11 +25,22 @@
 - `chop resolve-name` reports a missing resolver on a chain without ENS. It printed `0x` as the address before.
 - Simultaneous RPC requests and MCP tool calls that change the node run one at a time, so none is lost. `eth_call` never sees part of a transaction, and interval mining never cuts into one.
 - A failed read from a fork's upstream fails the request. It could mine a failed transaction before.
+- Development accounts on a fork start at their upstream nonce. They started at zero, so a deployment could target an address already used upstream.
+
+## [0.2.0] - 2026-12-28
+
+### Added
+
+- The devnet runs more Solidity bytecode: `KECCAK256`, `EXP`, signed and unsigned integer arithmetic, packed-field operations, `MSTORE8`, `MCOPY`, `CALLDATACOPY`, `CODESIZE`, `TLOAD`, `TSTORE`, `SELFBALANCE`, `GAS`, `PC` and `MSIZE`. Compact constructors can use `RETURNDATASIZE` as zero.
+- Contracts can read block, chain and fee values: `TIMESTAMP`, `NUMBER`, `CHAINID`, `BASEFEE`, `COINBASE`, `GASLIMIT`, `GASPRICE` and `BLOCKHASH`. Timelocks and chain-bound signatures work. `PREVRANDAO` and `BLOBHASH` return zero, and `BLOBBASEFEE` returns one.
+- `CHOP_RPC_LOG=1 chop node` writes one JSON record to stderr for each completed RPC request. Records leave out URLs, parameters and results.
+
+### Fixed
+
 - `chop node` reports a port that is already in use instead of failing silently, and library callers can handle the error.
 - Memory expansion charges only the added words. Contracts that reuse memory cost less gas than in 0.1.0.
 - Mining several blocks at once carries pending transactions that do not fit into the later blocks.
 - Blocks mined from the terminal UI, and blocks mined with default settings, use the configured gas limit, timestamp and base fee.
-- Development accounts on a fork start at their upstream nonce. They started at zero, so a deployment could target an address already used upstream.
 - `evm_revert` undoes `anvil_loadState` imports. An import with one invalid value changes nothing.
 - Installed log and block filters return blocks mined after a snapshot revert.
 - `eth_estimateGas` charges 25,000 gas for each EIP-7702 authorization, and an empty contract creation costs its intrinsic 53,000 gas.
