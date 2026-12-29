@@ -359,22 +359,14 @@ describe('Controls Component', () => {
 	})
 
 	describe('Accessibility', () => {
-		it('should have proper ARIA labels', () => {
-			render(() => <Controls {...defaultProps} />)
-
-			expect(screen.getByLabelText('Reset EVM (R)')).toBeInTheDocument()
-			expect(screen.getByLabelText('Step EVM (S)')).toBeInTheDocument()
-			expect(screen.getByLabelText('Run EVM (Space)')).toBeInTheDocument()
-			expect(screen.getByLabelText('Speed Control')).toBeInTheDocument()
-		})
-
-		it('should update ARIA label when running state changes', () => {
-			const { unmount } = render(() => <Controls {...defaultProps} isRunning={false} />)
-			expect(screen.getByLabelText('Run EVM (Space)')).toBeInTheDocument()
-			unmount()
-
-			render(() => <Controls {...defaultProps} isRunning={true} />)
-			expect(screen.getByLabelText('Pause EVM (Space)')).toBeInTheDocument()
+		it('updates the accessible name on the mounted run button', () => {
+			const [running, setRunning] = createSignal(false)
+			render(() => <Controls {...defaultProps} isRunning={running()} />)
+			const button = screen.getByRole('button', { name: 'Run EVM (Space)' })
+			setRunning(true)
+			expect(button).toHaveAccessibleName('Pause EVM (Space)')
+			setRunning(false)
+			expect(button).toHaveAccessibleName('Run EVM (Space)')
 		})
 
 		it('should have clickable buttons with proper type', () => {

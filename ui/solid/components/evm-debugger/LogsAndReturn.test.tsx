@@ -1,8 +1,9 @@
-import { render, screen, fireEvent, waitFor } from '@solidjs/testing-library'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import LogsAndReturn from './LogsAndReturn'
-import type { EvmState } from '~/lib/types'
+import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
+import { createSignal } from 'solid-js'
 import { toast } from 'solid-sonner'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EvmState } from '~/lib/types'
+import LogsAndReturn from './LogsAndReturn'
 
 // Mock dependencies
 vi.mock('solid-sonner', () => ({
@@ -89,16 +90,15 @@ describe('LogsAndReturn', () => {
 	})
 
 	describe('Logs Display', () => {
-		it('should display all logs with indices', async () => {
-			render(() => <LogsAndReturn state={mockState} />)
-
-			const logsTab = screen.getByLabelText('Show logs')
-			fireEvent.click(logsTab)
-
-			await waitFor(() => {
-				expect(screen.getByText('0:')).toBeInTheDocument()
-				expect(screen.getByText('1:')).toBeInTheDocument()
-			})
+		it('updates the log count and removes stale entries as execution advances', () => {
+			const [state, setState] = createSignal(mockState)
+			render(() => <LogsAndReturn state={state()} />)
+			fireEvent.click(screen.getByLabelText('Show logs'))
+			expect(screen.getByText('1:')).toBeInTheDocument()
+			setState({ ...mockState, logs: ['0x42'] })
+			expect(screen.getByText('Logs (1)')).toBeInTheDocument()
+			expect(screen.getByText('0x42')).toBeInTheDocument()
+			expect(screen.queryByText('1:')).not.toBeInTheDocument()
 		})
 
 		it('should display empty state when no logs', async () => {
@@ -126,17 +126,13 @@ describe('LogsAndReturn', () => {
 	})
 
 	describe('Return Data Display', () => {
-		it('should display return data', () => {
-			render(() => <LogsAndReturn state={mockState} />)
-
-			expect(screen.getByText('0x48656c6c6f20576f726c64')).toBeInTheDocument()
-		})
-
-		it('should display empty state when no return data', () => {
-			const emptyState = { ...mockState, returnData: '0x' }
-			render(() => <LogsAndReturn state={emptyState} />)
-
+		it('replaces the previous return value with the empty state on reset', () => {
+			const [state, setState] = createSignal(mockState)
+			render(() => <LogsAndReturn state={state()} />)
+			expect(screen.getByText(mockState.returnData)).toBeInTheDocument()
+			setState({ ...mockState, returnData: '0x' })
 			expect(screen.getByText(/No return data/i)).toBeInTheDocument()
+			expect(screen.queryByText(mockState.returnData)).not.toBeInTheDocument()
 		})
 
 		it('should treat "0x" as empty return data', () => {
@@ -162,7 +158,7 @@ describe('LogsAndReturn', () => {
 
 			await waitFor(() => {
 				expect(copyToClipboard).toHaveBeenCalledWith(
-					'0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1'
+					'0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1',
 				)
 			})
 		})
@@ -185,7 +181,7 @@ describe('LogsAndReturn', () => {
 
 		it('should handle clipboard copy errors for logs', async () => {
 			const { copyToClipboard } = await import('~/lib/utils')
-			;(copyToClipboard as any).mockImplementationOnce(() => {
+			vi.mocked(copyToClipboard).mockImplementationOnce(() => {
 				throw new Error('Clipboard error')
 			})
 
@@ -231,7 +227,7 @@ describe('LogsAndReturn', () => {
 
 		it('should handle clipboard copy errors for return data', async () => {
 			const { copyToClipboard } = await import('~/lib/utils')
-			;(copyToClipboard as any).mockImplementationOnce(() => {
+			vi.mocked(copyToClipboard).mockImplementationOnce(() => {
 				throw new Error('Clipboard error')
 			})
 
@@ -247,11 +243,14 @@ describe('LogsAndReturn', () => {
 	})
 
 	describe('Data Validation', () => {
+		// The native bridge can supply malformed data before the UI validates it.
+		const withUnvalidatedLogs = (logs: unknown): EvmState => ({
+			...mockState,
+			logs: logs as EvmState['logs'],
+		})
+
 		it('should filter out invalid logs', async () => {
-			const invalidState = {
-				...mockState,
-				logs: ['0xvalid', null as any, undefined as any, '', '0xanother'],
-			}
+			const invalidState = withUnvalidatedLogs(['0xvalid', null, undefined, '', '0xanother'])
 
 			render(() => <LogsAndReturn state={invalidState} />)
 
@@ -260,10 +259,7 @@ describe('LogsAndReturn', () => {
 		})
 
 		it('should handle non-array logs gracefully', async () => {
-			const invalidState = {
-				...mockState,
-				logs: null as any,
-			}
+			const invalidState = withUnvalidatedLogs(null)
 
 			render(() => <LogsAndReturn state={invalidState} />)
 
@@ -271,10 +267,7 @@ describe('LogsAndReturn', () => {
 		})
 
 		it('should validate log data before copying', async () => {
-			const invalidState = {
-				...mockState,
-				logs: [null as any],
-			}
+			const invalidState = withUnvalidatedLogs([null])
 
 			render(() => <LogsAndReturn state={invalidState} />)
 
@@ -302,8 +295,9 @@ describe('LogsAndReturn', () => {
 	})
 
 	describe('Content Truncation', () => {
+		const longData = `0x${'a'.repeat(15_000)}`
+
 		it('should truncate very long return data', () => {
-			const longData = '0x' + 'a'.repeat(15000)
 			const longState = { ...mockState, returnData: longData }
 
 			render(() => <LogsAndReturn state={longState} />)
@@ -313,7 +307,6 @@ describe('LogsAndReturn', () => {
 		})
 
 		it('should show full data indicator for truncated content', () => {
-			const longData = '0x' + 'b'.repeat(15000)
 			const longState = { ...mockState, returnData: longData }
 
 			render(() => <LogsAndReturn state={longState} />)
@@ -322,7 +315,7 @@ describe('LogsAndReturn', () => {
 		})
 
 		it('should truncate very long logs', async () => {
-			const longLog = '0x' + 'c'.repeat(15000)
+			const longLog = longData
 			const longState = { ...mockState, logs: [longLog] }
 
 			render(() => <LogsAndReturn state={longState} />)
@@ -343,7 +336,6 @@ describe('LogsAndReturn', () => {
 
 		it('should copy full data even when truncated on display', async () => {
 			const { copyToClipboard } = await import('~/lib/utils')
-			const longData = '0x' + 'd'.repeat(15000)
 			const longState = { ...mockState, returnData: longData }
 
 			render(() => <LogsAndReturn state={longState} />)

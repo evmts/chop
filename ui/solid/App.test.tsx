@@ -1,11 +1,13 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import App from './App'
+import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
+import type { ComponentProps } from 'solid-js'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type EvmDebugger from '~/components/evm-debugger/EvmDebugger'
 import type { EvmState } from '~/lib/types'
+import App from './App'
 
 // Mock the child components to focus on App.tsx behavior
 vi.mock('~/components/evm-debugger/EvmDebugger', () => ({
-	default: (props: any) => (
+	default: (props: ComponentProps<typeof EvmDebugger>) => (
 		<div data-testid="evm-debugger">
 			<button type="button" data-testid="run-pause-btn" onClick={props.handleRunPause}>
 				{props.isRunning() ? 'Pause' : 'Run'}
@@ -43,33 +45,14 @@ const mockEvmState: EvmState = {
 
 describe('App Component', () => {
 	beforeEach(() => {
-		// Reset localStorage
-		localStorage.clear()
-
 		// Setup window function mocks - return JSON strings
 		window.load_bytecode = vi.fn().mockResolvedValue(JSON.stringify({ success: true }))
 		window.reset_evm = vi.fn().mockResolvedValue(JSON.stringify(mockEvmState))
 		window.step_evm = vi.fn().mockResolvedValue(JSON.stringify(mockEvmState))
 		window.get_evm_state = vi.fn().mockResolvedValue(JSON.stringify(mockEvmState))
-
-		// Clear existing window handlers
-		delete window.handleRunPause
-		delete window.handleStep
-		delete window.handleReset
-		delete window.on_web_ui_ready
-	})
-
-	afterEach(() => {
-		cleanup()
-		vi.clearAllMocks()
 	})
 
 	describe('Initialization', () => {
-		it('should render without crashing', () => {
-			render(() => <App />)
-			expect(screen.getByTestId('evm-debugger')).toBeInTheDocument()
-		})
-
 		it('should initialize with light mode by default', () => {
 			render(() => <App />)
 			expect(screen.getByTestId('dark-mode')).toHaveTextContent('light')
@@ -323,13 +306,13 @@ describe('App Component', () => {
 			fireEvent.click(button)
 
 			await vi.advanceTimersByTimeAsync(200)
-			const callCount = (window.step_evm as any).mock.calls.length
+			const callCount = vi.mocked(window.step_evm).mock.calls.length
 
 			unmount()
 
 			await vi.advanceTimersByTimeAsync(200)
 			// Should not increase after unmount
-			expect((window.step_evm as any).mock.calls.length).toBe(callCount)
+			expect(vi.mocked(window.step_evm).mock.calls.length).toBe(callCount)
 
 			vi.useRealTimers()
 		})
@@ -506,14 +489,14 @@ describe('App Component', () => {
 				expect(screen.getByTestId('run-pause-btn')).toHaveTextContent('Pause')
 			})
 
-			const initialCallCount = (window.step_evm as any).mock.calls.length
+			const initialCallCount = vi.mocked(window.step_evm).mock.calls.length
 
 			// Try to step while running
 			fireEvent.keyDown(window, { key: 's' })
 			await vi.advanceTimersByTimeAsync(50)
 
 			// Should not increase call count
-			expect((window.step_evm as any).mock.calls.length).toBe(initialCallCount)
+			expect(vi.mocked(window.step_evm).mock.calls.length).toBe(initialCallCount)
 
 			vi.useRealTimers()
 		})

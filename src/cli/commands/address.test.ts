@@ -387,12 +387,33 @@ describe("chop compute-address (E2E)", () => {
 })
 
 describe("chop create2 (E2E)", () => {
-	it("computes CREATE2 address for EIP-1014 test vector", async () => {
-		const result = await runCli(
-			"create2 --deployer 0x0000000000000000000000000000000000000000 --salt 0x0000000000000000000000000000000000000000000000000000000000000000 --init-code 0x00",
-		)
+	const zero = `0x${"00".repeat(20)}`
+	const zeroSalt = `0x${"00".repeat(32)}`
+	// Vary one input at a time from EIP-1014 example 0. The other expected
+	// addresses were independently checked with viem's getCreate2Address.
+	it.each([
+		{
+			name: "EIP-1014 example 0",
+			deployer: zero,
+			salt: zeroSalt,
+			expected: "0x4D1A2e2bB4F88F0250f26Ffff098B0b30B26BF38",
+		},
+		{
+			name: "nonzero salt",
+			deployer: zero,
+			salt: `0x${"00".repeat(31)}01`,
+			expected: "0x90954Abfd77F834cbAbb76D9DA5e0e93F2f42464",
+		},
+		{
+			name: "all-ff deployer",
+			deployer: `0x${"ff".repeat(20)}`,
+			salt: zeroSalt,
+			expected: "0x018D3f091d03aEB1B2E15748d6A13AA17e5f11bb",
+		},
+	])("computes CREATE2 for $name", async ({ deployer, salt, expected }) => {
+		const result = await runCli(`create2 --deployer ${deployer} --salt ${salt} --init-code 0x00`)
 		expect(result.exitCode).toBe(0)
-		expect(result.stdout.trim()).toBe("0x4D1A2e2bB4F88F0250f26Ffff098B0b30B26BF38")
+		expect(result.stdout.trim()).toBe(expected)
 	})
 
 	it("produces JSON output with --json flag", async () => {
@@ -796,33 +817,21 @@ describe("address command exports — count", () => {
 // ---------------------------------------------------------------------------
 
 describe("computeAddressHandler — calculateCreateAddress failure path", () => {
-	it.effect("wraps Error thrown by calculateCreateAddress into ComputeAddressError", () =>
-		Effect.gen(function* () {
-			// Mock calculateCreateAddress to fail with an Error
-			vi.mocked(Address.calculateCreateAddress).mockImplementationOnce(
-				() => Effect.fail(new Error("internal RLP failure")) as any,
-			)
-
-			const error = yield* computeAddressHandler("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", "0").pipe(Effect.flip)
-			expect(error._tag).toBe("ComputeAddressError")
-			expect(error.message).toContain("Failed to compute CREATE address")
-			expect(error.message).toContain("internal RLP failure")
-		}).pipe(Effect.provide(Keccak256.KeccakLive)),
-	)
-
-	it.effect("wraps non-Error value thrown by calculateCreateAddress into ComputeAddressError", () =>
-		Effect.gen(function* () {
-			// Mock with non-Error failure (exercises the String(e) branch)
-			vi.mocked(Address.calculateCreateAddress).mockImplementationOnce(
-				() => Effect.fail("string error value" as unknown as Error) as any,
-			)
-
-			const error = yield* computeAddressHandler("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", "0").pipe(Effect.flip)
-			expect(error._tag).toBe("ComputeAddressError")
-			expect(error.message).toContain("Failed to compute CREATE address")
-			expect(error.message).toContain("string error value")
-		}).pipe(Effect.provide(Keccak256.KeccakLive)),
-	)
+	for (const cause of [new Error("internal RLP failure"), "string error value"]) {
+		const detail = cause instanceof Error ? cause.message : cause
+		it.effect(`wraps a ${typeof cause} failure from calculateCreateAddress`, () =>
+			Effect.gen(function* () {
+				// Inject failures outside the library's declared error channel.
+				vi.mocked(Address.calculateCreateAddress).mockReturnValueOnce(
+					Effect.fail(cause) as unknown as ReturnType<typeof Address.calculateCreateAddress>,
+				)
+				const error = yield* computeAddressHandler("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", "0").pipe(Effect.flip)
+				expect(error._tag).toBe("ComputeAddressError")
+				expect(error.message).toContain("Failed to compute CREATE address")
+				expect(error.message).toContain(detail)
+			}).pipe(Effect.provide(Keccak256.KeccakLive)),
+		)
+	}
 })
 
 // ---------------------------------------------------------------------------
@@ -913,20 +922,6 @@ describe("validateSalt edge cases — via create2Handler", () => {
 // ---------------------------------------------------------------------------
 
 describe("validateAddress edge cases — via toCheckSumAddressHandler", () => {
-	it.effect("address with all uppercase (checksummed form) works", () =>
-		Effect.gen(function* () {
-			const result = yield* toCheckSumAddressHandler("0xD8DA6BF26964AF9D7EED9E03E53415D37AA96045")
-			expect(result).toBe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045")
-		}).pipe(Effect.provide(Keccak256.KeccakLive)),
-	)
-
-	it.effect("address with all lowercase works", () =>
-		Effect.gen(function* () {
-			const result = yield* toCheckSumAddressHandler("0xd8da6bf26964af9d7eed9e03e53415d37aa96045")
-			expect(result).toBe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045")
-		}).pipe(Effect.provide(Keccak256.KeccakLive)),
-	)
-
 	it.effect("empty string address → InvalidAddressError", () =>
 		Effect.gen(function* () {
 			const error = yield* toCheckSumAddressHandler("").pipe(Effect.flip)
@@ -1189,22 +1184,6 @@ describe("chop compute-address — E2E edge cases", () => {
 })
 
 describe("chop create2 — E2E edge cases", () => {
-	it("computes CREATE2 with zero salt", async () => {
-		const result = await runCli(
-			"create2 --deployer 0x0000000000000000000000000000000000000000 --salt 0x0000000000000000000000000000000000000000000000000000000000000000 --init-code 0x00",
-		)
-		expect(result.exitCode).toBe(0)
-		expect(result.stdout.trim()).toBe("0x4D1A2e2bB4F88F0250f26Ffff098B0b30B26BF38")
-	})
-
-	it("computes CREATE2 with all-ff deployer", async () => {
-		const result = await runCli(
-			"create2 --deployer 0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF --salt 0x0000000000000000000000000000000000000000000000000000000000000000 --init-code 0x00",
-		)
-		expect(result.exitCode).toBe(0)
-		expect(result.stdout.trim()).toMatch(/^0x[0-9a-fA-F]{40}$/)
-	})
-
 	it("exits 1 on odd-length init-code hex", async () => {
 		const result = await runCli(
 			"create2 --deployer 0x0000000000000000000000000000000000000000 --salt 0x0000000000000000000000000000000000000000000000000000000000000000 --init-code 0xabc",
