@@ -1,4 +1,5 @@
 import { render, screen } from '@solidjs/testing-library'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { Toggle, ToggleButton, ToggleDescription, ToggleErrorMessage, ToggleLabel, toggleVariants } from './toggle'
 
@@ -74,9 +75,17 @@ describe('Toggle Component', () => {
 			expect(Toggle.Description).toBeDefined()
 		})
 
-		it('should export ToggleLabel', () => {
-			render(() => <ToggleLabel>Label text</ToggleLabel>)
-			expect(screen.getByText('Label text')).toBeInTheDocument()
+		it('uses the linked label to name and activate the toggle', async () => {
+			const user = userEvent.setup()
+			render(() => (
+				<>
+					<ToggleLabel for="bold">Bold</ToggleLabel>
+					<ToggleButton id="bold">B</ToggleButton>
+				</>
+			))
+			const toggle = screen.getByRole('button', { name: 'Bold', pressed: false })
+			await user.click(screen.getByText('Bold'))
+			expect(toggle).toHaveAttribute('aria-pressed', 'true')
 		})
 
 		it('should export ToggleErrorMessage', () => {
@@ -100,14 +109,14 @@ describe('Toggle Component', () => {
 			expect(screen.getByRole('button')).toHaveAccessibleDescription('Enable formatting')
 		})
 
-		it('Toggle namespace should work with dot notation', () => {
+		it('can wrap a toggle in Toggle.Label without a separate id', () => {
 			render(() => (
-				<div>
-					<Toggle.Label>Toggle Label</Toggle.Label>
+				<Toggle.Label>
+					Toggle Label
 					<ToggleButton>Toggle</ToggleButton>
-				</div>
+				</Toggle.Label>
 			))
-			expect(screen.getByText('Toggle Label')).toBeInTheDocument()
+			expect(screen.getByRole('button', { name: 'Toggle Label' })).toBeInTheDocument()
 		})
 	})
 

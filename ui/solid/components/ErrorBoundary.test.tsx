@@ -52,7 +52,7 @@ describe('ErrorBoundary', () => {
 			return <div>Recovered</div>
 		}
 		render(() => (
-			<ErrorBoundary fallback={(error, retry) => <button onClick={retry}>{error.message}</button>}>
+			<ErrorBoundary fallback={(error, retry) => <button type="button" onClick={retry}>{error.message}</button>}>
 				<Child />
 			</ErrorBoundary>
 		))

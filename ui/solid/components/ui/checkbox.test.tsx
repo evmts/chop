@@ -384,16 +384,18 @@ describe('Checkbox Components', () => {
 			expect(screen.getByRole('checkbox')).toHaveAttribute('aria-label')
 		})
 
-		it('should have proper SVG accessibility with title', () => {
+		it('exposes the checked state and label without announcing the decorative checkmark', () => {
 			render(() => (
 				<Checkbox checked>
 					<CheckboxControl />
+					<CheckboxLabel>Accept terms</CheckboxLabel>
 				</Checkbox>
 			))
 
-			const svg = screen.getByRole('checkbox').parentElement?.querySelector('svg')
-			const title = svg?.querySelector('title')
-			expect(title).toBeInTheDocument()
+			const checkbox = screen.getByRole('checkbox', { name: 'Accept terms', checked: true })
+			const svg = checkbox.parentElement?.querySelector('svg')
+			expect(svg).toHaveAttribute('aria-hidden', 'true')
+			expect(svg?.querySelector('title')).toBeInTheDocument()
 		})
 	})
 

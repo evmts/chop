@@ -1,8 +1,22 @@
 import { fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import App from './App'
 
 describe('native debugger and panel integration', () => {
+	it('keeps Space on the focused panel button without starting the debugger', async () => {
+		const user = userEvent.setup()
+		render(() => <App />)
+		const stack = screen.getByRole('button', { name: 'Show stack panel only' })
+		stack.focus()
+		await user.keyboard(' ')
+
+		expect(stack).toHaveFocus()
+		expect(stack).toHaveAttribute('aria-pressed', 'true')
+		expect(screen.queryByRole('heading', { name: /^Memory \(/ })).not.toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Run EVM (Space)' })).toBeInTheDocument()
+	})
+
 	it('filters live panels and restores the full debugger after a step', async () => {
 		window.step_evm = vi.fn().mockResolvedValue(JSON.stringify({
 			gasLeft: 99, depth: 0, stack: ['0x03'], memory: '0x00', storage: [],

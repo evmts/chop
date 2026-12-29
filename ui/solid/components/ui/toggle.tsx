@@ -61,8 +61,17 @@ export const ToggleButton = <T extends ValidComponent = 'button'>(props: Polymor
 	)
 }
 
-/** Link these elements to the button with for, aria-describedby or aria-errormessage. */
-export const ToggleLabel = (props: JSX.IntrinsicElements['label']) => <label {...props} />
+/** Wrap the toggle or link the label to the button's id with for. */
+export const ToggleLabel = (props: JSX.IntrinsicElements['label']) => {
+	const [local, rest] = splitProps(props, ['for', 'children'])
+	return (
+		<label for={local.for} {...rest}>
+			{local.children}
+		</label>
+	)
+}
+
+/** Link these elements to the button with aria-describedby or aria-errormessage. */
 export const ToggleDescription = (props: JSX.IntrinsicElements['span']) => <span {...props} />
 export const ToggleErrorMessage = (props: JSX.IntrinsicElements['span']) => <span role="alert" {...props} />
 

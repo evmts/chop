@@ -111,13 +111,14 @@ function App() {
 		}
 
 		const handleKeyDown = (event: KeyboardEvent) => {
-			// Check if user is typing in an input/textarea
-			const target = event.target as HTMLElement
-			if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
+			const target = event.target instanceof HTMLElement ? event.target : null
+			if (event.defaultPrevented || target?.isContentEditable || target?.matches('input, textarea, select')) {
 				return
 			}
 
 			if (event.code === 'Space' || event.key === ' ') {
+				// Space activates the focused button, including panel and execution controls.
+				if (target?.closest('button, summary, [role="button"]')) return
 				event.preventDefault()
 				handleRunPause()
 			} else if (event.key === 'r' || event.key === 'R') {

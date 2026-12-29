@@ -179,20 +179,25 @@ describe('Header', () => {
 		it('should not trigger any action when clicked', async () => {
 			const props = createProps()
 			const clickSpy = vi.fn()
+			const { container } = render(() => <Header {...props} />)
+			container.addEventListener('click', clickSpy)
 
-			render(() => (
-				<div onClick={clickSpy}>
-					<Header {...props} />
-				</div>
-			))
+			await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }))
+			expect(clickSpy).not.toHaveBeenCalled()
+		})
 
-			const settingsButton = screen.getByLabelText('Settings')
-			fireEvent.click(settingsButton)
+		it('explains disabled settings on keyboard focus and dismisses the hint with Escape', async () => {
+			const user = userEvent.setup()
+			render(() => <Header {...createProps()} />)
+			screen.getByRole('button', { name: 'Switch to dark mode' }).focus()
+			await user.tab()
 
-			await waitFor(() => {
-				// Event should be stopped by disabled button
-				expect(clickSpy).not.toHaveBeenCalled()
-			})
+			const hint = screen.getByLabelText('Settings availability')
+			expect(hint).toHaveFocus()
+			expect(await screen.findByRole('tooltip')).toHaveTextContent('Settings coming soon')
+			await user.keyboard('{Escape}')
+			await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
+			expect(hint).toHaveFocus()
 		})
 	})
 

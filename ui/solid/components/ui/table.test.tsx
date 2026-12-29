@@ -151,14 +151,16 @@ describe('Table Component', () => {
 			expect(header).toHaveAttribute('aria-sort', 'ascending')
 		})
 
-		it('should support checkboxes with proper role', () => {
+		it('exposes a named native checkbox in the header', () => {
 			render(() => (
 				<TableHead>
-					<input type="checkbox" role="checkbox" />
+					<input type="checkbox" aria-label="Select all rows" />
 				</TableHead>
 			))
-			const checkbox = screen.getByRole('checkbox')
-			expect(checkbox).toBeInTheDocument()
+			const checkbox = screen.getByRole('checkbox', { name: 'Select all rows' })
+			expect(checkbox).not.toBeChecked()
+			checkbox.click()
+			expect(checkbox).toBeChecked()
 		})
 
 		it('should have proper caption for accessibility', () => {

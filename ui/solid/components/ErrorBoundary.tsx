@@ -12,6 +12,7 @@ function DefaultFallback(props: { error: Error; reset: () => void }) {
 				<div class="flex items-start gap-4">
 					<div class="flex-shrink-0">
 						<svg
+							aria-hidden="true"
 							class="h-6 w-6 text-red-600 dark:text-red-400"
 							fill="none"
 							viewBox="0 0 24 24"

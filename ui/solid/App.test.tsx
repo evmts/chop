@@ -7,13 +7,13 @@ import type { EvmState } from '~/lib/types'
 vi.mock('~/components/evm-debugger/EvmDebugger', () => ({
 	default: (props: any) => (
 		<div data-testid="evm-debugger">
-			<button data-testid="run-pause-btn" onClick={props.handleRunPause}>
+			<button type="button" data-testid="run-pause-btn" onClick={props.handleRunPause}>
 				{props.isRunning() ? 'Pause' : 'Run'}
 			</button>
-			<button data-testid="step-btn" onClick={props.handleStep}>
+			<button type="button" data-testid="step-btn" onClick={props.handleStep}>
 				Step
 			</button>
-			<button data-testid="reset-btn" onClick={props.handleReset}>
+			<button type="button" data-testid="reset-btn" onClick={props.handleReset}>
 				Reset
 			</button>
 			<div data-testid="error-message">{props.error()}</div>
@@ -518,32 +518,19 @@ describe('App Component', () => {
 			vi.useRealTimers()
 		})
 
-		it('should not trigger shortcuts when typing in input field', () => {
-			render(() => <App />)
+		it.each(['input', 'textarea', 'select', 'div'])('leaves keyboard input to a focused %s', (tag) => {
+			const { container } = render(() => <App />)
+			const field = document.createElement(tag)
+			if (tag === 'div') field.contentEditable = 'true'
+			container.append(field)
+			field.focus()
 
-			const input = document.createElement('input')
-			document.body.appendChild(input)
-
-			fireEvent.keyDown(input, { code: 'Space', key: ' ' })
-
-			// Should not toggle run/pause
+			expect(fireEvent.keyDown(field, { code: 'Space', key: ' ' })).toBe(true)
+			expect(fireEvent.keyDown(field, { key: 'r' })).toBe(true)
+			expect(fireEvent.keyDown(field, { key: 's' })).toBe(true)
 			expect(screen.getByTestId('run-pause-btn')).toHaveTextContent('Run')
-
-			document.body.removeChild(input)
-		})
-
-		it('should not trigger shortcuts when typing in textarea', () => {
-			render(() => <App />)
-
-			const textarea = document.createElement('textarea')
-			document.body.appendChild(textarea)
-
-			fireEvent.keyDown(textarea, { code: 'Space', key: ' ' })
-
-			// Should not toggle run/pause
-			expect(screen.getByTestId('run-pause-btn')).toHaveTextContent('Run')
-
-			document.body.removeChild(textarea)
+			expect(window.reset_evm).not.toHaveBeenCalled()
+			expect(window.step_evm).not.toHaveBeenCalled()
 		})
 	})
 
