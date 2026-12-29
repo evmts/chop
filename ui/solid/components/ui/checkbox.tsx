@@ -3,8 +3,7 @@ import { Checkbox as CheckboxPrimitive, useCheckboxContext } from '@kobalte/core
 import type { PolymorphicProps } from '@kobalte/core/polymorphic'
 import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
-import { Show, type ValidComponent, type VoidProps } from 'solid-js'
-import { splitProps } from 'solid-js'
+import { type JSX, Show, splitProps, type ValidComponent, type VoidProps } from 'solid-js'
 import { cn } from '~/lib/cn'
 
 /**
@@ -49,13 +48,21 @@ export const checkboxVariants = cva(
  * ```
  */
 export type CheckboxControlProps<T extends ValidComponent = 'div'> = VoidProps<
-	KobalteCheckboxControlProps<T> & VariantProps<typeof checkboxVariants> & { class?: string }
+	KobalteCheckboxControlProps<T> &
+		VariantProps<typeof checkboxVariants> &
+		Pick<JSX.AriaAttributes, 'aria-label' | 'aria-labelledby' | 'aria-describedby'> & { class?: string }
 >
 
 export const CheckboxControl = <T extends ValidComponent = 'div'>(
 	props: PolymorphicProps<T, CheckboxControlProps<T>>,
 ) => {
-	const [local, rest] = splitProps(props as CheckboxControlProps, ['class', 'size', 'aria-label', 'aria-labelledby', 'aria-describedby'])
+	const [local, rest] = splitProps(props as CheckboxControlProps, [
+		'class',
+		'size',
+		'aria-label',
+		'aria-labelledby',
+		'aria-describedby',
+	])
 
 	const state = useCheckboxContext()
 

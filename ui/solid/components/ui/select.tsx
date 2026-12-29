@@ -80,9 +80,10 @@ export const SelectTrigger = <T extends ValidComponent = 'button'>(
 	)
 }
 
-export type SelectContentProps<T extends ValidComponent = 'div'> = import('@kobalte/core/select').SelectContentProps<T> & {
-	class?: string
-}
+export type SelectContentProps<T extends ValidComponent = 'div'> =
+	import('@kobalte/core/select').SelectContentProps<T> & {
+		class?: string
+	}
 
 /**
  * SelectContent - Container for select options.

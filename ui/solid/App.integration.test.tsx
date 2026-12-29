@@ -29,16 +29,30 @@ describe('native debugger and panel integration', () => {
 	})
 
 	it('filters live panels and restores the full debugger after a step', async () => {
-		window.step_evm = vi.fn().mockResolvedValue(JSON.stringify({
-			gasLeft: 99, depth: 0, stack: ['0x03'], memory: '0x00', storage: [],
-			logs: [], returnData: '0x', completed: false, currentInstructionIndex: 1,
-			currentBlockStartIndex: 0, blocks: [],
-		}))
+		window.step_evm = vi.fn().mockResolvedValue(
+			JSON.stringify({
+				gasLeft: 99,
+				depth: 0,
+				stack: ['0x03'],
+				memory: '0x00',
+				storage: [],
+				logs: [],
+				returnData: '0x',
+				completed: false,
+				currentInstructionIndex: 1,
+				currentBlockStartIndex: 0,
+				blocks: [],
+			}),
+		)
 		render(() => <App />)
 		const nav = within(screen.getByRole('navigation', { name: 'Panel view selection' }))
 		const panels = {
-			stack: /^Stack \(/, storage: /^Storage \(/, memory: /^Memory \(/,
-			bytecode: /^Execution Steps$/, gas: /^Gas Usage$/, logs: /return data.*logs/i,
+			stack: /^Stack \(/,
+			storage: /^Storage \(/,
+			memory: /^Memory \(/,
+			bytecode: /^Execution Steps$/,
+			gas: /^Gas Usage$/,
+			logs: /return data.*logs/i,
 		}
 		for (const [panel, heading] of Object.entries(panels)) {
 			fireEvent.click(nav.getByRole('button', { name: `Show ${panel} panel only` }))

@@ -1,4 +1,4 @@
-import type { Component, ComponentProps, ParentComponent, ValidComponent } from 'solid-js'
+import type { ComponentProps, ParentComponent, ValidComponent } from 'solid-js'
 import { splitProps } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
 import { cn } from '~/lib/cn'

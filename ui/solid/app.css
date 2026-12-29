@@ -191,7 +191,9 @@ body {
 		scroll-behavior: auto;
 	}
 
-	.animate-pulse, .animate-spin, .animate-ping {
+	.animate-pulse,
+	.animate-spin,
+	.animate-ping {
 		animation: none;
 	}
 }

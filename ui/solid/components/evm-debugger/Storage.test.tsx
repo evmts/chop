@@ -1,9 +1,9 @@
+import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
 import { createSignal } from 'solid-js'
-import { render, screen, fireEvent, waitFor } from '@solidjs/testing-library'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import Storage from './Storage'
-import type { EvmState } from '~/lib/types'
 import { toast } from 'solid-sonner'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EvmState } from '~/lib/types'
+import Storage from './Storage'
 
 // Mock dependencies
 vi.mock('solid-sonner', () => ({
@@ -24,8 +24,14 @@ describe('Storage', () => {
 		stack: [],
 		memory: '0x',
 		storage: [
-			{ key: '0x0000000000000000000000000000000000000000000000000000000000000000', value: '0x000000000000000000000000000000000000000000000000000000000000000a' },
-			{ key: '0x0000000000000000000000000000000000000000000000000000000000000001', value: '0x000000000000000000000000000000000000000000000000000000000000001e' },
+			{
+				key: '0x0000000000000000000000000000000000000000000000000000000000000000',
+				value: '0x000000000000000000000000000000000000000000000000000000000000000a',
+			},
+			{
+				key: '0x0000000000000000000000000000000000000000000000000000000000000001',
+				value: '0x000000000000000000000000000000000000000000000000000000000000001e',
+			},
 		],
 		logs: [],
 		returnData: '0x',
@@ -109,7 +115,7 @@ describe('Storage', () => {
 
 			await waitFor(() => {
 				expect(copyToClipboard).toHaveBeenCalledWith(
-					'0x0000000000000000000000000000000000000000000000000000000000000000'
+					'0x0000000000000000000000000000000000000000000000000000000000000000',
 				)
 			})
 		})
@@ -123,7 +129,7 @@ describe('Storage', () => {
 
 			await waitFor(() => {
 				expect(copyToClipboard).toHaveBeenCalledWith(
-					'0x000000000000000000000000000000000000000000000000000000000000000a'
+					'0x000000000000000000000000000000000000000000000000000000000000000a',
 				)
 			})
 		})

@@ -36,5 +36,6 @@ jobs:
         with:
           node-version: "26.15.1"
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run check
       - run: npm run test:coverage -- --run --maxWorkers=2
       - run: npm run build

@@ -1,8 +1,8 @@
 import { render, screen, waitFor } from '@solidjs/testing-library'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { createRoot, createSignal } from 'solid-js'
-import GasUsage from './GasUsage'
+import { createSignal } from 'solid-js'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EvmState } from '~/lib/types'
+import GasUsage from './GasUsage'
 
 describe('GasUsage', () => {
 	const mockState: EvmState = {

@@ -43,6 +43,11 @@ const mockEvmState: EvmState = {
 	blocks: [],
 }
 
+function notifyReady() {
+	if (!window.on_web_ui_ready) throw new Error('App did not install the ready callback')
+	return window.on_web_ui_ready()
+}
+
 describe('App Component', () => {
 	beforeEach(() => {
 		// Setup window function mocks - return JSON strings
@@ -128,7 +133,7 @@ describe('App Component', () => {
 			render(() => <App />)
 
 			// Call immediately - should queue the callback
-			await window.on_web_ui_ready()
+			await notifyReady()
 
 			// Wait for mount to complete and process queue
 			await waitFor(() => {
@@ -141,7 +146,7 @@ describe('App Component', () => {
 			render(() => <App />)
 			await waitFor(() => {})
 
-			await window.on_web_ui_ready()
+			await notifyReady()
 
 			expect(window.load_bytecode).toHaveBeenCalled()
 			expect(window.reset_evm).toHaveBeenCalled()
@@ -522,7 +527,7 @@ describe('App Component', () => {
 			window.load_bytecode = vi.fn().mockRejectedValue(new Error('Load failed'))
 
 			render(() => <App />)
-			await window.on_web_ui_ready()
+			await notifyReady()
 
 			await waitFor(() => {
 				expect(screen.getByTestId('error-message')).toHaveTextContent('Load failed')

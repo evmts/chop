@@ -139,9 +139,7 @@ export const TextAreaErrorMessage = <T extends ValidComponent = 'div'>(
 ) => {
 	const [local, rest] = splitProps(props as TextAreaErrorMessageProps, ['class'])
 
-	return (
-		<TextFieldPrimitive.ErrorMessage class={cn(textAreaLabelVariants({ error: true }), local.class)} {...rest} />
-	)
+	return <TextFieldPrimitive.ErrorMessage class={cn(textAreaLabelVariants({ error: true }), local.class)} {...rest} />
 }
 
 /**

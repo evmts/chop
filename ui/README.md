@@ -1,172 +1,67 @@
-# Development Tools
+# Chop debugger UI
 
-A comprehensive web-based development environment for debugging and analyzing EVM execution in Guillotine.
+The [Solid application](solid/App.tsx) displays the stack, memory, storage,
+gas usage and execution steps for the Zig debugger.
 
-## Overview
+## Check a change
 
-The devtool module provides a powerful graphical interface for EVM development, combining a modern web UI with the high-performance Guillotine EVM backend. It enables step-by-step debugging, state inspection, and real-time visualization of EVM execution.
+From the repository root, use Node.js 26.15.1 and npm with registry access.
+These are the steps in the [browser job](../.github/workflows/verify.yml).
 
-## Components
-
-### Core Files
-
-- **`main.zig`** - Application entry point with platform-specific initialization
-- **`app.zig`** - Main application logic and WebUI event handlers
-- **`debug_state.zig`** - EVM state capture and serialization utilities
-- **`evm.zig`** - Development-focused EVM wrapper with debugging capabilities
-
-### WebUI Framework (`webui/`)
-
-- **`webui.zig`** - Core WebUI bindings and window management
-- **`event.zig`** - Event system for JavaScript-Zig communication
-- **`binding.zig`** - Function binding utilities
-- **`window.zig`** - Window management and display functions
-- **`config.zig`** - WebUI configuration and settings
-- **`javascript.zig`** - JavaScript execution interface
-- **`file_handler.zig`** - Static file serving for web assets
-- **`utils.zig`** - Utility functions for WebUI operations
-- **`types.zig`** - Type definitions for WebUI integration
-- **`flags.zig`** - Command-line and runtime flags
-
-## Features
-
-### EVM Debugging
-
-- **Step-by-step execution** - Execute bytecode one instruction at a time
-- **State inspection** - View stack, memory, storage, and gas consumption
-- **Bytecode visualization** - Interactive bytecode display with PC tracking
-- **Real-time updates** - Live state updates during execution
-
-### Web Interface
-
-- **Modern UI** - HTML5-based interface with responsive design
-- **Real-time communication** - Bidirectional JavaScript-Zig messaging
-- **Asset serving** - Embedded web assets for standalone deployment
-- **Cross-platform** - Works on macOS, Linux, and Windows
-
-### Development Utilities
-
-- **Opcode mapping** - Complete opcode-to-string conversion
-- **Memory formatting** - Hex visualization of memory contents
-- **Stack serialization** - JSON-compatible stack representation
-- **Error handling** - Comprehensive error capture and display
-
-## Usage Examples
-
-### Basic Usage
-
-```zig
-const std = @import("std");
-const App = @import("app.zig");
-
-pub fn main() !void {
-    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-    defer _ = gpa.deinit();
-    const allocator = gpa.allocator();
-    
-    var app = try App.init(allocator);
-    defer app.deinit();
-    
-    try app.run();
-}
+```sh
+cd ui
+npm ci --ignore-scripts --no-audit --no-fund
+npm run check
+npm run test:coverage -- --run --maxWorkers=2
+npm run build
 ```
 
-### EVM State Inspection
+- `check` runs TypeScript and Biome without rewriting files. Use this for
+  review. The separate `lint` command applies fixes, including unsafe ones.
+- Vitest runs the UI against a simulated window and WebUI bridge. See the
+  [test setup](test/setup.ts) and [coverage thresholds](vitest.config.ts).
+  The HTML coverage report is in `coverage/index.html`.
+- Vite writes `dist/`. The [bundle check](../bench/frontend.mjs) then
+  measures raw bytes, compressed bytes and JavaScript parse time. If the
+  build fails after reporting sizes, compare the totals with the limits
+  and inspect the largest assets.
 
-```zig
-const debug_state = @import("debug_state.zig");
+For a focused run from this directory, use the command below.
 
-// Capture current EVM state
-const state = debug_state.DebugState.capture(
-    pc,
-    opcode,
-    gas_remaining,
-    depth,
-    is_static,
-    &stack,
-    &memory,
-    error_opt,
-);
-
-// Serialize for web frontend
-const json = try evm.serializeEvmState();
-defer allocator.free(json);
+```sh
+npm test -- --run solid/App.integration.test.tsx
 ```
 
-### Custom Event Handlers
+It exercises the actual panel controls and supplies EVM responses through
+the window bindings. A passing browser job does not exercise native EVM
+execution or release packaging.
 
-```zig
-fn customHandler(e: *webui.Event) void {
-    const input = e.get_string();
-    
-    // Process input
-    const result = processData(input);
-    
-    // Return JSON response
-    var buffer: [512:0]u8 = undefined;
-    const json = std.fmt.bufPrintZ(&buffer, 
-        "{{\"result\": \"{s}\"}}", .{result}
-    ) catch "{{\"error\": \"Processing failed\"}}";
-    
-    e.return_string(json);
-}
-```
+## Try the interface
 
-## API Functions
+Run `npm run dev` from this directory and open the URL printed by Vite.
+[Vite](vite.config.ts) uses port 1420 and stops if the port is busy.
+The development server provides the frontend. Loading, stepping and
+resetting bytecode require the native host.
 
-### WebUI Event Handlers
+| Key   | Action                                                        |
+| ----- | ------------------------------------------------------------- |
+| Space | Run or pause. A focused button keeps its normal Space action. |
+| S     | Step while paused.                                            |
+| R     | Reset execution.                                              |
 
-- `helloWorldHandler()` - Test connectivity between frontend and backend
-- `loadBytecodeHandler()` - Load and validate EVM bytecode
-- `resetEvmHandler()` - Reset EVM state and return serialized state
-- `stepEvmHandler()` - Execute one instruction and return updated state
-- `getEvmStateHandler()` - Get current EVM state without execution
+The debugger leaves these keys available in text fields, editable content
+and select menus. Use the panel controls to inspect a specific view.
+The status badge shows whether the EVM is running or paused.
 
-### Debug State Utilities
+## Trace a native call
 
-- `DebugState.capture()` - Capture complete EVM state snapshot
-- `opcodeToString()` - Convert opcode byte to human-readable name
-- `formatU256Hex()` - Format 256-bit integers as hex strings
-- `serializeStack()` - Convert stack contents to JSON-compatible format
-- `serializeMemory()` - Convert memory contents to hex string
+1. [The Zig host](app.zig) binds the bytecode, step, reset and state handlers.
+2. [The bridge declarations](solid/vite-env.d.ts) describe the functions
+   on `window`. The app supplies `on_web_ui_ready` and the keyboard command
+   callbacks. They are absent before initialization and removed on cleanup.
+3. [The frontend helpers](solid/lib/utils.ts) interpret native responses.
+   [The debugger](solid/components/evm-debugger/EvmDebugger.tsx) passes the
+   resulting state to its panels.
 
-## Important Considerations
-
-### Memory Management
-
-- **Automatic cleanup** - WebUI resources are cleaned up on app exit
-- **JSON serialization** - All JSON strings must be freed by caller
-- **State management** - EVM state is reset between debugging sessions
-
-### Platform Support
-
-- **macOS integration** - Native application menus and window management
-- **Cross-platform WebUI** - Consistent interface across operating systems
-- **Embedded assets** - All web assets embedded in binary for portability
-
-### Performance
-
-- **Real-time updates** - Optimized for responsive UI during step debugging
-- **Memory efficiency** - Minimal memory overhead for state capture
-- **Fast serialization** - Efficient JSON generation for large states
-
-### Error Handling
-
-- **Comprehensive error capture** - All EVM errors are caught and displayed
-- **Graceful degradation** - UI remains functional even when EVM errors occur
-- **User-friendly messages** - Technical errors are translated to readable format
-
-## Development Workflow
-
-1. **Initialize** - Create app instance with allocator
-2. **Load bytecode** - Load EVM bytecode through web interface
-3. **Step execution** - Execute instructions one at a time
-4. **Inspect state** - Examine stack, memory, and storage changes
-5. **Analyze results** - Use visualization tools to understand execution
-
-The devtool module is essential for EVM development, providing the visibility and control needed to understand complex bytecode execution patterns and debug smart contracts effectively.
-
-## Build Notes
-
-- The Zig build integrates asset generation: `npm install && npm run build` under `apps/devtool/`, then embeds the produced assets into a Zig module. Running the devtool from the project root via `zig build` generates assets automatically when needed.
-- All web assets live in `apps/devtool/public` and compiled output in `apps/devtool/dist`.
+The [native build helper](build.zig) still refers to the earlier
+`apps/devtool` layout. The standalone frontend lives here in `ui/`.

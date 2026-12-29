@@ -1,8 +1,8 @@
-import { createSignal } from 'solid-js'
 import { render, screen } from '@solidjs/testing-library'
-import { describe, it, expect, beforeEach } from 'vitest'
-import StateSummary from './StateSummary'
+import { createSignal } from 'solid-js'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { BlockJson, EvmState } from '~/lib/types'
+import StateSummary from './StateSummary'
 
 describe('StateSummary', () => {
 	const mockBlocks: BlockJson[] = [

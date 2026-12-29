@@ -44,7 +44,7 @@ const Controls: Component<ControlsProps> = (props) => {
 	]
 
 	const currentSpeedLabel = () => {
-		const option = speedOptions.find(opt => opt.value === props.executionSpeed)
+		const option = speedOptions.find((opt) => opt.value === props.executionSpeed)
 		return option ? option.label : 'Custom'
 	}
 

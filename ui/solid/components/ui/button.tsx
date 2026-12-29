@@ -4,8 +4,7 @@ import type { PolymorphicProps } from '@kobalte/core/polymorphic'
 import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
 import { Loader2 } from 'lucide-solid'
-import { Show, type ValidComponent } from 'solid-js'
-import { splitProps } from 'solid-js'
+import { type JSX, Show, splitProps, type ValidComponent } from 'solid-js'
 import { cn } from '~/lib/cn'
 
 export const buttonVariants = cva(
@@ -46,13 +45,21 @@ export const buttonVariants = cva(
  */
 export type ButtonProps<T extends ValidComponent = 'button'> = ButtonRootProps<T> &
 	VariantProps<typeof buttonVariants> & {
+		children?: JSX.Element
 		class?: string
 		/** Shows a loading spinner and disables the button */
 		loading?: boolean
 	}
 
 export const Button = <T extends ValidComponent = 'button'>(props: PolymorphicProps<T, ButtonProps<T>>) => {
-	const [local, rest] = splitProps(props as ButtonProps, ['class', 'variant', 'size', 'loading', 'disabled', 'children'])
+	const [local, rest] = splitProps(props as ButtonProps, [
+		'class',
+		'variant',
+		'size',
+		'loading',
+		'disabled',
+		'children',
+	])
 
 	return (
 		<ButtonPrimitive

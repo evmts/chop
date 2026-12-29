@@ -6,20 +6,6 @@ import { Toaster } from '~/components/ui/sonner'
 import { type EvmState, sampleContracts } from '~/lib/types'
 import { loadBytecode, resetEvm, stepEvm } from '~/lib/utils'
 
-declare global {
-	interface Window {
-		hello_world: (name: string) => Promise<string>
-		load_bytecode: (bytecode: string) => Promise<string>
-		reset_evm: () => Promise<string>
-		step_evm: () => Promise<string>
-		get_evm_state: () => Promise<string>
-		handleRunPause: () => void
-		handleStep: () => void
-		handleReset: () => void
-		on_web_ui_ready: () => void
-	}
-}
-
 function App() {
 	const [isDarkMode, setIsDarkMode] = createSignal(false)
 	const [isRunning, setIsRunning] = createSignal(false)

@@ -45,11 +45,5 @@ export type SkeletonProps = ComponentProps<'div'> & VariantProps<typeof skeleton
 export const Skeleton = (props: SkeletonProps) => {
 	const [local, rest] = splitProps(props, ['class', 'animation'])
 
-	return (
-		<div
-			aria-hidden="true"
-			class={cn(skeletonVariants({ animation: local.animation }), local.class)}
-			{...rest}
-		/>
-	)
+	return <div aria-hidden="true" class={cn(skeletonVariants({ animation: local.animation }), local.class)} {...rest} />
 }

@@ -1,7 +1,7 @@
+import { fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
-import { render, screen, fireEvent, waitFor, within } from '@solidjs/testing-library'
 import { createSignal } from 'solid-js'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Header from './Header'
 
 describe('Header', () => {
@@ -355,9 +355,7 @@ describe('Header', () => {
 			await waitFor(() => {
 				const menuOptions = screen.getAllByRole('button', { hidden: false })
 				// Filter to only mobile menu buttons (they have min-h-[44px] class)
-				const touchTargets = menuOptions.filter((btn) =>
-					btn.className.includes('min-h-[44px]'),
-				)
+				const touchTargets = menuOptions.filter((btn) => btn.className.includes('min-h-[44px]'))
 				touchTargets.forEach((target) => {
 					expect(target.className).toContain('min-h-[44px]')
 				})

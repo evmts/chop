@@ -91,7 +91,9 @@ describe('Toggle Component', () => {
 		it('should export ToggleErrorMessage', () => {
 			render(() => (
 				<>
-					<ToggleButton aria-errormessage="toggle-error" aria-invalid="true">Toggle</ToggleButton>
+					<ToggleButton aria-errormessage="toggle-error" aria-invalid="true">
+						Toggle
+					</ToggleButton>
 					<ToggleErrorMessage id="toggle-error">Unavailable</ToggleErrorMessage>
 				</>
 			))

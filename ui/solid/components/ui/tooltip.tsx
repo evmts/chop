@@ -1,7 +1,7 @@
 import type { PolymorphicProps } from '@kobalte/core/polymorphic'
-import type { TooltipContentProps, TooltipRootProps } from '@kobalte/core/tooltip'
+import type { TooltipRootProps } from '@kobalte/core/tooltip'
 import { Tooltip as TooltipPrimitive } from '@kobalte/core/tooltip'
-import { mergeProps, splitProps, type ParentProps, type ValidComponent } from 'solid-js'
+import { mergeProps, type ParentProps, splitProps, type ValidComponent } from 'solid-js'
 import { cn } from '~/lib/cn'
 
 /**
@@ -47,7 +47,7 @@ export const Tooltip = (props: TooltipRootProps) => {
  * TooltipContent component for the tooltip popup.
  */
 export type TooltipContentProps<T extends ValidComponent = 'div'> = ParentProps<
-	TooltipContentProps<T> & {
+	import('@kobalte/core/tooltip').TooltipContentProps<T> & {
 		class?: string
 	}
 >

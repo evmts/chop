@@ -1,6 +1,6 @@
-import userEvent from '@testing-library/user-event'
 import { render, screen, waitFor } from '@solidjs/testing-library'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import InfoTooltip from './InfoTooltip'
 
 describe('InfoTooltip', () => {
@@ -432,12 +432,8 @@ describe('InfoTooltip', () => {
 			}
 
 			// Should have equal number of adds and removes
-			const addCalls = addEventListenerSpy.mock.calls.filter(
-				(call) => call[0] === 'resize',
-			).length
-			const removeCalls = removeEventListenerSpy.mock.calls.filter(
-				(call) => call[0] === 'resize',
-			).length
+			const addCalls = addEventListenerSpy.mock.calls.filter((call) => call[0] === 'resize').length
+			const removeCalls = removeEventListenerSpy.mock.calls.filter((call) => call[0] === 'resize').length
 
 			expect(addCalls).toBe(removeCalls)
 
