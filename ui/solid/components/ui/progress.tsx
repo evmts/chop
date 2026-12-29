@@ -24,7 +24,7 @@ const progressTrackVariants = cva('overflow-hidden rounded-full bg-primary/20', 
 })
 
 const progressFillVariants = cva(
-	'h-full w-[--kb-progress-fill-width] bg-primary transition-all duration-500 ease-linear data-[progress=complete]:bg-primary',
+	'h-full w-(--kb-progress-fill-width) bg-primary transition-all duration-500 ease-linear data-[progress=complete]:bg-primary',
 	{
 		variants: {
 			indeterminate: {
