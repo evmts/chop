@@ -123,6 +123,7 @@ These commands require `-r <rpc-url>`. For a running `chop node`, pass `-r http:
 | `chop tx <hash>` | Transaction details |
 | `chop receipt <hash>` | Transaction receipt |
 | `chop logs [--address <addr>] [--topic <t>]` | Event logs |
+| `chop logs <event-sig> [indexed-values...]` | Event logs filtered by indexed values and decoded |
 | `chop gas-price` | Current gas price |
 | `chop base-fee` | Current base fee |
 | `chop call --to <addr> <sig> [args]` | Execute eth_call |
@@ -130,6 +131,14 @@ These commands require `-r <rpc-url>`. For a running `chop node`, pass `-r http:
 | `chop send --to <addr> --from <addr> <sig> [args]` | Send transaction |
 | `chop rpc <method> [params...]` | Raw JSON-RPC call |
 | `chop find-block <timestamp>` | Find block by timestamp |
+
+An event signature must mark its `indexed` parameters. Values are matched to them in order, and `''` matches any value. Text output decodes the logs that fit the signature and have no tuples in their data, while `--json` returns the raw logs. Pass 32-byte topics instead of a signature to filter by raw topics.
+
+```bash
+# Transfers received by one address
+chop logs "Transfer(address indexed from, address indexed to, uint256 value)" '' 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 \
+  --address <token> --from-block 0 -r http://localhost:8545
+```
 
 ### ENS
 
@@ -377,7 +386,7 @@ bun run build
 | Lean 4.35 | Theorems on transient storage isolation, memory moves, byte stores, gas bounds, initcode rounding, PUSH boundaries, log filter ranges and balance accounting during a transfer | `(cd verify/lean && lake build) && python3 verify/lean/check_axioms.py` |
 | Z3 | Eleven models with satisfiable premises and no counterexample, tied to seventeen production source spans. The packed model checks BYTE, SIGNEXTEND, bit masks and wide shifts. The copy model checks memory bounds, right padding and the gas charge per word. The address model checks top-level field selection and zero extension at the final byte. | `python3 verify/smt/run_smt_suite.py && python3 verify/smt/check_mutation.py` |
 | Differential fuzzing | Seed 802841 passed 4,096 Prague gas comparisons with Lean and 4,688 JUMPDEST comparisons with an independent decoder | Build the Lean oracle, then run `bun verify/fuzz/run.mjs` |
-| Safety inventory | 232 reviewed runtime modules, source digests and evidence references in [SAFETY.md](SAFETY.md) | `python3 scripts/check-safety-audit.py` |
+| Safety inventory | 233 reviewed runtime modules, source digests and evidence references in [SAFETY.md](SAFETY.md) | `python3 scripts/check-safety-audit.py` |
 | Tests | The unit suite enforces coverage thresholds per subsystem. Separate gates exercise generated properties, packaged CLI/MCP, Anvil deployment and terminal interaction | Use the development commands above |
 | Browser debugger | Component and native-bridge integration tests enforce line, statement, function and branch coverage | In `ui/`, run `npm ci --ignore-scripts && npm run test:coverage -- --run --maxWorkers=2 && npm run build` |
 | Intrinsic gas benchmark | Each of 101 warm and 101 cold samples returned exactly 154,120 gas | `bun bench/intrinsic-gas.mjs` |
