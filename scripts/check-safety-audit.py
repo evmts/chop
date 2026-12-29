@@ -63,9 +63,11 @@ def main():
                 or target.resolve() == (ROOT / path).resolve()):
             errors.append(f"Missing or invalid evidence: {evidence}")
         elif tier == "[TEST]":
-            declaration = r"""(?m)^\s*(?:it|test)(?:\.(?:effect|scoped|live))?\(\s*(["'])"""
-            if (".test." not in target.name or not case or
-                    not re.search(declaration + re.escape(case) + r"\1\s*,", target.read_text())):
+            if target.suffix == ".zig":
+                declaration = r'(?m)^test "' + re.escape(case) + r'"[ \t]*\{'
+            else:
+                declaration = r"""(?m)^\s*(?:it|test)(?:\.(?:effect|scoped|live))?\(\s*(["'])""" + re.escape(case) + r"\1\s*,"
+            if ".test." not in target.name or not case or not re.search(declaration, target.read_text()):
                 errors.append(f"Missing named regression: {evidence}")
         elif tier == "[FV]" and target.suffix not in {".lean", ".smt2"}:
             errors.append(f"Invalid proof artifact: {evidence}")

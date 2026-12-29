@@ -26,8 +26,8 @@ if test "$mode" = build; then
     exit 0
 fi
 
-zig fmt --check src/cli/main.zig src/cli/commands/abi.zig src/cli/abi_test.zig
-compile test abi_test "$@"
+zig fmt --check src/cli/main.zig src/cli/commands/abi.zig src/cli/abi.test.zig
+compile test abi.test "$@"
 
 # Exercise argument parsing, exit codes and both output streams.
 tmp=$(mktemp -d)
