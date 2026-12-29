@@ -11,7 +11,7 @@ describe('Skeleton Component', () => {
 		})
 
 		it('should render as div element', () => {
-			const { container } = render(() => <Skeleton data-testid="skeleton" />)
+			render(() => <Skeleton data-testid="skeleton" />)
 			const skeleton = screen.getByTestId('skeleton')
 			expect(skeleton.tagName).toBe('DIV')
 		})

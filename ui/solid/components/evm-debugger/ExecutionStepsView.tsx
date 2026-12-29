@@ -1,5 +1,5 @@
-import { type Component, createMemo, For, Show } from 'solid-js'
 import RectangleEllipsisIcon from 'lucide-solid/icons/rectangle-ellipsis'
+import { type Component, createMemo, For, Show } from 'solid-js'
 import Code from '~/components/Code'
 import InfoTooltip from '~/components/InfoTooltip'
 import { Badge } from '~/components/ui/badge'

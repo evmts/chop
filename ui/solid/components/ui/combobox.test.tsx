@@ -1,14 +1,8 @@
 import { render, screen, waitFor } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
 import { createSignal } from 'solid-js'
-import {
-	Combobox,
-	ComboboxContent,
-	ComboboxInput,
-	ComboboxItem,
-	ComboboxTrigger,
-} from './combobox'
+import { describe, expect, it, vi } from 'vitest'
+import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxTrigger } from './combobox'
 
 describe('Combobox Component', () => {
 	const testOptions = [
@@ -17,15 +11,12 @@ describe('Combobox Component', () => {
 		{ id: '3', label: 'Option 3', value: 'opt3' },
 	]
 
+	type Option = (typeof testOptions)[number]
+
 	describe('Basic Rendering', () => {
 		it('should render combobox with trigger', () => {
 			render(() => (
-				<Combobox
-					options={testOptions}
-					optionValue="value"
-					optionTextValue="label"
-					placeholder="Select option"
-				>
+				<Combobox options={testOptions} optionValue="value" optionTextValue="label" placeholder="Select option">
 					<ComboboxTrigger aria-label="Select option">
 						<ComboboxInput placeholder="Select option" />
 					</ComboboxTrigger>
@@ -39,11 +30,7 @@ describe('Combobox Component', () => {
 
 		it('should render with custom class names', () => {
 			render(() => (
-				<Combobox
-					options={testOptions}
-					optionValue="value"
-					optionTextValue="label"
-				>
+				<Combobox options={testOptions} optionValue="value" optionTextValue="label">
 					<ComboboxTrigger class="custom-trigger" aria-label="Select">
 						<ComboboxInput class="custom-input" />
 					</ComboboxTrigger>
@@ -57,11 +44,7 @@ describe('Combobox Component', () => {
 
 		it('should render input with correct placeholder', () => {
 			render(() => (
-				<Combobox
-					options={testOptions}
-					optionValue="value"
-					optionTextValue="label"
-				>
+				<Combobox options={testOptions} optionValue="value" optionTextValue="label">
 					<ComboboxTrigger aria-label="Select">
 						<ComboboxInput placeholder="Search items..." />
 					</ComboboxTrigger>
@@ -74,9 +57,10 @@ describe('Combobox Component', () => {
 	})
 
 	describe('Selection Behavior', () => {
-		it('should handle controlled value', () => {
+		it('should handle controlled value', async () => {
+			const user = userEvent.setup()
 			const TestComponent = () => {
-				const [value, setValue] = createSignal('opt1')
+				const [value, setValue] = createSignal<Option | null>(testOptions[0])
 
 				return (
 					<>
@@ -86,24 +70,23 @@ describe('Combobox Component', () => {
 							optionTextValue="label"
 							value={value()}
 							onChange={setValue}
-							itemComponent={(props) => (
-								<ComboboxItem item={props.item}>
-									{props.item.rawValue.label}
-								</ComboboxItem>
-							)}
+							itemComponent={(props) => <ComboboxItem item={props.item}>{props.item.rawValue.label}</ComboboxItem>}
 						>
 							<ComboboxTrigger aria-label="Select option">
 								<ComboboxInput />
 							</ComboboxTrigger>
 							<ComboboxContent />
 						</Combobox>
-						<div data-testid="selected-value">{value()}</div>
+						<div data-testid="selected-value">{value()?.value}</div>
 					</>
 				)
 			}
 
 			render(() => <TestComponent />)
 			expect(screen.getByTestId('selected-value')).toHaveTextContent('opt1')
+			await user.click(screen.getByRole('button'))
+			await user.click(await screen.findByRole('option', { name: 'Option 2' }))
+			expect(screen.getByTestId('selected-value')).toHaveTextContent('opt2')
 		})
 
 		it('should call onChange when selection changes', async () => {
@@ -116,11 +99,7 @@ describe('Combobox Component', () => {
 					optionValue="value"
 					optionTextValue="label"
 					onChange={onChange}
-					itemComponent={(props) => (
-						<ComboboxItem item={props.item}>
-							{props.item.rawValue.label}
-						</ComboboxItem>
-					)}
+					itemComponent={(props) => <ComboboxItem item={props.item}>{props.item.rawValue.label}</ComboboxItem>}
 				>
 					<ComboboxTrigger aria-label="Select option">
 						<ComboboxInput />
@@ -147,7 +126,7 @@ describe('Combobox Component', () => {
 			const user = userEvent.setup()
 
 			const TestComponent = () => {
-				const [value, setValue] = createSignal<string>()
+				const [value, setValue] = createSignal<Option | null>(null)
 
 				return (
 					<Combobox
@@ -157,11 +136,7 @@ describe('Combobox Component', () => {
 						optionLabel="label"
 						value={value()}
 						onChange={setValue}
-						itemComponent={(props) => (
-							<ComboboxItem item={props.item}>
-								{props.item.rawValue.label}
-							</ComboboxItem>
-						)}
+						itemComponent={(props) => <ComboboxItem item={props.item}>{props.item.rawValue.label}</ComboboxItem>}
 					>
 						<ComboboxTrigger aria-label="Select option">
 							<ComboboxInput />
@@ -200,11 +175,7 @@ describe('Combobox Component', () => {
 					options={testOptions}
 					optionValue="value"
 					optionTextValue="label"
-					itemComponent={(props) => (
-						<ComboboxItem item={props.item}>
-							{props.item.rawValue.label}
-						</ComboboxItem>
-					)}
+					itemComponent={(props) => <ComboboxItem item={props.item}>{props.item.rawValue.label}</ComboboxItem>}
 				>
 					<ComboboxTrigger aria-label="Select option">
 						<ComboboxInput />
@@ -230,11 +201,7 @@ describe('Combobox Component', () => {
 					options={testOptions}
 					optionValue="value"
 					optionTextValue="label"
-					itemComponent={(props) => (
-						<ComboboxItem item={props.item}>
-							{props.item.rawValue.label}
-						</ComboboxItem>
-					)}
+					itemComponent={(props) => <ComboboxItem item={props.item}>{props.item.rawValue.label}</ComboboxItem>}
 				>
 					<ComboboxTrigger aria-label="Select option">
 						<ComboboxInput />
@@ -266,11 +233,7 @@ describe('Combobox Component', () => {
 					options={testOptions}
 					optionValue="value"
 					optionTextValue="label"
-					itemComponent={(props) => (
-						<ComboboxItem item={props.item}>
-							{props.item.rawValue.label}
-						</ComboboxItem>
-					)}
+					itemComponent={(props) => <ComboboxItem item={props.item}>{props.item.rawValue.label}</ComboboxItem>}
 				>
 					<ComboboxTrigger aria-label="Select option">
 						<ComboboxInput />
@@ -303,11 +266,7 @@ describe('Combobox Component', () => {
 					options={testOptions}
 					optionValue="value"
 					optionTextValue="label"
-					itemComponent={(props) => (
-						<ComboboxItem item={props.item}>
-							{props.item.rawValue.label}
-						</ComboboxItem>
-					)}
+					itemComponent={(props) => <ComboboxItem item={props.item}>{props.item.rawValue.label}</ComboboxItem>}
 				>
 					<ComboboxTrigger aria-label="Select option">
 						<ComboboxInput />
@@ -334,11 +293,7 @@ describe('Combobox Component', () => {
 					options={testOptions}
 					optionValue="value"
 					optionTextValue="label"
-					itemComponent={(props) => (
-						<ComboboxItem item={props.item}>
-							{props.item.rawValue.label}
-						</ComboboxItem>
-					)}
+					itemComponent={(props) => <ComboboxItem item={props.item}>{props.item.rawValue.label}</ComboboxItem>}
 				>
 					<ComboboxTrigger aria-label="Select option">
 						<ComboboxInput />
@@ -360,7 +315,7 @@ describe('Combobox Component', () => {
 
 		it('should support custom filter function', async () => {
 			const user = userEvent.setup()
-			const customFilter = (option: typeof testOptions[0], inputValue: string) => {
+			const customFilter = (option: (typeof testOptions)[0], inputValue: string) => {
 				return option.value.includes(inputValue)
 			}
 
@@ -370,11 +325,7 @@ describe('Combobox Component', () => {
 					optionValue="value"
 					optionTextValue="label"
 					defaultFilter={customFilter}
-					itemComponent={(props) => (
-						<ComboboxItem item={props.item}>
-							{props.item.rawValue.label}
-						</ComboboxItem>
-					)}
+					itemComponent={(props) => <ComboboxItem item={props.item}>{props.item.rawValue.label}</ComboboxItem>}
 				>
 					<ComboboxTrigger aria-label="Select option">
 						<ComboboxInput />
@@ -430,11 +381,7 @@ describe('Combobox Component', () => {
 	describe('Accessibility', () => {
 		it('should have correct ARIA attributes', () => {
 			render(() => (
-				<Combobox
-					options={testOptions}
-					optionValue="value"
-					optionTextValue="label"
-				>
+				<Combobox options={testOptions} optionValue="value" optionTextValue="label">
 					<ComboboxTrigger aria-label="Select option">
 						<ComboboxInput />
 					</ComboboxTrigger>
@@ -456,11 +403,7 @@ describe('Combobox Component', () => {
 					optionValue="value"
 					optionTextValue="label"
 					onChange={onChange}
-					itemComponent={(props) => (
-						<ComboboxItem item={props.item}>
-							{props.item.rawValue.label}
-						</ComboboxItem>
-					)}
+					itemComponent={(props) => <ComboboxItem item={props.item}>{props.item.rawValue.label}</ComboboxItem>}
 				>
 					<ComboboxTrigger aria-label="Select option">
 						<ComboboxInput />
@@ -479,11 +422,7 @@ describe('Combobox Component', () => {
 
 		it('should support aria-label on trigger', () => {
 			render(() => (
-				<Combobox
-					options={testOptions}
-					optionValue="value"
-					optionTextValue="label"
-				>
+				<Combobox options={testOptions} optionValue="value" optionTextValue="label">
 					<ComboboxTrigger aria-label="Custom label">
 						<ComboboxInput />
 					</ComboboxTrigger>
@@ -498,11 +437,7 @@ describe('Combobox Component', () => {
 	describe('Edge Cases', () => {
 		it('should handle empty options array', () => {
 			render(() => (
-				<Combobox
-					options={[]}
-					optionValue="value"
-					optionTextValue="label"
-				>
+				<Combobox options={[]} optionValue="value" optionTextValue="label">
 					<ComboboxTrigger aria-label="Select option">
 						<ComboboxInput />
 					</ComboboxTrigger>
@@ -515,12 +450,7 @@ describe('Combobox Component', () => {
 
 		it('should handle undefined value', () => {
 			render(() => (
-				<Combobox
-					options={testOptions}
-					optionValue="value"
-					optionTextValue="label"
-					value={undefined}
-				>
+				<Combobox<Option> options={testOptions} optionValue="value" optionTextValue="label" value={undefined}>
 					<ComboboxTrigger aria-label="Select option">
 						<ComboboxInput />
 					</ComboboxTrigger>
@@ -538,11 +468,7 @@ describe('Combobox Component', () => {
 			render(() => (
 				<Combobox
 					options={stringOptions}
-					itemComponent={(props) => (
-						<ComboboxItem item={props.item}>
-							{props.item.rawValue}
-						</ComboboxItem>
-					)}
+					itemComponent={(props) => <ComboboxItem item={props.item}>{props.item.rawValue}</ComboboxItem>}
 				>
 					<ComboboxTrigger aria-label="Select fruit">
 						<ComboboxInput />

@@ -43,7 +43,6 @@ const Stack: Component<StackProps> = (props) => {
 		}
 	}
 
-
 	return (
 		<Card class="overflow-hidden">
 			<CardHeader class="border-b p-3">
@@ -67,7 +66,9 @@ const Stack: Component<StackProps> = (props) => {
 							{(item, index) => (
 								<div class="group flex justify-between px-4 py-1.5 transition-colors hover:bg-muted/50">
 									<div class="flex items-center">
-										<span class="w-16 font-medium text-muted-foreground text-xs">{reversedStack().length - 1 - index()}:</span>
+										<span class="w-16 font-medium text-muted-foreground text-xs">
+											{reversedStack().length - 1 - index()}:
+										</span>
 										<Code class="break-all text-sm">{isMobile ? formatHex(item) : item}</Code>
 									</div>
 									<Button

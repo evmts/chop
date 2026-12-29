@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../tests/fixtures/dev-account.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import type { ReceiptLog, TransactionReceipt } from "../node/tx-pool.js"
 import { getLogsHandler } from "./getLogs.js"
@@ -32,7 +33,7 @@ const sendTxAndInjectLogs = (
 	logs: ReceiptLog[],
 ) =>
 	Effect.gen(function* () {
-		const sender = node.accounts[0]!
+		const sender = devAccount(node, 0)
 		const result = yield* sendTransactionHandler(node)({
 			from: sender.address,
 			to: `0x${"22".repeat(20)}`,

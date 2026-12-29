@@ -1,20 +1,32 @@
 import { Effect } from "effect"
-import { Address } from "voltaire-effect"
 import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
 import type { ConversionError } from "../evm/errors.js"
-import { frameBalances } from "../evm/host-adapter.js"
 import { intrinsicGasCosts } from "../evm/intrinsic-gas.js"
-import type { ExecutionLog, StorageWrite } from "../evm/wasm.js"
+import type { AccessList, BlockContext, ExecuteParams, ExecuteResult, HostCallbacks } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
+import { nextHeader } from "../node/mining.js"
+import type { PoolTransaction, SignedEnvelope } from "../node/tx-pool.js"
+import {
+	type Authorization,
+	type Delegations,
+	delegate,
+	delegatedHost,
+	NO_DELEGATIONS,
+	warmList,
+} from "./authorizations.js"
+import { contextFor, executionCallbacks } from "./blockContext.js"
 import {
 	HandlerError,
 	InsufficientBalanceError,
 	IntrinsicGasTooLowError,
+	type InvalidTransactionError,
 	MaxFeePerGasTooLowError,
 	NonceTooLowError,
 	NotImpersonatedError,
+	TransactionRejectedError,
 } from "./errors.js"
 import { configuredBlockOptions, mineConfiguredBlocks } from "./mine.js"
+import { DEFAULT_GAS, signTransaction, type TransactionFees, transactionFees } from "./signing.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -30,16 +42,22 @@ export interface SendTransactionParams {
 	readonly value?: bigint
 	/** Gas limit. Defaults to 10_000_000. */
 	readonly gas?: bigint
-	/** Max fee per gas (EIP-1559). Defaults to baseFee. */
+	/** EIP-2718 type: 0, 1, 2 or 4. Defaults to 4 with authorizations, to 2 without a gas price, to 1 with an access list and to 0 otherwise. */
+	readonly type?: number
+	/** Max fee per gas (EIP-1559). Defaults to the base fee and the priority fee. */
 	readonly maxFeePerGas?: bigint
 	/** Max priority fee per gas (EIP-1559). Defaults to 0. */
 	readonly maxPriorityFeePerGas?: bigint
-	/** Legacy gas price. Used if maxFeePerGas is not set. */
+	/** Legacy gas price. Used if no EIP-1559 fee is set. */
 	readonly gasPrice?: bigint
-	/** Explicit nonce. If omitted, uses account's current nonce. */
+	/** Explicit nonce. If omitted, uses account's current nonce. A later one waits in the pool. */
 	readonly nonce?: bigint
 	/** Calldata (0x-prefixed hex). */
 	readonly data?: string
+	/** Accounts and storage slots that start warm (EIP-2930). */
+	readonly accessList?: AccessList
+	/** Signed delegations (EIP-7702). Makes this a type 4 transaction. */
+	readonly authorizationList?: readonly Authorization[]
 }
 
 /** Result of a successful sendTransaction. */
@@ -52,145 +70,148 @@ export interface SendTransactionResult {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-/** Default gas limit for transactions. */
-const DEFAULT_GAS = 10_000_000n
-
-/**
- * Compute a deterministic transaction hash from sender + nonce.
- * In a real implementation this would be keccak256 of the RLP-encoded tx.
- * For our local devnet, we use a simpler deterministic hash.
- */
-const computeTxHash = (from: string, nonce: bigint): string => {
-	// Simple deterministic hash: pad from + nonce into 32 bytes
-	const fromClean = from.toLowerCase().replace("0x", "")
-	const nonceHex = nonce.toString(16).padStart(24, "0")
-	return `0x${fromClean}${nonceHex}`
-}
-
-/**
- * Calculate effective gas price for EIP-1559 transactions.
- *
- * effectiveGasPrice = min(maxFeePerGas, baseFee + maxPriorityFeePerGas)
- */
-const calculateEffectiveGasPrice = (
-	baseFee: bigint,
-	maxFeePerGas?: bigint,
-	maxPriorityFeePerGas?: bigint,
-	gasPrice?: bigint,
-): bigint => {
-	// Legacy gas price takes precedence if EIP-1559 fields not set
-	if (maxFeePerGas === undefined && gasPrice !== undefined) {
-		return gasPrice
-	}
-
-	const maxFee = maxFeePerGas ?? baseFee
-	const priorityFee = maxPriorityFeePerGas ?? 0n
-
-	// EIP-1559: effective = min(maxFee, baseFee + priorityFee)
-	const basePlusPriority = baseFee + priorityFee
-	return maxFee < basePlusPriority ? maxFee : basePlusPriority
+/** Price of a unit of gas: the base fee and the tip, up to the cap. A legacy transaction pays its whole gas price. */
+export const effectivePrice = (fees: TransactionFees, baseFee: bigint): bigint => {
+	if ("gasPrice" in fees) return fees.gasPrice
+	const wanted = baseFee + fees.maxPriorityFeePerGas
+	return fees.maxFeePerGas < wanted ? fees.maxFeePerGas : wanted
 }
 
 /**
  * Wrap hexToBytes in Effect.try so ConversionError becomes a typed failure
  * rather than a thrown defect inside Effect.gen.
  */
-const safeHexToBytes = (hex: string): Effect.Effect<Uint8Array, ConversionError> =>
+export const safeHexToBytes = (hex: string): Effect.Effect<Uint8Array, ConversionError> =>
 	Effect.try({
 		try: () => hexToBytes(hex),
 		catch: (e) => e as ConversionError,
 	})
 
-/** EIP-170 runtime code size limit. */
-const MAX_CODE_SIZE = 24_576
-
-/** Gas charged per byte of deployed runtime code. */
-const CODE_DEPOSIT_GAS_PER_BYTE = 200n
-
-/** Outcome of running a transaction's EVM code (init code or a contract call). */
-interface ExecutionOutcome {
-	/** 1 on success, 0 on revert or exceptional halt. */
-	readonly status: 0 | 1
-	/** Execution gas, plus code-deposit gas for creates (excludes intrinsic gas). */
-	readonly gasUsed: bigint
-	/** Executing address: the CREATE address or the call target (lowercase 0x hex). */
-	readonly address: string
-	/** Runtime code to deploy. Empty for calls and failed creates. */
-	readonly code: Uint8Array
-	/** Storage writes to commit. Empty unless status is 1. */
-	readonly storageWrites: readonly StorageWrite[]
-	/** Emitted logs. Empty unless status is 1. */
-	readonly logs: readonly ExecutionLog[]
-}
-
 /**
- * Run init code at the CREATE address, or the code at `to` with calldata.
- * Returns undefined for a call to an address without code.
- * Revert keeps the execution gas; any exceptional halt consumes all execution gas.
+ * Run a transaction. A create runs its data as init code at the CREATE address. A call runs
+ * the code or precompile at `to`, and is a plain transfer when there is neither.
+ * REVERT keeps the unspent gas. Any other halt consumes it all.
  */
-const executeTransaction = (
+export const executeTransaction = (
 	node: TevmNodeShape,
 	tx: {
-		readonly from: string
+		readonly from: Uint8Array
 		readonly to?: string
 		readonly nonce: bigint
 		readonly data: Uint8Array
 		readonly value: bigint
 		readonly prepaidGas: bigint
 		readonly gas: bigint
+		readonly gasPrice: bigint
+		readonly block: BlockContext
+		readonly accessList?: AccessList
+		readonly delegations: Delegations
+		readonly recordCalls?: boolean
 	},
-): Effect.Effect<ExecutionOutcome | undefined, ConversionError> =>
+	/** State to run on. Defaults to the current state. */
+	host: HostCallbacks = executionCallbacks(node),
+) =>
 	Effect.gen(function* () {
-		const isCreate = tx.to === undefined
-		let target: Uint8Array
-		let bytecode: Uint8Array
-		if (tx.to === undefined) {
-			const sender = yield* Address.fromHex(tx.from).pipe(Effect.orDie)
-			target = yield* Address.calculateCreateAddress(sender, tx.nonce).pipe(Effect.orDie)
-			bytecode = tx.data
-		} else {
-			target = yield* safeHexToBytes(tx.to)
-			bytecode = (yield* node.hostAdapter.getAccount(target)).code
-			if (bytecode.length === 0) return undefined
-		}
-		const address = bytesToHex(target).toLowerCase()
-		const halted: ExecutionOutcome = {
-			status: 0,
-			gasUsed: tx.gas,
-			address,
-			code: new Uint8Array(0),
-			storageWrites: [],
-			logs: [],
-		}
-
-		const frame = {
-			bytecode,
-			caller: yield* safeHexToBytes(tx.from),
-			address: target,
-			value: bigintToBytes32(tx.value),
-			gas: tx.gas,
-			...(isCreate ? {} : { calldata: tx.data }),
+		const { from, to, data, value, delegations, ...rest } = tx
+		const params: ExecuteParams = {
+			...rest,
+			...warmList(tx.accessList, delegations),
+			caller: from,
+			value: bigintToBytes32(value),
+			...(to === undefined ? { create: true, bytecode: data } : { address: yield* safeHexToBytes(to), calldata: data }),
 		}
 		const result = yield* node.evm
-			.executeAsync(frame, frameBalances(node.hostAdapter.hostCallbacks, frame, tx.prepaidGas))
-			.pipe(Effect.option)
+			.executeAsync(params, delegatedHost(host, delegations))
+			.pipe(Effect.mapError((cause) => new HandlerError({ message: cause.message, cause })))
+		// A failed execution returns no refund of its own, but keeps the one for its delegations.
+		return { params, result: { ...result, refund: (result.refund ?? 0n) + delegations.refund } }
+	})
 
-		if (result._tag === "None") return halted
-		const { success, output, gasUsed, storageWrites = [], logs = [] } = result.value
-		if (!success) return { ...halted, gasUsed }
+/** Code fields of an account, with the marker for code that anvil_setCode also uses. */
+const codeFields = (code: Uint8Array) => ({ code, codeHash: new Uint8Array(32).fill(code.length > 0 ? 1 : 0) })
 
-		const code = isCreate ? output : new Uint8Array(0)
-		const total = gasUsed + BigInt(code.length) * CODE_DEPOSIT_GAS_PER_BYTE
-		if (code.length > MAX_CODE_SIZE || code[0] === 0xef || total > tx.gas) return halted
-		return { status: 1, gasUsed: total, address, code, storageWrites, logs }
+/** Persist delegations. The sender has also used the nonce of the transaction by then. */
+const commitDelegations = (node: TevmNodeShape, { accounts }: Delegations, sender: string): Effect.Effect<void> =>
+	Effect.forEach(
+		accounts,
+		([address, { after }]) =>
+			Effect.gen(function* () {
+				const bytes = hexToBytes(address)
+				const account = yield* node.hostAdapter.getAccount(bytes)
+				const nonce = after.nonce + (address === sender.toLowerCase() ? 1n : 0n)
+				yield* node.hostAdapter.setAccount(bytes, { ...account, nonce, ...codeFields(after.code) })
+			}),
+		{ discard: true },
+	)
+
+/** Persist what a successful execution changed. */
+const commitExecution = (node: TevmNodeShape, result: ExecuteResult): Effect.Effect<void> =>
+	Effect.gen(function* () {
+		for (const address of result.deletedAccounts ?? []) yield* node.hostAdapter.deleteAccount(address)
+		for (const { address, nonce, balance, code } of result.accountWrites ?? []) {
+			const existing = yield* node.hostAdapter.getAccount(address)
+			yield* node.hostAdapter.setAccount(address, {
+				...existing,
+				nonce,
+				balance,
+				...(code ? codeFields(code) : {}),
+			})
+		}
+		for (const { address, slot, value } of result.storageWrites ?? []) {
+			yield* node.hostAdapter.setStorage(address, slot, value).pipe(Effect.orDie)
+		}
 	})
 
 // ---------------------------------------------------------------------------
 // Handler
 // ---------------------------------------------------------------------------
 
+export type TransactionError =
+	| HandlerError
+	| InsufficientBalanceError
+	| NonceTooLowError
+	| IntrinsicGasTooLowError
+	| MaxFeePerGasTooLowError
+	| TransactionRejectedError
+	| InvalidTransactionError
+	| ConversionError
+
 /**
- * Handler for eth_sendTransaction.
+ * Handler for eth_sendTransaction. The node signs for its own accounts and for impersonated ones.
+ */
+export const sendTransactionHandler =
+	(node: TevmNodeShape) =>
+	(params: SendTransactionParams): Effect.Effect<SendTransactionResult, TransactionError | NotImpersonatedError> =>
+		Effect.gen(function* () {
+			yield* safeHexToBytes(params.from)
+			const fromLower = params.from.toLowerCase()
+			const isKnownAccount = node.accounts.some((a) => a.address.toLowerCase() === fromLower)
+			if (!isKnownAccount && !node.impersonationManager.isImpersonated(fromLower)) {
+				return yield* Effect.fail(new NotImpersonatedError({ address: params.from }))
+			}
+			return yield* runTransaction(node)(params)
+		})
+
+/** Run a transaction whose sender is already authorized, then the queued ones that waited for it. */
+export const runTransaction =
+	(node: TevmNodeShape) =>
+	(params: SendTransactionParams, signed?: SignedEnvelope): Effect.Effect<SendTransactionResult, TransactionError> =>
+		Effect.gen(function* () {
+			const sent = yield* runOrQueue(node)(params, signed)
+			const from = params.from.toLowerCase()
+			for (;;) {
+				const { nonce } = yield* node.hostAdapter.getAccount(yield* safeHexToBytes(from))
+				const next = yield* node.txPool.takeQueued(from, nonce)
+				if (!next) return sent
+				const { gasPrice, maxFeePerGas, envelope, ...rest } = next
+				// Its sender got a hash long ago. If it no longer passes the checks, it is gone.
+				const fees = maxFeePerGas === undefined ? { gasPrice } : { maxFeePerGas }
+				yield* Effect.ignore(runOrQueue(node)({ ...rest, ...fees }, envelope))
+			}
+		})
+
+/**
+ * Run a transaction, or queue it if its nonce is not yet due.
  *
  * Full validation pipeline:
  * 1. Get sender account
@@ -200,41 +221,21 @@ const executeTransaction = (
  * 5. Calculate intrinsic gas
  * 6. Validate gas >= intrinsic
  * 7. Validate balance >= value + gas * maxFeePerGas (worst-case reservation)
- * 8. Update sender (nonce = txNonce + 1, balance -= actualCost)
- * 9. Transfer value to recipient
- * 10. Store tx in pool as pending
- * 11. If auto-mine mode: mine(1) → creates block, marks mined, creates receipt
- * 12. Return deterministic tx hash
+ * 8. Sign, unless the caller did. Queue a transaction with a later nonce and stop here
+ * 9. Execute, then apply refunds and the calldata floor
+ * 10. Commit the state changes of a successful execution
+ * 11. Charge the sender and advance its nonce
+ * 12. Store tx in pool as pending
+ * 13. If auto-mine mode: mine(1) → creates block, marks mined, creates receipt
  */
-export const sendTransactionHandler =
+const runOrQueue =
 	(node: TevmNodeShape) =>
-	(
-		params: SendTransactionParams,
-	): Effect.Effect<
-		SendTransactionResult,
-		| HandlerError
-		| InsufficientBalanceError
-		| NonceTooLowError
-		| IntrinsicGasTooLowError
-		| MaxFeePerGasTooLowError
-		| ConversionError
-		| NotImpersonatedError
-	> =>
+	(params: SendTransactionParams, signed?: SignedEnvelope): Effect.Effect<SendTransactionResult, TransactionError> =>
 		Effect.gen(function* () {
 			const fromBytes = yield* safeHexToBytes(params.from)
-
-			// 0. Validate sender is authorized (known account or impersonated)
-			const fromLower = params.from.toLowerCase()
-			const isKnownAccount = node.accounts.some((a) => a.address.toLowerCase() === fromLower)
-			const isImpersonated = node.impersonationManager.isImpersonated(fromLower)
-			if (!isKnownAccount && !isImpersonated) {
-				return yield* Effect.fail(new NotImpersonatedError({ address: params.from }))
-			}
-
 			const value = params.value ?? 0n
 			const gasLimit = params.gas ?? DEFAULT_GAS
 			const calldataBytes = params.data ? yield* safeHexToBytes(params.data) : new Uint8Array(0)
-			const isCreate = params.to === undefined
 
 			// 1. Get sender account
 			const senderAccount = yield* node.hostAdapter.getAccount(fromBytes)
@@ -256,32 +257,40 @@ export const sendTransactionHandler =
 				.getHead()
 				.pipe(Effect.catchTag("GenesisError", () => Effect.die("Chain not initialized")))
 			const mode = yield* node.mining.getMode()
-			const options = mode === "auto" ? yield* configuredBlockOptions(node) : undefined
+			const settings = yield* configuredBlockOptions(node)
+			const options = mode === "auto" ? settings : undefined
+			// Without auto-mining the code still runs now, so it sees the next block as currently configured.
+			const blockContext = yield* contextFor(node, nextHeader(latestBlock, settings))
 			const baseFee = options?.baseFeePerGas ?? latestBlock.baseFeePerGas
 
 			// 4. Validate maxFeePerGas >= baseFee (reject underpriced EIP-1559 txs)
-			if (params.maxFeePerGas !== undefined && params.maxFeePerGas < baseFee) {
+			//    A signed gas price is a cap as well. An unsigned one may be below the base fee, for convenience.
+			const fees = transactionFees(params, baseFee)
+			const maxFeePerGas = "maxFeePerGas" in fees ? fees.maxFeePerGas : signed ? fees.gasPrice : undefined
+			if ("maxFeePerGas" in fees && fees.maxPriorityFeePerGas > fees.maxFeePerGas) {
+				return yield* Effect.fail(
+					new TransactionRejectedError({ message: "max priority fee per gas higher than max fee per gas" }),
+				)
+			}
+			if (maxFeePerGas !== undefined && maxFeePerGas < baseFee) {
 				return yield* Effect.fail(
 					new MaxFeePerGasTooLowError({
-						message: `maxFeePerGas (${params.maxFeePerGas}) < baseFee (${baseFee})`,
-						maxFeePerGas: params.maxFeePerGas,
+						message: `max fee per gas less than block base fee: maxFeePerGas ${maxFeePerGas}, baseFee ${baseFee}`,
+						maxFeePerGas,
 						baseFee,
 					}),
 				)
 			}
 
-			const effectiveGasPrice = calculateEffectiveGasPrice(
-				baseFee,
-				params.maxFeePerGas,
-				params.maxPriorityFeePerGas,
-				params.gasPrice,
-			)
+			const effectiveGasPrice = effectivePrice(fees, baseFee)
 
 			// 5. Calculate intrinsic gas
-			const { standard, minimum } = intrinsicGasCosts(
+			const { standard, floor, minimum } = intrinsicGasCosts(
 				{
 					data: calldataBytes,
-					isCreate,
+					isCreate: params.to === undefined,
+					...(params.accessList ? { accessList: params.accessList } : {}),
+					authorizationCount: params.authorizationList?.length ?? 0,
 				},
 				node.releaseSpec,
 			)
@@ -297,85 +306,43 @@ export const sendTransactionHandler =
 				)
 			}
 
+			// The block could never include it, and running it first could take unbounded time.
+			if (params.gas !== undefined && gasLimit > (settings.gasLimit ?? latestBlock.gasLimit)) {
+				return yield* Effect.fail(new TransactionRejectedError({ message: "exceeds block gas limit" }))
+			}
+
 			// 7. Validate balance >= value + gas * maxGasPrice (worst-case reservation)
 			//    For EIP-1559: reserve gasLimit * maxFeePerGas (not effectiveGasPrice)
 			//    For legacy: reserve gasLimit * gasPrice
-			const maxGasPrice =
-				params.maxFeePerGas === undefined && params.gasPrice !== undefined
-					? params.gasPrice
-					: (params.maxFeePerGas ?? baseFee)
+			const maxGasPrice = "gasPrice" in fees ? fees.gasPrice : fees.maxFeePerGas
 			const maxCost = value + gasLimit * maxGasPrice
 			if (senderAccount.balance < maxCost) {
 				return yield* Effect.fail(
 					new InsufficientBalanceError({
-						message: `insufficient balance: need ${maxCost}, have ${senderAccount.balance}`,
+						message: `insufficient funds for gas * price + value: have ${senderAccount.balance}, want ${maxCost}`,
 						required: maxCost,
 						available: senderAccount.balance,
 					}),
 				)
 			}
 
-			// 8. Compute tx hash (deterministic from sender + nonce)
-			const txHash = computeTxHash(params.from, txNonce)
-
-			// 9. Transfers to accounts without code use gasUsed = intrinsicGas.
-			//    Creates run init code and deploy its RETURN output; calls run the code at `to`.
-			const execution = yield* executeTransaction(node, {
-				from: params.from,
-				...(params.to !== undefined ? { to: params.to } : {}),
-				nonce: txNonce,
-				data: calldataBytes,
-				value,
-				gas: gasLimit - standard,
-				prepaidGas: gasLimit * effectiveGasPrice,
-			})
-			const standardGasUsed = standard + (execution?.gasUsed ?? 0n)
-			const gasUsed = standardGasUsed < minimum ? minimum : standardGasUsed
-			const succeeded = execution === undefined || execution.status === 1
-			const transferred = succeeded ? value : 0n
-			if (options && gasUsed > (options.gasLimit ?? latestBlock.gasLimit)) {
-				return yield* Effect.fail(new HandlerError({ message: "Transaction exceeds the block gas limit" }))
-			}
-
-			// 10. Update sender: nonce = txNonce + 1, balance -= (value + gasUsed * effectiveGasPrice)
-			const actualCost = transferred + gasUsed * effectiveGasPrice
-			yield* node.hostAdapter.setAccount(fromBytes, {
-				...senderAccount,
-				nonce: txNonce + 1n,
-				balance: senderAccount.balance - actualCost,
-			})
-
-			// 11. Transfer value to recipient (if not create, succeeded, and value > 0)
-			if (params.to && succeeded && value > 0n) {
-				const toBytes = yield* safeHexToBytes(params.to)
-				const recipientAccount = yield* node.hostAdapter.getAccount(toBytes)
-				yield* node.hostAdapter.setAccount(toBytes, {
-					...recipientAccount,
-					balance: recipientAccount.balance + value,
-				})
-			}
-			const deployed = isCreate && execution?.status === 1 ? execution : undefined
-			if (deployed) {
-				const createdBytes = yield* safeHexToBytes(deployed.address)
-				const created = yield* node.hostAdapter.getAccount(createdBytes)
-				yield* node.hostAdapter.setAccount(createdBytes, {
-					...created,
-					nonce: 1n,
-					balance: created.balance + value,
-					code: deployed.code,
-					// Same non-empty code marker as anvil_setCode
-					codeHash: deployed.code.length > 0 ? new Uint8Array(32).fill(1) : new Uint8Array(32),
-				})
-			}
-
-			// 11b. Commit storage writes from successful execution (the account exists by now).
-			for (const write of execution?.storageWrites ?? []) {
-				yield* node.hostAdapter.setStorage(write.address, write.slot, write.value).pipe(Effect.orDie)
-			}
-
-			// 12. Store transaction in pool as PENDING (no block info yet).
-			//     Include receipt-relevant fields so mine() can create proper receipts.
-			yield* node.txPool.addTransaction({
+			// 8. Sign with the sender's development key
+			const envelope =
+				signed ??
+				(yield* signTransaction(node, {
+					from: params.from,
+					...(params.to === undefined ? {} : { to: params.to }),
+					nonce: txNonce,
+					gas: gasLimit,
+					value,
+					data: params.data ?? "0x",
+					fees,
+					...(params.type === undefined ? {} : { type: params.type }),
+					...(params.accessList ? { accessList: params.accessList } : {}),
+					...(params.authorizationList ? { authorizationList: params.authorizationList } : {}),
+				}))
+			const txHash = envelope.hash
+			const stored: PoolTransaction = {
 				hash: txHash,
 				from: params.from.toLowerCase(),
 				...(params.to !== undefined ? { to: params.to.toLowerCase() } : {}),
@@ -384,12 +351,85 @@ export const sendTransactionHandler =
 				gasPrice: effectiveGasPrice,
 				nonce: txNonce,
 				data: params.data ?? "0x",
+				type: envelope.type,
+				...(params.accessList ? { accessList: params.accessList } : {}),
+				...(params.authorizationList ? { authorizationList: params.authorizationList } : {}),
+				...("maxFeePerGas" in fees ? fees : {}),
+				envelope,
+			}
+			if (txNonce > senderAccount.nonce) {
+				yield* node.txPool.queueTransaction(stored)
+				return { hash: txHash }
+			}
+
+			// 9. Run the transaction against current state. Nothing is stored yet.
+			const delegations = params.authorizationList
+				? yield* delegate(executionCallbacks(node), {
+						list: params.authorizationList,
+						chainId: blockContext.chainId,
+						sender: params.from,
+					}).pipe(Effect.mapError((cause) => new HandlerError({ message: cause.message, cause })))
+				: NO_DELEGATIONS
+			const prepaidGas = gasLimit * effectiveGasPrice
+			const execution = yield* executeTransaction(node, {
+				from: fromBytes,
+				...(params.to !== undefined ? { to: params.to } : {}),
+				// A sender that also delegates has used another nonce for that.
+				nonce: delegations.accounts.get(params.from.toLowerCase())?.after.nonce ?? txNonce,
+				data: calldataBytes,
+				value,
+				gas: gasLimit - standard,
+				prepaidGas,
+				gasPrice: effectiveGasPrice,
+				block: blockContext,
+				...(params.accessList ? { accessList: params.accessList } : {}),
+				delegations,
+			})
+			const { result } = execution
+			const spentGas = standard + result.gasUsed
+			// EIP-3529 caps the refund at a fifth of the gas spent. The calldata floor applies after it.
+			const refund = result.refund ?? 0n
+			const standardGasUsed = spentGas - (refund < spentGas / 5n ? refund : spentGas / 5n)
+			const gasUsed = standardGasUsed < floor ? floor : standardGasUsed
+			if (options && gasUsed > (options.gasLimit ?? latestBlock.gasLimit)) {
+				return yield* Effect.fail(new TransactionRejectedError({ message: "exceeds block gas limit" }))
+			}
+
+			const stateBefore = yield* node.hostAdapter.mark()
+
+			// 10. Commit the changes, transferred value included. A failed transaction changes only the sender and
+			//     the accounts that delegate.
+			yield* commitDelegations(node, delegations, params.from)
+			if (result.success) yield* commitExecution(node, result)
+
+			// 11. Charge the sender. Success leaves a balance without the prepaid gas, so return that first.
+			//     A contract sender can advance its own nonce further by creating contracts.
+			const settled = yield* node.hostAdapter.getAccount(fromBytes)
+			yield* node.hostAdapter.setAccount(fromBytes, {
+				...settled,
+				nonce: settled.nonce > txNonce ? settled.nonce : txNonce + 1n,
+				balance: settled.balance + (result.success ? prepaidGas : 0n) - gasUsed * effectiveGasPrice,
+			})
+
+			// 12. Store transaction in pool as PENDING (no block info yet).
+			//     Include receipt-relevant fields so mine() can create proper receipts.
+			yield* node.txPool.addTransaction({
+				...stored,
 				gasUsed,
 				effectiveGasPrice,
-				status: execution?.status ?? 1,
-				type: params.maxFeePerGas !== undefined ? 2 : 0,
-				...(deployed ? { contractAddress: deployed.address } : {}),
-				logs: (execution?.logs ?? []).map((log) => ({
+				status: result.success ? 1 : 0,
+				stateBefore,
+				...(result.reads
+					? {
+							execution: {
+								params: execution.params,
+								reads: result.reads,
+								...(delegations.accounts.size > 0 ? { delegated: delegations.accounts } : {}),
+							},
+						}
+					: {}),
+				...(result.createdAddress ? { contractAddress: bytesToHex(result.createdAddress) } : {}),
+				logs: (result.logs ?? []).map((log) => ({
 					address: bytesToHex(log.address),
 					topics: log.topics.map(bytesToHex),
 					data: bytesToHex(log.data),

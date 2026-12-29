@@ -6,6 +6,8 @@ export { blockNumberHandler } from "./blockNumber.js"
 export type { CallParams, CallResult } from "./call.js"
 export { callHandler } from "./call.js"
 export { chainIdHandler } from "./chainId.js"
+export type { CreateAccessListResult } from "./createAccessList.js"
+export { createAccessListHandler } from "./createAccessList.js"
 export {
 	HandlerError,
 	InsufficientBalanceError,
@@ -14,6 +16,8 @@ export {
 	NonceTooLowError,
 	NotImpersonatedError,
 	TransactionNotFoundError,
+	UnknownBlockError,
+	UnknownSignerError,
 } from "./errors.js"
 export type { EstimateGasParams } from "./estimateGas.js"
 export { estimateGasHandler } from "./estimateGas.js"
@@ -44,6 +48,7 @@ export {
 } from "./impersonate.js"
 export type { MineParams, MineResult } from "./mine.js"
 export { mineHandler, setAutomineHandler, setIntervalMiningHandler } from "./mine.js"
+export { sendRawTransactionHandler } from "./sendRawTransaction.js"
 export type { SendTransactionParams, SendTransactionResult } from "./sendTransaction.js"
 export { sendTransactionHandler } from "./sendTransaction.js"
 export type { SetBalanceParams } from "./setBalance.js"
@@ -54,10 +59,15 @@ export type { SetNonceParams } from "./setNonce.js"
 export { setNonceHandler } from "./setNonce.js"
 export type { SetStorageAtParams } from "./setStorageAt.js"
 export { setStorageAtHandler } from "./setStorageAt.js"
+export { signMessageHandler, signTransactionHandler, signTypedDataHandler } from "./signing.js"
+export type { SimulatedBlock, SimulatedBlockParams, SimulatedCall, SimulateParams } from "./simulate.js"
+export { simulateHandler } from "./simulate.js"
 export { revertHandler, snapshotHandler } from "./snapshot.js"
 export type { BlockTraceResult, TraceBlockByHashParams, TraceBlockByNumberParams } from "./traceBlock.js"
-export { traceBlockByHashHandler, traceBlockByNumberHandler } from "./traceBlock.js"
+export { traceBlockByHashHandler, traceBlockByNumberHandler, traceEach } from "./traceBlock.js"
 export type { TraceCallParams } from "./traceCall.js"
 export { traceCallHandler } from "./traceCall.js"
+export type { AccountState, TouchedAccount, TracedExecution } from "./tracers.js"
+export { traceCallTree, traceTransactionTree } from "./tracers.js"
 export type { TraceTransactionParams } from "./traceTransaction.js"
 export { traceTransactionHandler } from "./traceTransaction.js"

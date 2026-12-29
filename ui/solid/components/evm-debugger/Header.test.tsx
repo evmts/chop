@@ -1,7 +1,7 @@
+import { fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
-import { render, screen, fireEvent, waitFor, within } from '@solidjs/testing-library'
 import { createSignal } from 'solid-js'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Header from './Header'
 
 describe('Header', () => {
@@ -179,20 +179,25 @@ describe('Header', () => {
 		it('should not trigger any action when clicked', async () => {
 			const props = createProps()
 			const clickSpy = vi.fn()
+			const { container } = render(() => <Header {...props} />)
+			container.addEventListener('click', clickSpy)
 
-			render(() => (
-				<div onClick={clickSpy}>
-					<Header {...props} />
-				</div>
-			))
+			await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }))
+			expect(clickSpy).not.toHaveBeenCalled()
+		})
 
-			const settingsButton = screen.getByLabelText('Settings')
-			fireEvent.click(settingsButton)
+		it('explains disabled settings on keyboard focus and dismisses the hint with Escape', async () => {
+			const user = userEvent.setup()
+			render(() => <Header {...createProps()} />)
+			screen.getByRole('button', { name: 'Switch to dark mode' }).focus()
+			await user.tab()
 
-			await waitFor(() => {
-				// Event should be stopped by disabled button
-				expect(clickSpy).not.toHaveBeenCalled()
-			})
+			const hint = screen.getByLabelText('Settings availability')
+			expect(hint).toHaveFocus()
+			expect(await screen.findByRole('tooltip')).toHaveTextContent('Settings coming soon')
+			await user.keyboard('{Escape}')
+			await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
+			expect(hint).toHaveFocus()
 		})
 	})
 
@@ -350,9 +355,7 @@ describe('Header', () => {
 			await waitFor(() => {
 				const menuOptions = screen.getAllByRole('button', { hidden: false })
 				// Filter to only mobile menu buttons (they have min-h-[44px] class)
-				const touchTargets = menuOptions.filter((btn) =>
-					btn.className.includes('min-h-[44px]'),
-				)
+				const touchTargets = menuOptions.filter((btn) => btn.className.includes('min-h-[44px]'))
 				touchTargets.forEach((target) => {
 					expect(target.className).toContain('min-h-[44px]')
 				})

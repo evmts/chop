@@ -2,6 +2,7 @@ import { FetchHttpClient } from "@effect/platform"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../../tests/fixtures/dev-account.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
 import {
@@ -28,8 +29,8 @@ const setupWithTx = Effect.gen(function* () {
 	const server = yield* startRpcServer({ port: 0 }, node)
 	const url = `http://127.0.0.1:${server.port}`
 
-	const from = node.accounts[0]!.address
-	const to = node.accounts[1]!.address
+	const from = devAccount(node, 0).address
+	const to = devAccount(node, 1).address
 	const txHash = yield* sendHandler(url, to, from, undefined, [], "0")
 
 	return { server, url, txHash, from, to, node }
@@ -421,8 +422,8 @@ describe("findBlockHandler — binary search path", () => {
 		Effect.gen(function* () {
 			const { server, url, node } = yield* setupBare
 			try {
-				const from = node.accounts[0]!.address
-				const to = node.accounts[1]!.address
+				const from = devAccount(node, 0).address
+				const to = devAccount(node, 1).address
 
 				// Mine several blocks by sending transactions
 				yield* sendHandler(url, to, from, undefined, [], "0")
@@ -451,8 +452,8 @@ describe("findBlockHandler — binary search path", () => {
 		Effect.gen(function* () {
 			const { server, url, node } = yield* setupBare
 			try {
-				const from = node.accounts[0]!.address
-				const to = node.accounts[1]!.address
+				const from = devAccount(node, 0).address
+				const to = devAccount(node, 1).address
 
 				// Mine a couple of blocks
 				yield* sendHandler(url, to, from, undefined, [], "0")
@@ -474,8 +475,8 @@ describe("findBlockHandler — binary search path", () => {
 		Effect.gen(function* () {
 			const { server, url, node } = yield* setupBare
 			try {
-				const from = node.accounts[0]!.address
-				const to = node.accounts[1]!.address
+				const from = devAccount(node, 0).address
+				const to = devAccount(node, 1).address
 
 				// Mine some blocks so the chain has history
 				yield* sendHandler(url, to, from, undefined, [], "0")
@@ -498,8 +499,8 @@ describe("findBlockHandler — binary search path", () => {
 		Effect.gen(function* () {
 			const { server, url, node } = yield* setupBare
 			try {
-				const from = node.accounts[0]!.address
-				const to = node.accounts[1]!.address
+				const from = devAccount(node, 0).address
+				const to = devAccount(node, 1).address
 
 				// Mine several blocks
 				yield* sendHandler(url, to, from, undefined, [], "0")

@@ -7,7 +7,7 @@ import { computeAddressHandler, toCheckSumAddressHandler } from "../src/cli/comm
 import { fourByteHandler } from "../src/cli/commands/bytecode.js"
 import { bigintToBytes32, bytesToBigint, bytesToHex, hexToBytes } from "../src/evm/conversions.js"
 
-import { frameBalances } from "../src/evm/host-adapter.js"
+import { EvmLive } from "../src/evm/ethereumjs.js"
 import { EvmWasmService, EvmWasmTest } from "../src/evm/wasm.js"
 
 const uint256 = fc.bigInt({ min: 0n, max: (1n << 256n) - 1n })
@@ -398,22 +398,16 @@ it("matches SELFBALANCE and ADDRESS BALANCE after accounting for value and gas",
 				if (!self) caller[0] = (caller[0] ?? 0) ^ 1
 				const prior = self ? start + value + gas : start
 				const expected = self ? prior - gas : prior + value
-				const params = { bytecode, caller, address, value: bigintToBytes32(value) }
-				const host = frameBalances(
-					{
-						onBalanceRead: (key) => {
-							expect(key).toEqual(address)
-							return Effect.succeed(bigintToBytes32(prior))
-						},
-					},
-					params,
-					gas,
-				)
+				const params = { bytecode, caller, address, value: bigintToBytes32(value), prepaidGas: gas }
+				const host = {
+					onBalanceRead: (key: Uint8Array) =>
+						Effect.succeed(bigintToBytes32(bytesToHex(key) === bytesToHex(address) ? prior : value + gas)),
+				}
 				const result = await Effect.runPromise(
 					Effect.gen(function* () {
 						const evm = yield* EvmWasmService
 						return yield* evm.executeAsync(params, host)
-					}).pipe(Effect.provide(EvmWasmTest)),
+					}).pipe(Effect.provide(EvmLive())),
 				)
 				expect(result.success).toBe(true)
 				expect(result.output.length).toBe(64)

@@ -13,7 +13,7 @@ Use Node.js 22 or later for the CLI and MCP server. The terminal UI requires Bun
 bun install --frozen-lockfile --ignore-scripts
 bun run build
 npm pack --ignore-scripts
-npm install -g ./tevm-chop-0.1.0.tgz
+npm install -g ./tevm-chop-0.2.0.tgz
 ```
 
 ## Quick Start
@@ -42,7 +42,6 @@ chop to-hex 255
 # Start a local devnet
 chop node
 # Listening on http://127.0.0.1:8545
-# Chain ID: 31337
 # 10 funded accounts...
 
 # Query the devnet (or any RPC)
@@ -110,7 +109,7 @@ with an error and prints no partial list.
 
 ### Chain Queries
 
-These commands require `-r <rpc-url>` (or a running `chop node`).
+These commands require `-r <rpc-url>`. For a running `chop node`, pass `-r http://127.0.0.1:8545`.
 
 | Command | Description |
 |---------|-------------|
@@ -124,6 +123,7 @@ These commands require `-r <rpc-url>` (or a running `chop node`).
 | `chop tx <hash>` | Transaction details |
 | `chop receipt <hash>` | Transaction receipt |
 | `chop logs [--address <addr>] [--topic <t>]` | Event logs |
+| `chop logs <event-sig> [indexed-values...]` | Event logs filtered by indexed values and decoded |
 | `chop gas-price` | Current gas price |
 | `chop base-fee` | Current base fee |
 | `chop call --to <addr> <sig> [args]` | Execute eth_call |
@@ -131,6 +131,14 @@ These commands require `-r <rpc-url>` (or a running `chop node`).
 | `chop send --to <addr> --from <addr> <sig> [args]` | Send transaction |
 | `chop rpc <method> [params...]` | Raw JSON-RPC call |
 | `chop find-block <timestamp>` | Find block by timestamp |
+
+An event signature must mark its `indexed` parameters. Values are matched to them in order, and `''` matches any value. Text output decodes the logs that fit the signature and have no tuples in their data, while `--json` returns the raw logs. Pass 32-byte topics instead of a signature to filter by raw topics.
+
+```bash
+# Transfers received by one address
+chop logs "Transfer(address indexed from, address indexed to, uint256 value)" '' 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 \
+  --address <token> --from-block 0 -r http://localhost:8545
+```
 
 ### ENS
 
@@ -154,63 +162,90 @@ chop node [options]
 | `--fork-url <url>` | Fork from an RPC endpoint |
 | `--fork-block-number <n>` | Pin fork to a specific block |
 
-If startup reports `EADDRINUSE`, release the port or choose another with `chop node --port 8546`. Callers of `startRpcServer` and `startNodeServer` can handle the bind error in the Effect error channel.
+If startup reports that the port is in use (`EADDRINUSE` on Node.js), release the port or choose another with `chop node --port 8546`. Callers of `startRpcServer` and `startNodeServer` can handle the bind error in the Effect error channel.
 
-The node binds to loopback and uses well-known development keys by default. It rejects browser-originated requests and request bodies over 1 MiB. It supports account funding, balance and block queries, transaction bookkeeping, snapshots, and selected Anvil-compatible methods. Its in-process execution engine runs contract creation init code (installing returned runtime bytecode), persists `SSTORE` writes, records `LOG0`–`LOG4` events in receipts and `eth_getLogs`, and serves `eth_call` reads, but implements a limited opcode subset. For installed event filters, `eth_getFilterChanges` returns each matching log once across sequential polls. Explicit block bounds are inclusive. An omitted start begins after installation, an explicit `fromBlock` can include history, and `toBlock: "latest"` follows the head. Locally mined blocks are immediately safe and final. Use a local Anvil instance for full Solidity contract execution and deployment. Full in-process EVM execution is tracked in [#30](https://github.com/evmts/chop/issues/30).
+The node binds to loopback and uses well-known development keys by default. It rejects browser-originated requests and request bodies over 1 MiB. It supports account funding, balance and block queries, transaction bookkeeping, snapshots, and selected Anvil-compatible methods. It executes Solidity contracts in process, as described under [Contract execution](#contract-execution). For installed event filters, `eth_getFilterChanges` returns each matching log once across sequential polls. Explicit block bounds are inclusive. An omitted start begins after installation, an explicit `fromBlock` can include history, and `toBlock: "latest"` follows the head. Locally mined blocks are immediately safe and final.
 
 Mining from the Blocks view uses the current gas limit from Settings.
 The Blocks view and the default MCP mining handler apply pending timestamp and base fee
 overrides to the next block. Later blocks use the configured timestamp interval.
 
-The packaged node tests deploy an optimized Solidity counter compiled for Shanghai both with and without the IR pipeline. They exercise function dispatch, a storage setter and getter, event emission and rollback. The interpreter exposes the contract address through `ADDRESS` and the transaction sender through `CALLER` and `ORIGIN`. The interpreter also supports `CODESIZE` and `CALLDATACOPY`. Copies zero-fill bytes past the input and charge three gas plus three per 32-byte word, rounded up. A nonempty destination must fit the 4,096-byte memory. `MSTORE8` writes the low byte at the selected offset. `MCOPY` copies from the original bytes even when ranges overlap. It charges the same per-word cost and requires both ranges to fit unless the length is zero. Integer operations include `MUL`, `DIV`, `SDIV`, `MOD`, `SMOD`, `ADDMOD`, `MULMOD` and `SGT`. Division and remainder by zero return zero. The three-operand operations reduce the full sum or product before it can wrap.
+#### Contract execution
 
-`EXP` takes the base from the top of the stack and the exponent from the next word.
-It wraps results to 256 bits and returns one for a zero exponent, including zero to the power zero.
-Under [EIP-160](https://eips.ethereum.org/EIPS/eip-160) it costs 10 gas plus 50 for
-each significant exponent byte. For example, raising 10 to the power 18 costs 60 gas.
+`chop node`, the TUI and the MCP server run contracts on [EthereumJS](https://github.com/ethereumjs/ethereumjs-monorepo),
+a complete JavaScript EVM that needs no native binary. Prague rules apply by default. Contracts can call and create
+other contracts, use every opcode and precompile, emit logs from nested calls and
+recover from a callee's revert. Gas matches a real node, including warm and cold access, refunds and memory growth.
+The test suite sends the same Solidity workload to Chop and Anvil and requires equal status, gas, logs, addresses,
+storage, balances and return data.
 
-Packed fields support `AND`, `OR`, `XOR`, `BYTE`, `SHL`, `SHR`, `SAR` and `SIGNEXTEND`.
-`BYTE` counts from the most significant byte. `SIGNEXTEND` counts from the least significant byte.
-A shift of 256 or more leaves zero for logical shifts and copies the sign bit across the word for `SAR`.
+- A failed transaction gets a receipt with status `0x0`. `REVERT` keeps the unspent gas. Any other failure uses all of it.
+- `eth_call` and `eth_estimateGas` return revert data in the error's `data` field with code 3. The message includes the
+  reason if the contract gave one. A rejected transaction returns -32003, and an invalid parameter -32602.
+- `eth_estimateGas` returns the smallest gas limit that succeeds. That can exceed the gas used, because a call
+  forwards at most 63/64 of the remaining gas and refunds arrive at the end. The search stays within the
+  request's `gas` and the block gas limit.
+- Calls and call traces use at most 50,000,000 gas. A transaction with a `gas` value above the block gas limit is
+  rejected before it runs.
+- `debug_traceTransaction` replays the original execution against the state it read, even after later transactions.
+  Its `gas` equals `gasUsed` in the receipt. Traces hold every step in memory, so trace long loops with a low `gas`.
+- The debug methods accept two tracers in Geth's format. `callTracer` (`onlyTopCall`, `withLog`) returns the tree of
+  calls with decoded revert reasons. `prestateTracer` (`diffMode`, `disableCode`, `disableStorage`, `includeEmpty`)
+  returns accounts and slots before the transaction, or what changed. It leaves out the block producer. Any other
+  tracer returns error -32602. With a tracer, `debug_traceCall` includes intrinsic gas, and a call without `to`
+  creates a contract. A trace holds at most 64 MiB of calls.
+- `eth_sendRawTransaction` accepts signed legacy, access-list, fee-market and set-code (EIP-7702) transactions from any
+  funded account. It rejects blob transactions, and a chain ID that differs from the node's.
+- `authorizationList` makes accounts delegate to a contract. `eth_sendTransaction`, `eth_call`, `eth_estimateGas`,
+  `eth_createAccessList` and `debug_traceCall` accept it. As on mainnet, a delegation stays when its transaction
+  reverts, and an authorization with a wrong nonce, chain or signature has no effect.
+- A transaction whose nonce is above the account's next one waits in the pool. It runs in a block of its own once the
+  transactions before it have arrived. `txpool_content` lists it as queued. Sending the same nonce again with a higher
+  fee cap and a higher tip replaces it.
+- `eth_sendTransaction` signs with the sender's development key, so the hash and signature are those of a real
+  transaction. It creates a type 2 transaction unless the request has a `gasPrice` or a `type`. An impersonated
+  account has no key, so its transactions have a zero signature.
+- `personal_sign`, `eth_sign`, `eth_signTypedData_v4` and `eth_signTransaction` sign for the addresses in
+  `eth_accounts`. The same request gives the same signature as Anvil.
+- `eth_createAccessList` lists the accounts and storage slots a transaction touches, and its `gasUsed` is what the
+  transaction costs with that list. If the transaction reverts, the result has an `error` and the partial list, as in
+  Geth. Sends, calls and estimates accept an `accessList`.
+- `eth_call` without `to` runs `data` as code and returns its output. Omitted addresses read as zero.
+- Simulated transfers fail when the caller cannot fund them.
+- `eth_simulateV1` runs lists of calls in blocks that do not exist yet, each on the state the previous ones left. It
+  builds on the block you name and stores nothing. Without `validation`, calls are free and need no matching nonce.
+  `traceTransfers` lists transfers of ether as logs of the token `0xeeee…eeee`. One request can span 256 blocks and
+  use 50,000,000 gas. Defaults and error codes follow Geth.
+- `eth_call`, `eth_estimateGas`, `eth_createAccessList` and `debug_traceCall` accept state overrides (`balance`,
+  `nonce`, `code`, `state` and `stateDiff`) and block overrides, with Geth's names and argument positions. A field
+  that the node cannot apply, such as `movePrecompileToAddress`, returns error -32602.
 
-`KECCAK256` hashes a slice of EVM memory, including the key and slot words Solidity uses
-to locate mapping entries. It costs 30 gas plus 6 per 32-byte word rounded up, plus
-memory expansion. Empty input ignores the offset and leaves the memory size unchanged.
+Requests for state accept a block: a tag, a number, or an EIP-1898 object with `blockNumber` or `blockHash`. They read
+the state after that block, including changes from methods such as `anvil_setBalance` made before the next block. The
+node keeps the state of every block since it started or was last reset. Any other block returns error -32602.
 
-Compact constructors can use `RETURNDATASIZE` as zero before any child call.
-Under [EIP-211](https://eips.ethereum.org/EIPS/eip-211) a frame starts with an
-empty return buffer. In the current single-frame interpreter, `RETURNDATACOPY`
-accepts only source offset zero and size zero. The destination can be any word
-and memory stays unchanged. Other source ranges halt execution.
+The values contracts read from the block depend on how the code runs:
 
-`GAS` pushes the remaining execution budget after its own two-gas charge.
-In a mined transaction the initial frame budget excludes standard intrinsic gas.
-The local call and trace handlers take a frame budget directly. Other opcode
-costs remain approximate, so this value can differ from a full node.
+| Request | Block the code sees |
+|---|---|
+| `eth_sendTransaction` with automatic mining | The block that includes the transaction |
+| `eth_sendTransaction` with manual or interval mining | The next block as configured when the transaction is sent. The mined timestamp can be later |
+| `eth_estimateGas`, `eth_createAccessList` | The next block, including pending timestamp and base fee overrides. With an earlier block argument, that block |
+| `eth_call`, `debug_traceCall` | The requested block, or the latest one. Mine a block after `evm_increaseTime` to move its clock |
+| `debug_traceTransaction` | The values from the original execution |
 
-`PC` returns the byte offset of the current instruction, including any preceding PUSH data.
-`MSIZE` starts at zero in each frame and reports the highest byte accessed plus one,
-rounded up to a multiple of 32. Both ends of a memory move count. A zero-length
-access leaves the size unchanged. Each query costs two gas. Memory expansion charges only the increase in
-`3w + floor(w² / 512)` for `w` active words. This also applies to reads, logs,
-returns and reverts. Reusing allocated words costs no extra expansion gas.
+The clock follows real time plus an offset. `evm_increaseTime` and `anvil_setTime` move it. A block with an explicit
+timestamp, from `evm_setNextBlockTimestamp` or `evm_mine`, moves it too, and later blocks continue from there.
+`anvil_mine` with an interval advances the clock by that many seconds before each block.
 
-The devnet charges five gas for `SELFBALANCE`. It returns the same value as
-`ADDRESS` followed by `BALANCE`. For example, a contract holding 7 wei
-sees 12 wei during a call that sends it 5 wei from another account.
-A simulated call leaves the stored balance at 7 wei.
-
-The devnet supports `TLOAD` and `TSTORE` for temporary contract state.
-Each costs 100 gas. Each execution starts with zeroed transient slots, even
-when permanent storage has values at the same keys. A contract can read
-its own writes until the execution ends. Neither success nor revert saves
-these slots to the database.
-
-Only top-level frames run. For raw calls without a target, `ADDRESS` is zero. Omitted senders default to zero. The interpreter uses approximate gas costs and a 4 KiB memory buffer. Memory writes must fit in the buffer. Returned data is limited to 4 KiB. Truncated PUSH instructions produce a bytecode error.
+`anvil_setCoinbase` sets `COINBASE` and the `miner` field of later blocks. It does not credit fees to that address.
+`PREVRANDAO` and `BLOBHASH` return zero, and `BLOBBASEFEE` returns one. Block overrides can replace all of these but `BLOBHASH`.
+`BLOCKHASH` covers the previous 256 blocks. On a fork it fails for blocks before the starting height,
+because the node does not store them.
 
 `anvil_loadState` merges accounts and storage slots into the local node or fork overlay. Unmentioned slots are preserved. Bytecode must contain complete pairs of hexadecimal digits, with an optional `0x` prefix. If a value fails to decode, the entire import is discarded. Use `evm_snapshot` before importing and `evm_revert` to undo the import. A full `anvil_reset` invalidates snapshots.
 
-A fork starts at the pinned height or the upstream height resolved at startup. The node stores a synthetic header at that height. The `earliest` tag and `anvil_reset` return to this point. Earlier blocks, receipts and logs are unavailable locally.
+A fork starts at the pinned height or the upstream height resolved at startup. The node stores a synthetic header at that height. The `earliest` tag and `anvil_reset` return to this point. Earlier blocks, receipts and logs are unavailable locally. Development accounts start with 10,000 ETH, no code and their upstream nonce, so a deployment does not reuse an address.
 
 Local blocks use synthetic hashes based on height. Genesis retains its original hash, and newly mined blocks now use distinct values starting one higher than before. Read the hash from the block or receipt. Mining the same height after a snapshot revert reuses that height’s hash.
 
@@ -351,7 +386,7 @@ bun run build
 | Lean 4.35 | Theorems on transient storage isolation, memory moves, byte stores, gas bounds, initcode rounding, PUSH boundaries, log filter ranges and balance accounting during a transfer | `(cd verify/lean && lake build) && python3 verify/lean/check_axioms.py` |
 | Z3 | Eleven models with satisfiable premises and no counterexample, tied to seventeen production source spans. The packed model checks BYTE, SIGNEXTEND, bit masks and wide shifts. The copy model checks memory bounds, right padding and the gas charge per word. The address model checks top-level field selection and zero extension at the final byte. | `python3 verify/smt/run_smt_suite.py && python3 verify/smt/check_mutation.py` |
 | Differential fuzzing | Seed 802841 passed 4,096 Prague gas comparisons with Lean and 4,688 JUMPDEST comparisons with an independent decoder | Build the Lean oracle, then run `bun verify/fuzz/run.mjs` |
-| Safety inventory | 232 reviewed runtime modules, source digests and evidence references in [SAFETY.md](SAFETY.md) | `python3 scripts/check-safety-audit.py` |
+| Safety inventory | 233 reviewed runtime modules, source digests and evidence references in [SAFETY.md](SAFETY.md) | `python3 scripts/check-safety-audit.py` |
 | Tests | The unit suite enforces coverage thresholds per subsystem. Separate gates exercise generated properties, packaged CLI/MCP, Anvil deployment and terminal interaction | Use the development commands above |
 | Browser debugger | Component and native-bridge integration tests enforce line, statement, function and branch coverage | In `ui/`, run `npm ci --ignore-scripts && npm run test:coverage -- --run --maxWorkers=2 && npm run build` |
 | Intrinsic gas benchmark | Each of 101 warm and 101 cold samples returned exactly 154,120 gas | `bun bench/intrinsic-gas.mjs` |
@@ -374,7 +409,7 @@ src/
   compiler/        Solidity compilation, watch mode, and loopback deployment
   handlers/        Pure business logic (Effect-based)
   procedures/      JSON-RPC procedure adapters (eth_*, anvil_*, evm_*, debug_*)
-  evm/             Test interpreter and optional WASM adapter
+  evm/             EthereumJS execution, test interpreter and optional WASM adapter
   state/           World state, journal, account management
   blockchain/      Block store, chain management
   node/            TevmNode service layer composition

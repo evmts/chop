@@ -1,4 +1,4 @@
-import { ErrorBoundary as SolidErrorBoundary, type JSX, type ParentProps } from 'solid-js'
+import { type JSX, type ParentProps, ErrorBoundary as SolidErrorBoundary } from 'solid-js'
 
 interface ErrorBoundaryProps extends ParentProps {
 	fallback?: (error: Error, reset: () => void) => JSX.Element
@@ -12,6 +12,7 @@ function DefaultFallback(props: { error: Error; reset: () => void }) {
 				<div class="flex items-start gap-4">
 					<div class="flex-shrink-0">
 						<svg
+							aria-hidden="true"
 							class="h-6 w-6 text-red-600 dark:text-red-400"
 							fill="none"
 							viewBox="0 0 24 24"
@@ -26,9 +27,7 @@ function DefaultFallback(props: { error: Error; reset: () => void }) {
 						</svg>
 					</div>
 					<div class="flex-1">
-						<h3 class="text-lg font-semibold text-red-900 dark:text-red-100">
-							Something went wrong
-						</h3>
+						<h3 class="text-lg font-semibold text-red-900 dark:text-red-100">Something went wrong</h3>
 						<p class="mt-2 text-sm text-red-800 dark:text-red-200">
 							{props.error.message || 'An unexpected error occurred'}
 						</p>
@@ -72,11 +71,7 @@ export default function ErrorBoundary(props: ErrorBoundaryProps) {
 				const errorObj = err instanceof Error ? err : new Error(String(err))
 				console.error('ErrorBoundary caught an error:', errorObj)
 				props.onError?.(errorObj)
-				return props.fallback ? (
-					props.fallback(errorObj, reset)
-				) : (
-					<DefaultFallback error={errorObj} reset={reset} />
-				)
+				return props.fallback ? props.fallback(errorObj, reset) : <DefaultFallback error={errorObj} reset={reset} />
 			}}
 		>
 			{props.children}

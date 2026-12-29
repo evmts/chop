@@ -1,6 +1,8 @@
 import { Effect } from "effect"
 import { hexToBytes } from "../evm/conversions.js"
 import type { TevmNodeShape } from "../node/index.js"
+import type { UnknownBlockError } from "./errors.js"
+import { type BlockRef, stateAt } from "./stateAt.js"
 
 /** Parameters for getStorageAtHandler. */
 export interface GetStorageAtParams {
@@ -8,6 +10,8 @@ export interface GetStorageAtParams {
 	readonly address: string
 	/** 0x-prefixed hex storage slot (32 bytes). */
 	readonly slot: string
+	/** Block whose final state to read. Defaults to the current state. */
+	readonly block?: BlockRef
 }
 
 /**
@@ -20,9 +24,10 @@ export interface GetStorageAtParams {
  */
 export const getStorageAtHandler =
 	(node: TevmNodeShape) =>
-	(params: GetStorageAtParams): Effect.Effect<bigint> =>
+	(params: GetStorageAtParams): Effect.Effect<bigint, UnknownBlockError> =>
 		Effect.gen(function* () {
 			const addrBytes = hexToBytes(params.address)
 			const slotBytes = hexToBytes(params.slot)
-			return yield* node.hostAdapter.getStorage(addrBytes, slotBytes)
+			const { state } = yield* stateAt(node, params.block)
+			return yield* state.getStorage(addrBytes, slotBytes)
 		})

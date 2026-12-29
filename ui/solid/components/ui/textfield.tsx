@@ -1,20 +1,14 @@
 import type { PolymorphicProps } from '@kobalte/core/polymorphic'
-import type {
-	TextFieldDescriptionProps,
-	TextFieldErrorMessageProps,
-	TextFieldInputProps,
-	TextFieldLabelProps,
-	TextFieldRootProps,
-} from '@kobalte/core/text-field'
 import { TextField as TextFieldPrimitive } from '@kobalte/core/text-field'
 import { cva } from 'class-variance-authority'
 import type { ValidComponent, VoidProps } from 'solid-js'
 import { splitProps } from 'solid-js'
 import { cn } from '~/lib/cn'
 
-export type TextFieldRootProps<T extends ValidComponent = 'div'> = import('@kobalte/core/text-field').TextFieldRootProps<T> & {
-	class?: string
-}
+export type TextFieldRootProps<T extends ValidComponent = 'div'> =
+	import('@kobalte/core/text-field').TextFieldRootProps<T> & {
+		class?: string
+	}
 
 /**
  * TextFieldRoot - Root container for the text field component.
@@ -51,9 +45,10 @@ export const textfieldLabel = cva('text-sm data-[disabled]:cursor-not-allowed da
 	},
 })
 
-export type TextFieldLabelProps<T extends ValidComponent = 'label'> = import('@kobalte/core/text-field').TextFieldLabelProps<T> & {
-	class?: string
-}
+export type TextFieldLabelProps<T extends ValidComponent = 'label'> =
+	import('@kobalte/core/text-field').TextFieldLabelProps<T> & {
+		class?: string
+	}
 
 /**
  * TextFieldLabel - Label for the text field.
@@ -66,9 +61,10 @@ export const TextFieldLabel = <T extends ValidComponent = 'label'>(
 	return <TextFieldPrimitive.Label class={cn(textfieldLabel(), local.class)} {...rest} />
 }
 
-export type TextFieldErrorMessageProps<T extends ValidComponent = 'div'> = import('@kobalte/core/text-field').TextFieldErrorMessageProps<T> & {
-	class?: string
-}
+export type TextFieldErrorMessageProps<T extends ValidComponent = 'div'> =
+	import('@kobalte/core/text-field').TextFieldErrorMessageProps<T> & {
+		class?: string
+	}
 
 /**
  * TextFieldErrorMessage - Error message for the text field.
@@ -81,9 +77,10 @@ export const TextFieldErrorMessage = <T extends ValidComponent = 'div'>(
 	return <TextFieldPrimitive.ErrorMessage class={cn(textfieldLabel({ error: true }), local.class)} {...rest} />
 }
 
-export type TextFieldDescriptionProps<T extends ValidComponent = 'div'> = import('@kobalte/core/text-field').TextFieldDescriptionProps<T> & {
-	class?: string
-}
+export type TextFieldDescriptionProps<T extends ValidComponent = 'div'> =
+	import('@kobalte/core/text-field').TextFieldDescriptionProps<T> & {
+		class?: string
+	}
 
 /**
  * TextFieldDescription - Helper text for the text field.
@@ -129,7 +126,9 @@ export type TextFieldInputProps<T extends ValidComponent = 'input'> = VoidProps<
  * </TextFieldRoot>
  * ```
  */
-export const TextFieldInput = <T extends ValidComponent = 'input'>(props: PolymorphicProps<T, TextFieldInputProps<T>>) => {
+export const TextFieldInput = <T extends ValidComponent = 'input'>(
+	props: PolymorphicProps<T, TextFieldInputProps<T>>,
+) => {
 	const [local, rest] = splitProps(props as TextFieldInputProps, ['class'])
 
 	return (

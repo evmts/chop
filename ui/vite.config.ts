@@ -44,12 +44,7 @@ export default defineConfig(async () => ({
 		coverage: {
 			provider: 'v8',
 			reporter: ['text', 'json', 'html'],
-			exclude: [
-				'node_modules/',
-				'solid/test-setup.ts',
-				'**/*.test.{ts,tsx}',
-				'**/types.ts',
-			],
+			exclude: ['node_modules/', 'solid/test-setup.ts', '**/*.test.{ts,tsx}', '**/types.ts'],
 		},
 	},
 }))

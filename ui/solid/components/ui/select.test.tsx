@@ -127,7 +127,11 @@ describe('Select Component', () => {
 				<Select
 					open
 					options={['Custom Item']}
-					itemComponent={({ item }) => <SelectItem item={item} class="custom-item">{item.rawValue}</SelectItem>}
+					itemComponent={({ item }) => (
+						<SelectItem item={item} class="custom-item">
+							{item.rawValue}
+						</SelectItem>
+					)}
 				>
 					<SelectTrigger>
 						<SelectValue />
@@ -193,12 +197,23 @@ describe('Select Component', () => {
 			expect(props).toBeDefined()
 		})
 
-		it('should export SelectItemProps type', () => {
-			const props: import('./select').SelectItemProps = {
-				value: 'test',
-				class: 'test',
-			}
-			expect(props).toBeDefined()
+		it('forwards SelectItemProps to the matching option', () => {
+			render(() => (
+				<Select
+					open
+					options={['Alpha', 'Beta']}
+					itemComponent={({ item }) => {
+						const props: import('./select').SelectItemProps = { item, class: 'option-row' }
+						return <SelectItem {...props}>{item.rawValue}</SelectItem>
+					}}
+				>
+					<SelectTrigger>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent />
+				</Select>
+			))
+			expect(screen.getByRole('option', { name: 'Beta' })).toHaveClass('option-row')
 		})
 	})
 })

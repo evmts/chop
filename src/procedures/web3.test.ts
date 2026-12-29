@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { VERSION } from "../cli/version.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { web3ClientVersion, web3Sha3 } from "./web3.js"
 
@@ -9,7 +10,7 @@ describe("web3ClientVersion", () => {
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const result = yield* web3ClientVersion(node)([])
-			expect(result).toBe("chop/0.1.0")
+			expect(result).toBe(`chop/${VERSION}`)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 })

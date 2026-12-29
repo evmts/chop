@@ -332,14 +332,14 @@ describe('Popover Components', () => {
 			expect(screen.getByLabelText('Open settings')).toBeInTheDocument()
 		})
 
-		it('should have focus management', async () => {
+		it('moves focus into the popover and returns it to the trigger on Escape', async () => {
 			const user = userEvent.setup()
 
 			render(() => (
 				<Popover>
 					<PopoverTrigger>Open</PopoverTrigger>
 					<PopoverContent>
-						<button>Focusable content</button>
+						<button type="button">Focusable content</button>
 					</PopoverContent>
 				</Popover>
 			))
@@ -348,8 +348,10 @@ describe('Popover Components', () => {
 			await user.click(trigger)
 
 			await waitFor(() => {
-				expect(screen.getByRole('button', { name: 'Focusable content' })).toBeInTheDocument()
+				expect(screen.getByRole('button', { name: 'Focusable content' })).toHaveFocus()
 			})
+			await user.keyboard('{Escape}')
+			await waitFor(() => expect(trigger).toHaveFocus())
 		})
 
 		it('should be keyboard accessible', async () => {

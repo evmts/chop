@@ -15,8 +15,15 @@ import { Effect, Layer } from "effect"
 import { bytesToHex } from "../../evm/conversions.js"
 import { type Account, EMPTY_ACCOUNT, EMPTY_CODE_HASH } from "../../state/account.js"
 import { MissingAccountError } from "../../state/errors.js"
+import { type Overlay, overlayBefore } from "../../state/history.js"
 import { type JournalEntry, JournalLive, JournalService } from "../../state/journal.js"
-import { makeStateLoader, type WorldStateApi, type WorldStateDump, WorldStateService } from "../../state/world-state.js"
+import {
+	makeStateLoader,
+	type WorldStateApi,
+	type WorldStateDump,
+	type WorldStateReader,
+	WorldStateService,
+} from "../../state/world-state.js"
 import { ForkDataError } from "./errors.js"
 import { makeForkCache } from "./fork-cache.js"
 import { type HttpTransportApi, HttpTransportService } from "./http-transport.js"
@@ -119,6 +126,12 @@ const fetchRemoteStorage = (
 // Layer — ForkWorldStateLive
 // ---------------------------------------------------------------------------
 
+/** What the local overlay held for an account when it was deleted. */
+interface DeletedAccount {
+	readonly account: Account | null
+	readonly slots: Map<string, bigint> | undefined
+}
+
 /**
  * Fork-mode WorldStateService layer.
  *
@@ -142,14 +155,20 @@ export const ForkWorldStateLive = (
 			// Track which addresses have been locally deleted
 			const localDeleted = new Set<string>()
 
+			const live: Overlay = {
+				account: (address) => localAccounts.get(address),
+				slot: (address, slot) => localStorage.get(address)?.get(slot),
+				deleted: (address) => localDeleted.has(address),
+			}
+
 			// --- Lazy account resolution ---
-			const resolveAccount = (address: string): Effect.Effect<Account> =>
+			const resolveAccount = (address: string, overlay = live): Effect.Effect<Account> =>
 				Effect.gen(function* () {
 					// 1. Check local deletion
-					if (localDeleted.has(address)) return EMPTY_ACCOUNT
+					if (overlay.deleted(address)) return EMPTY_ACCOUNT
 
 					// 2. Check local overlay
-					const local = localAccounts.get(address)
+					const local = overlay.account(address)
 					if (local !== undefined) return local
 
 					// 3. Check cache
@@ -172,16 +191,14 @@ export const ForkWorldStateLive = (
 				})
 
 			// --- Lazy storage resolution ---
-			const resolveStorage = (address: string, slot: string): Effect.Effect<bigint> =>
+			const resolveStorage = (address: string, slot: string, overlay = live): Effect.Effect<bigint> =>
 				Effect.gen(function* () {
 					// 1. Check local deletion
-					if (localDeleted.has(address)) return 0n
+					if (overlay.deleted(address)) return 0n
 
 					// 2. Check local overlay
-					const localAddr = localStorage.get(address)
-					if (localAddr?.has(slot)) {
-						return localAddr.get(slot) ?? 0n
-					}
+					const local = overlay.slot(address, slot)
+					if (local !== undefined) return local
 
 					// 3. Check cache
 					if (cache.hasStorage(address, slot)) {
@@ -202,15 +219,14 @@ export const ForkWorldStateLive = (
 
 			// --- Journal revert helpers (extracted to reduce cognitive complexity) ---
 			const revertAccountEntry = (addr: string, entry: JournalEntry<string, unknown>): void => {
-				if (entry.previousValue === null) {
+				// "deleted:" and "storage:" entries undo their own changes, so leave those maps alone here.
+				// A remote account can hold local slots that are older than this entry.
+				if (entry.tag === "Delete") {
+					const { account, slots } = entry.previousValue as DeletedAccount
+					if (account !== null) localAccounts.set(addr, account)
+					if (slots !== undefined) localStorage.set(addr, slots)
+				} else if (entry.previousValue === null) {
 					localAccounts.delete(addr)
-					localStorage.delete(addr)
-					localDeleted.delete(addr)
-				} else if (entry.tag === "Delete") {
-					localDeleted.delete(addr)
-					if (entry.previousValue !== undefined) {
-						localAccounts.set(addr, entry.previousValue as Account)
-					}
 				} else {
 					localAccounts.set(addr, entry.previousValue as Account)
 				}
@@ -251,8 +267,17 @@ export const ForkWorldStateLive = (
 					}
 				})
 
+			const reader = (overlay: Overlay): WorldStateReader => ({
+				getAccount: (address) => resolveAccount(address, overlay),
+				getStorage: (address, slot) => resolveStorage(address, slot, overlay),
+			})
+
 			return {
-				getAccount: (address) => resolveAccount(address),
+				...reader(live),
+
+				mark: () => journal.mark(),
+
+				at: (mark) => Effect.map(journal.since(mark), (entries) => reader(overlayBefore(entries, live))),
 
 				setAccount: (address, account) =>
 					Effect.gen(function* () {
@@ -280,7 +305,8 @@ export const ForkWorldStateLive = (
 						if (previous !== null || cache.hasAccount(address) || !localDeleted.has(address)) {
 							yield* journal.append({
 								key: `account:${address}`,
-								previousValue: previous,
+								// The detached map stays untouched when the address is re-created.
+								previousValue: { account: previous, slots: localStorage.get(address) } satisfies DeletedAccount,
 								tag: "Delete",
 							})
 							// Track deletion in journal
@@ -297,8 +323,6 @@ export const ForkWorldStateLive = (
 							localDeleted.add(address)
 						}
 					}),
-
-				getStorage: (address, slot) => resolveStorage(address, slot),
 
 				setStorage: (address, slot, value) =>
 					Effect.gen(function* () {

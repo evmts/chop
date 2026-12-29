@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../tests/fixtures/dev-account.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { getTransactionByHashHandler } from "./getTransactionByHash.js"
 import { sendTransactionHandler } from "./sendTransaction.js"
@@ -17,7 +18,7 @@ describe("getTransactionByHashHandler", () => {
 	it.effect("returns transaction after sendTransaction", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!.address
+			const sender = devAccount(node, 0).address
 			const recipient = `0x${"00".repeat(19)}42`
 
 			const result = yield* sendTransactionHandler(node)({
@@ -36,7 +37,7 @@ describe("getTransactionByHashHandler", () => {
 	it.effect("returned transaction has correct value field", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!.address
+			const sender = devAccount(node, 0).address
 			const recipient = `0x${"00".repeat(19)}42`
 
 			const result = yield* sendTransactionHandler(node)({

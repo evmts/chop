@@ -21,11 +21,10 @@
 		"noUnusedParameters": true,
 		"noFallthroughCasesInSwitch": true,
 
-		"baseUrl": ".",
 		"paths": {
 			"~/*": ["./solid/*"]
 		}
 	},
-	"include": ["solid"],
+	"include": ["solid", "test/setup.ts"],
 	"references": [{ "path": "./tsconfig.node.json" }]
 }

@@ -148,19 +148,18 @@ describe("methodRouter — overlapping changes to one node", () => {
 		}).pipe(Effect.provide(ForkNode)),
 	)
 
-	it.effect("answers reads while a change waits for the upstream, and carries on after a change fails", () =>
+	it.effect("queues a read behind a pending change and releases the lock after an upstream failure", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 			const from = node.accounts[0]?.address
 			const failing = yield* Effect.fork(send(node, request("anvil_setBalance", [UNREACHABLE, "0x1"])))
 			const waiting = yield* Effect.fork(rpc(node, "eth_sendTransaction", [{ from, to: RECIPIENTS[0], value: "0x1" }]))
-			yield* Effect.yieldNow()
-
-			expect(yield* rpc(node, "eth_blockNumber")).toBe(forkBlock(0))
-			expect(yield* Fiber.poll(failing)).toMatchObject({ _tag: "None" })
+			// The read joins the queue behind both changes and must observe the successful one.
+			const read = yield* Effect.fork(rpc(node, "eth_blockNumber"))
 
 			expect((yield* Fiber.join(failing)).error.message).toContain("upstream down")
 			expect(yield* Fiber.join(waiting)).toMatch(/^0x[0-9a-f]{64}$/)
+			expect(yield* Fiber.join(read)).toBe(forkBlock(1))
 			expect(yield* rpc(node, "eth_blockNumber")).toBe(forkBlock(1))
 		}).pipe(Effect.provide(ForkNode)),
 	)

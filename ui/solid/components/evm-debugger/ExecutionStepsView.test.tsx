@@ -1,7 +1,7 @@
 import { render, screen } from '@solidjs/testing-library'
-import { describe, it, expect } from 'vitest'
-import ExecutionStepsView from './ExecutionStepsView'
+import { describe, expect, it } from 'vitest'
 import type { BlockJson } from '~/lib/types'
+import ExecutionStepsView from './ExecutionStepsView'
 
 describe('ExecutionStepsView', () => {
 	const mockBlocks: BlockJson[] = [

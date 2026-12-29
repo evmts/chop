@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vitest/config'
 import solid from 'vite-plugin-solid'
 import tsconfigPaths from 'vite-tsconfig-paths'
+import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
 	plugins: [solid({ dev: true }), tsconfigPaths()],
@@ -33,16 +33,22 @@ export default defineConfig({
 		},
 		server: {
 			deps: {
-				inline: [/solid-js/, /@solidjs/, /@kobalte/, /lucide-solid/, /solid-prevent-scroll/, /solid-primitives/, /@corvu/],
+				inline: [
+					/solid-js/,
+					/@solidjs/,
+					/@kobalte/,
+					/lucide-solid/,
+					/solid-prevent-scroll/,
+					/solid-primitives/,
+					/@corvu/,
+				],
 			},
 		},
 	},
 	resolve: {
 		conditions: ['development', 'browser'],
 		alias: {
-			'lucide-solid/icons': fileURLToPath(
-				new URL('./node_modules/lucide-solid/dist/source/icons', import.meta.url)
-			),
+			'lucide-solid/icons': fileURLToPath(new URL('./node_modules/lucide-solid/dist/source/icons', import.meta.url)),
 		},
 	},
 })

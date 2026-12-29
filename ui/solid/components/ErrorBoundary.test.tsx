@@ -15,7 +15,11 @@ describe('ErrorBoundary', () => {
 			if (!available) throw problem
 			return <div>Debugger ready</div>
 		}
-		render(() => <ErrorBoundary onError={report}><Child /></ErrorBoundary>)
+		render(() => (
+			<ErrorBoundary onError={report}>
+				<Child />
+			</ErrorBoundary>
+		))
 
 		expect(screen.getByText(problem.message)).toBeInTheDocument()
 		expect(screen.getByText('View details')).toBeInTheDocument()
@@ -36,7 +40,11 @@ describe('ErrorBoundary', () => {
 			problem.stack = undefined
 			throw problem
 		}
-		render(() => <ErrorBoundary><Child /></ErrorBoundary>)
+		render(() => (
+			<ErrorBoundary>
+				<Child />
+			</ErrorBoundary>
+		))
 		expect(screen.getByText('An unexpected error occurred')).toBeInTheDocument()
 		expect(screen.queryByText('View details')).not.toBeInTheDocument()
 		fireEvent.click(screen.getByRole('button', { name: 'Reload page' }))
@@ -52,7 +60,13 @@ describe('ErrorBoundary', () => {
 			return <div>Recovered</div>
 		}
 		render(() => (
-			<ErrorBoundary fallback={(error, retry) => <button onClick={retry}>{error.message}</button>}>
+			<ErrorBoundary
+				fallback={(error, retry) => (
+					<button type="button" onClick={retry}>
+						{error.message}
+					</button>
+				)}
+			>
 				<Child />
 			</ErrorBoundary>
 		))

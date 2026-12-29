@@ -6,20 +6,6 @@ import { Toaster } from '~/components/ui/sonner'
 import { type EvmState, sampleContracts } from '~/lib/types'
 import { loadBytecode, resetEvm, stepEvm } from '~/lib/utils'
 
-declare global {
-	interface Window {
-		hello_world: (name: string) => Promise<string>
-		load_bytecode: (bytecode: string) => Promise<string>
-		reset_evm: () => Promise<string>
-		step_evm: () => Promise<string>
-		get_evm_state: () => Promise<string>
-		handleRunPause: () => void
-		handleStep: () => void
-		handleReset: () => void
-		on_web_ui_ready: () => void
-	}
-}
-
 function App() {
 	const [isDarkMode, setIsDarkMode] = createSignal(false)
 	const [isRunning, setIsRunning] = createSignal(false)
@@ -65,18 +51,18 @@ function App() {
 		}
 	}
 
-	// Fix race condition: Initialize window functions BEFORE onMount
-	// This ensures they're available if the backend calls them early
 	let isReady = false
-	const pendingReadyCall: (() => void)[] = []
+	let disposed = false
+	let pendingReadyCalls = 0
 
 	const initializeEvm = async () => {
 		try {
 			await loadBytecode(bytecode())
+			if (disposed) return
 			const initialState = await resetEvm()
-			setState(initialState)
+			if (!disposed) setState(initialState)
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Unknown error')
+			if (!disposed) setError(err instanceof Error ? err.message : 'Unknown error')
 		}
 	}
 
@@ -85,12 +71,9 @@ function App() {
 	window.handleStep = handleStep
 	window.handleReset = handleReset
 	window.on_web_ui_ready = async () => {
-		if (isReady) {
-			await initializeEvm()
-		} else {
-			// Queue the callback if we're not ready yet
-			pendingReadyCall.push(initializeEvm)
-		}
+		if (disposed) return
+		if (isReady) await initializeEvm()
+		else pendingReadyCalls++
 	}
 
 	onMount(async () => {
@@ -103,21 +86,15 @@ function App() {
 			}
 		}
 
-		// Mark as ready and process any pending calls
-		isReady = true
-		while (pendingReadyCall.length > 0) {
-			const callback = pendingReadyCall.shift()
-			if (callback) await callback()
-		}
-
 		const handleKeyDown = (event: KeyboardEvent) => {
-			// Check if user is typing in an input/textarea
-			const target = event.target as HTMLElement
-			if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
+			const target = event.target instanceof HTMLElement ? event.target : null
+			if (event.defaultPrevented || target?.isContentEditable || target?.matches('input, textarea, select')) {
 				return
 			}
 
 			if (event.code === 'Space' || event.key === ' ') {
+				// Space activates the focused button, including panel and execution controls.
+				if (target?.closest('button, summary, [role="button"]')) return
 				event.preventDefault()
 				handleRunPause()
 			} else if (event.key === 'r' || event.key === 'R') {
@@ -139,14 +116,21 @@ function App() {
 		}
 		mediaQuery.addEventListener('change', listener)
 		onCleanup(() => {
+			disposed = true
 			window.removeEventListener('keydown', handleKeyDown)
 			mediaQuery.removeEventListener('change', listener)
-			// Fix memory leak: Clean up window functions to prevent memory leaks
 			delete window.handleRunPause
 			delete window.handleStep
 			delete window.handleReset
 			delete window.on_web_ui_ready
 		})
+
+		// Register cleanup synchronously, while Solid still owns this mount.
+		isReady = true
+		while (pendingReadyCalls > 0 && !disposed) {
+			pendingReadyCalls--
+			await initializeEvm()
+		}
 	})
 
 	createEffect(() => {

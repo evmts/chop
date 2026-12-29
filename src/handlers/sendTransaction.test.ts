@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../tests/fixtures/dev-account.js"
 import { hexToBytes } from "../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { sendTransactionHandler } from "./sendTransaction.js"
@@ -17,7 +18,7 @@ describe("sendTransactionHandler", () => {
 	it.effect("returns a tx hash for a valid ETH transfer", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const result = yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -34,7 +35,7 @@ describe("sendTransactionHandler", () => {
 	it.effect("deducts value + gas cost from sender balance", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 			const recipient = `0x${"22".repeat(20)}`
 
 			// Get initial balance
@@ -59,7 +60,7 @@ describe("sendTransactionHandler", () => {
 	it.effect("credits value to recipient", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 			const recipient = `0x${"22".repeat(20)}`
 			const value = 1_000_000_000_000_000_000n // 1 ETH
 
@@ -77,7 +78,7 @@ describe("sendTransactionHandler", () => {
 	it.effect("increments sender nonce", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const nonceBefore = (yield* node.hostAdapter.getAccount(hexToBytes(sender.address))).nonce
 
@@ -95,7 +96,7 @@ describe("sendTransactionHandler", () => {
 	it.effect("stores transaction in pool", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const result = yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -111,7 +112,7 @@ describe("sendTransactionHandler", () => {
 	it.effect("generates receipt with status 1 for successful transfer", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const result = yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -165,7 +166,7 @@ describe("sendTransactionHandler", () => {
 	it.effect("fails with NonceTooLowError when nonce is below account nonce", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			// First tx succeeds, increments nonce to 1
 			yield* sendTransactionHandler(node)({
@@ -196,7 +197,7 @@ describe("sendTransactionHandler", () => {
 	it.effect("fails with IntrinsicGasTooLowError when gas is below intrinsic cost", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const result = yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -219,7 +220,7 @@ describe("sendTransactionHandler", () => {
 	it.effect("sequential transactions increment nonce correctly", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -245,7 +246,7 @@ describe("sendTransactionHandler", () => {
 	it.effect("uses default gas when not specified", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const result = yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -265,7 +266,7 @@ describe("sendTransactionHandler", () => {
 	it.effect("handles zero-value transfer", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const result = yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -285,7 +286,7 @@ describe("sendTransactionHandler", () => {
 	it.effect("fails with MaxFeePerGasTooLowError when maxFeePerGas < baseFee", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const result = yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -323,13 +324,13 @@ describe("sendTransactionHandler", () => {
 	)
 
 	// -----------------------------------------------------------------------
-	// Nonce: explicit nonce > account nonce sets nonce correctly
+	// Nonce: explicit nonce > account nonce waits for its turn
 	// -----------------------------------------------------------------------
 
-	it.effect("sets nonce to txNonce + 1 when explicit nonce > account nonce", () =>
+	it.effect("queues a transaction whose explicit nonce is above the account nonce", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			// Send with explicit nonce 5 (account nonce is 0)
 			yield* sendTransactionHandler(node)({
@@ -340,8 +341,9 @@ describe("sendTransactionHandler", () => {
 			})
 
 			const account = yield* node.hostAdapter.getAccount(hexToBytes(sender.address))
-			// Should be 6 (txNonce + 1), not 1 (senderAccount.nonce + 1)
-			expect(account.nonce).toBe(6n)
+			expect(account.nonce).toBe(0n)
+			expect(yield* node.txPool.getQueuedTransactions()).toMatchObject([{ nonce: 5n }])
+			expect(yield* node.txPool.getPendingHashes()).toEqual([])
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 

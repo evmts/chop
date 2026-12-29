@@ -1,6 +1,6 @@
 import MenuIcon from 'lucide-solid/icons/menu'
 import XIcon from 'lucide-solid/icons/x'
-import { type Component, createSignal, For, onCleanup, onMount, Show, type Setter } from 'solid-js'
+import { type Component, createSignal, For, onCleanup, onMount, type Setter, Show } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import { Button } from '~/components/ui/button'
 
@@ -56,12 +56,11 @@ const MobileMenu: Component<MobileMenuProps> = (props) => {
 
 			<Show when={isOpen()}>
 				<Portal>
-					<div
-						class="fixed inset-0 z-50 bg-black/50 md:hidden"
-						onClick={() => setIsOpen(false)}
-						aria-hidden="true"
-					/>
-					<nav aria-label="Mobile panel selection" class="fixed inset-x-0 top-[4.5rem] z-50 mx-2 rounded-lg border border-border bg-background shadow-lg md:hidden">
+					<div class="fixed inset-0 z-50 bg-black/50 md:hidden" onClick={() => setIsOpen(false)} aria-hidden="true" />
+					<nav
+						aria-label="Mobile panel selection"
+						class="fixed inset-x-0 top-[4.5rem] z-50 mx-2 rounded-lg border border-border bg-background shadow-lg md:hidden"
+					>
 						<div class="flex flex-col p-4">
 							<h2 class="mb-4 text-sm font-medium text-muted-foreground">Select Panel</h2>
 							<div class="flex flex-col gap-2">

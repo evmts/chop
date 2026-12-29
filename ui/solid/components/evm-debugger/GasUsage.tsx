@@ -123,10 +123,7 @@ const GasUsage: Component<GasUsageProps> = (props) => {
 						<div class="space-y-1 text-muted-foreground text-xs">
 							{gasTips().map((tip, idx) => (
 								<div class="flex items-start gap-2">
-									<Badge
-										variant={tip.variant}
-										class="flex h-5 w-5 items-center justify-center rounded-full p-0"
-									>
+									<Badge variant={tip.variant} class="flex h-5 w-5 items-center justify-center rounded-full p-0">
 										{idx + 1}
 									</Badge>
 									<span>{tip.text}</span>

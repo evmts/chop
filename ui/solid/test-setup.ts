@@ -14,7 +14,7 @@ global.localStorage = {
 		return (global as any)[`__localStorage_${key}`] || null
 	},
 	setItem: (key: string, value: string) => {
-		(global as any)[`__localStorage_${key}`] = value
+		;(global as any)[`__localStorage_${key}`] = value
 	},
 	removeItem: (key: string) => {
 		delete (global as any)[`__localStorage_${key}`]

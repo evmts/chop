@@ -413,7 +413,7 @@ describe("ForkWorldState — snapshot/restore with delete and re-set", () => {
 		}).pipe(Effect.provide(TestLayer())),
 	)
 
-	it.effect("delete remote-only account -> snapshot -> set -> restore -> cache falls through to remote", () =>
+	it.effect("delete remote-only account -> snapshot -> set -> restore -> should be deleted again", () =>
 		Effect.gen(function* () {
 			const ws = yield* WorldStateService
 
@@ -432,12 +432,10 @@ describe("ForkWorldState — snapshot/restore with delete and re-set", () => {
 			yield* ws.setAccount(addr1, makeAccount({ balance: 999n }))
 			expect((yield* ws.getAccount(addr1)).balance).toBe(999n)
 
-			// Restore -> revert clears both localAccounts and localDeleted
-			// (because the account entry had previousValue=null, meaning "Create"),
-			// so it falls through to the remote cache which has 200n.
+			// Restore -> deleted again, so the remote balance stays hidden
 			yield* ws.restore(snap)
 			const afterRestore = yield* ws.getAccount(addr1)
-			expect(afterRestore.balance).toBe(200n)
+			expect(afterRestore.balance).toBe(0n)
 		}).pipe(
 			Effect.provide(
 				TestLayer({
@@ -447,7 +445,7 @@ describe("ForkWorldState — snapshot/restore with delete and re-set", () => {
 		),
 	)
 
-	it.effect("snapshot -> set storage -> delete account -> restore -> account back but storage lost", () =>
+	it.effect("set storage -> snapshot -> delete account -> restore -> account and storage back", () =>
 		Effect.gen(function* () {
 			const ws = yield* WorldStateService
 
@@ -459,16 +457,16 @@ describe("ForkWorldState — snapshot/restore with delete and re-set", () => {
 			// Snapshot
 			const snap = yield* ws.snapshot()
 
-			// Delete account (destructively clears localStorage for this address)
+			// Delete account, which also drops its local storage
 			yield* ws.deleteAccount(addr1)
 			expect((yield* ws.getAccount(addr1)).balance).toBe(0n)
 
-			// Restore -> account is back (via journal revert) but localStorage
-			// was destructively cleared by deleteAccount and not restored by
-			// revertAccountEntry, so storage falls through to remote (0n).
+			expect(yield* ws.getStorage(addr1, slot1)).toBe(0n)
+
+			// Restore -> both are back
 			yield* ws.restore(snap)
 			expect((yield* ws.getAccount(addr1)).balance).toBe(100n)
-			expect(yield* ws.getStorage(addr1, slot1)).toBe(0n)
+			expect(yield* ws.getStorage(addr1, slot1)).toBe(42n)
 		}).pipe(Effect.provide(TestLayer())),
 	)
 })

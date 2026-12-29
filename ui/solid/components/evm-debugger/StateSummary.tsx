@@ -1,4 +1,4 @@
-import { createMemo, type Component } from 'solid-js'
+import { type Component, createMemo } from 'solid-js'
 import { Badge } from '~/components/ui/badge'
 import { Card } from '~/components/ui/card'
 import type { EvmState } from '~/lib/types'
@@ -73,10 +73,7 @@ const StateSummary: Component<StateSummaryProps> = (props) => {
 						{props.state.currentInstructionIndex}
 						<span class="font-normal text-muted-foreground text-sm">/ {totalInstructions()}</span>
 					</div>
-					<Badge
-						variant={executionStatus() === 'completed' ? 'default' : 'secondary'}
-						class="mt-1 text-[10px]"
-					>
+					<Badge variant={executionStatus() === 'completed' ? 'default' : 'secondary'} class="mt-1 text-[10px]">
 						{executionStatus()}
 					</Badge>
 				</div>

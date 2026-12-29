@@ -5,6 +5,7 @@
     "src/blockchain/blockchain.test.ts",
     "src/blockchain/errors.test.ts",
     "src/blockchain/header-validator-boundary.test.ts",
-    "src/blockchain/header-validator.test.ts"
+    "src/blockchain/header-validator.test.ts",
+    "src/cli/readme.test.ts"
   ]
 }

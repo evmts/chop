@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../tests/fixtures/dev-account.js"
 import { bytesToHex } from "../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { sendTransactionHandler } from "./sendTransaction.js"
@@ -14,8 +15,8 @@ describe("traceBlockByNumberHandler", () => {
 	it.effect("traces all transactions in a block by number", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const from = node.accounts[0]!.address
-			const to = node.accounts[1]!.address
+			const from = devAccount(node, 0).address
+			const to = devAccount(node, 1).address
 
 			// Send a transaction (auto-mine will create block 1)
 			yield* sendTransactionHandler(node)({ from, to, value: 1_000n })
@@ -34,9 +35,9 @@ describe("traceBlockByNumberHandler", () => {
 	it.effect("traces multiple transactions in a block", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const from = node.accounts[0]!.address
-			const to1 = node.accounts[1]!.address
-			const to2 = node.accounts[2]!.address
+			const from = devAccount(node, 0).address
+			const to1 = devAccount(node, 1).address
+			const to2 = devAccount(node, 2).address
 
 			// Switch to manual mining so we can batch transactions
 			yield* node.mining.setAutomine(false)
@@ -85,7 +86,7 @@ describe("traceBlockByNumberHandler", () => {
 	it.effect("traces block containing a contract call with structLogs", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const from = node.accounts[0]!.address
+			const from = devAccount(node, 0).address
 			const contractAddr = "0x2222222222222222222222222222222222222222"
 
 			// Deploy code: PUSH1 0x42, PUSH1 0x00, MSTORE, PUSH1 0x20, PUSH1 0x00, RETURN
@@ -109,8 +110,8 @@ describe("traceBlockByHashHandler", () => {
 	it.effect("traces all transactions in a block by hash", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const from = node.accounts[0]!.address
-			const to = node.accounts[1]!.address
+			const from = devAccount(node, 0).address
+			const to = devAccount(node, 1).address
 
 			// Send a transaction (auto-mine creates block 1)
 			yield* sendTransactionHandler(node)({ from, to, value: 1_000n })

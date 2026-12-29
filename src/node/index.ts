@@ -6,18 +6,19 @@ import type { BlockchainApi } from "../blockchain/index.js"
 import { BlockchainLive, BlockchainService, BlockStoreLive } from "../blockchain/index.js"
 import { hexToBytes } from "../evm/conversions.js"
 import type { WasmLoadError } from "../evm/errors.js"
+import { EvmLive } from "../evm/ethereumjs.js"
 import type { HostAdapterShape } from "../evm/host-adapter.js"
 import { HostAdapterLive, HostAdapterService } from "../evm/host-adapter.js"
 import type { ReleaseSpecShape } from "../evm/release-spec.js"
 import { ReleaseSpecLive, ReleaseSpecService } from "../evm/release-spec.js"
 import type { EvmWasmShape } from "../evm/wasm.js"
-import { EvmWasmLive, EvmWasmService, EvmWasmTest } from "../evm/wasm.js"
+import { EvmWasmLive, EvmWasmService } from "../evm/wasm.js"
 import { JournalLive } from "../state/journal.js"
 import { WorldStateLive } from "../state/world-state.js"
 import { fundAccounts, generateTestAccounts, getTestAccounts, type TestAccount } from "./accounts.js"
 import { type FilterManagerApi, makeFilterManager } from "./filter-manager.js"
 import type { ForkDataError } from "./fork/errors.js"
-import { resolveForkConfig } from "./fork/fork-config.js"
+import { fetchForkNonces, resolveForkConfig } from "./fork/fork-config.js"
 import { ForkWorldStateLive } from "./fork/fork-state.js"
 import { HttpTransportLive, HttpTransportService } from "./fork/http-transport.js"
 import { type ImpersonationManagerApi, makeImpersonationManager } from "./impersonation-manager.js"
@@ -26,6 +27,7 @@ import { MiningService, MiningServiceLive, syntheticBlockHash } from "./mining.j
 import type { NodeConfig } from "./node-config.js"
 import { makeNodeConfig } from "./node-config.js"
 import { makeSnapshotManager, type SnapshotManagerApi } from "./snapshot-manager.js"
+import { makeStateLock, type StateLock } from "./state-lock.js"
 import type { TxPoolApi } from "./tx-pool.js"
 import { TxPoolLive, TxPoolService } from "./tx-pool.js"
 
@@ -59,14 +61,11 @@ export interface TevmNodeShape {
 	readonly chainId: bigint
 	/** Pre-funded test accounts (deterministic Hardhat/Anvil defaults). */
 	readonly accounts: readonly TestAccount[]
-	/**
-	 * Held by whoever changes the node, so that one change finishes before the next starts.
-	 * Not re-entrant: regenerateAccounts takes it itself.
-	 */
-	readonly stateLock: Effect.Semaphore
+	/** Taken once per RPC request, MCP tool call, scheduled block and state change from the terminal UI. */
+	readonly stateLock: StateLock
 	/** Replace the funded local accounts and invalidate existing snapshots. */
 	readonly regenerateAccounts: () => Effect.Effect<void, AccountRegenerationError>
-	/** Restore the initial chain and fund the current development accounts. The caller holds stateLock. */
+	/** Restore the initial chain and fund the current development accounts. */
 	readonly reset: () => Effect.Effect<void>
 	/** Mutable node configuration (gas, coinbase, timestamps, etc.). */
 	readonly nodeConfig: NodeConfig
@@ -114,6 +113,8 @@ export class TevmNodeService extends Context.Tag("TevmNode")<TevmNodeService, Te
 const TevmNodeLive = (
 	options: NodeOptions = {},
 	forkBlockNumber?: bigint,
+	/** Upstream nonces of the development accounts. Starting at zero would deploy to addresses already used upstream. */
+	forkNonces?: readonly bigint[],
 ): Layer.Layer<
 	TevmNodeService,
 	never,
@@ -172,51 +173,56 @@ const TevmNodeLive = (
 
 			// Create and fund deterministic test accounts
 			let accounts = getTestAccounts(options.accounts ?? 10)
-			yield* fundAccounts(hostAdapter, accounts)
-			const stateLock = yield* Effect.makeSemaphore(1)
+			yield* fundAccounts(hostAdapter, accounts, forkNonces)
+			const accountLock = yield* Effect.makeSemaphore(1)
+			const stateLock = yield* makeStateLock
 
 			// These checkpoints can be reused. Restoring them rebuilds fresh indexes each time.
 			const restoreGenesis = yield* blockchain.checkpoint()
 			const restoreEmptyPool = yield* txPool.checkpoint()
 			const reset = () =>
-				Effect.uninterruptible(
-					Effect.gen(function* () {
-						// Join the last scheduled block before discarding its chain.
-						yield* mining.setAutomine(true)
-						yield* snapshotManager.invalidate()
-						yield* restoreGenesis
-						yield* restoreEmptyPool
-						yield* hostAdapter.clearState()
-						yield* fundAccounts(hostAdapter, accounts)
-						yield* nodeConfig.reset()
-						yield* impersonationManager.clear()
-						filterManager.clear()
-					}),
+				accountLock.withPermits(1)(
+					Effect.uninterruptible(
+						Effect.gen(function* () {
+							// Join the last scheduled block before discarding its chain.
+							yield* mining.setAutomine(true)
+							yield* snapshotManager.invalidate()
+							yield* restoreGenesis
+							yield* restoreEmptyPool
+							yield* hostAdapter.clearState()
+							yield* fundAccounts(hostAdapter, accounts, forkNonces)
+							yield* nodeConfig.reset()
+							yield* impersonationManager.clear()
+							filterManager.clear()
+						}),
+					),
 				)
 
 			const regenerateAccounts = () =>
-				stateLock.withPermits(1)(
-					Effect.uninterruptible(
-						Effect.gen(function* () {
-							if (forkBlockNumber !== undefined) {
-								return yield* Effect.fail(
-									new AccountRegenerationError({
-										message: "Account regeneration is available on local nodes only",
-									}),
-								)
-							}
-							const next = yield* Effect.try({
-								try: () => generateTestAccounts(accounts),
-								catch: () => new AccountRegenerationError({ message: "Failed to generate development keys" }),
-							})
-							for (const { address } of accounts) {
-								yield* hostAdapter.deleteAccount(hexToBytes(address))
-								yield* impersonationManager.stopImpersonating(address)
-							}
-							yield* fundAccounts(hostAdapter, next)
-							yield* snapshotManager.invalidate()
-							accounts = next
-						}),
+				stateLock.exclusive(
+					accountLock.withPermits(1)(
+						Effect.uninterruptible(
+							Effect.gen(function* () {
+								if (forkBlockNumber !== undefined) {
+									return yield* Effect.fail(
+										new AccountRegenerationError({
+											message: "Account regeneration is available on local nodes only",
+										}),
+									)
+								}
+								const next = yield* Effect.try({
+									try: () => generateTestAccounts(accounts),
+									catch: () => new AccountRegenerationError({ message: "Failed to generate development keys" }),
+								})
+								for (const { address } of accounts) {
+									yield* hostAdapter.deleteAccount(hexToBytes(address))
+									yield* impersonationManager.stopImpersonating(address)
+								}
+								yield* fundAccounts(hostAdapter, next)
+								yield* snapshotManager.invalidate()
+								accounts = next
+							}),
+						),
 					),
 				)
 
@@ -226,7 +232,7 @@ const TevmNodeLive = (
 				blockchain,
 				releaseSpec,
 				txPool,
-				mining: { ...mining, setIntervalMining: (ms) => mining.setIntervalMining(ms, nodeConfig) },
+				mining: { ...mining, setIntervalMining: (ms) => mining.setIntervalMining(ms, nodeConfig, stateLock) },
 				snapshotManager,
 				impersonationManager,
 				filterManager,
@@ -296,11 +302,11 @@ export const TevmNode = {
 		),
 
 	/**
-	 * Local mode layer with test EVM (pure TypeScript mini-interpreter).
-	 * No WASM binary needed — suitable for unit/integration tests.
+	 * Local mode layer with the bundled JavaScript EVM. Used by the CLI, TUI and MCP server.
+	 * No WASM binary needed.
 	 */
 	LocalTest: (options: NodeOptions = {}): Layer.Layer<TevmNodeService> =>
-		TevmNodeLive(options).pipe(Layer.provide(sharedSubLayers(options)), Layer.provide(EvmWasmTest)),
+		TevmNodeLive(options).pipe(Layer.provide(sharedSubLayers(options)), Layer.provide(EvmLive(options.hardfork))),
 
 	/**
 	 * Fork mode layer with real WASM EVM.
@@ -334,7 +340,13 @@ export const TevmNode = {
 				...(options.wasmPath !== undefined ? { wasmPath: options.wasmPath } : {}),
 			}
 
-			return TevmNodeLive(nodeOpts, config.blockNumber).pipe(
+			const nonces = yield* fetchForkNonces(
+				transport,
+				getTestAccounts(options.accounts ?? 10).map(({ address }) => address),
+				config.blockNumber,
+			)
+
+			return TevmNodeLive(nodeOpts, config.blockNumber, nonces).pipe(
 				Layer.provide(forkSharedSubLayers(nodeOpts, config.blockNumber)),
 				Layer.provide(transportLayer),
 				Layer.provide(EvmWasmLive(options.wasmPath, options.hardfork)),
@@ -371,10 +383,16 @@ export const TevmNode = {
 				...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
 			}
 
-			return TevmNodeLive(nodeOpts, config.blockNumber).pipe(
+			const nonces = yield* fetchForkNonces(
+				transport,
+				getTestAccounts(options.accounts ?? 10).map(({ address }) => address),
+				config.blockNumber,
+			)
+
+			return TevmNodeLive(nodeOpts, config.blockNumber, nonces).pipe(
 				Layer.provide(forkSharedSubLayers(nodeOpts, config.blockNumber)),
 				Layer.provide(transportLayer),
-				Layer.provide(EvmWasmTest),
+				Layer.provide(EvmLive(options.hardfork)),
 			)
 		}),
 
@@ -389,7 +407,7 @@ export const TevmNode = {
 		TevmNodeLive(options, options.blockNumber).pipe(
 			Layer.provide(forkSharedSubLayers(options, options.blockNumber)),
 			Layer.provide(transportLayer),
-			Layer.provide(EvmWasmTest),
+			Layer.provide(EvmLive(options.hardfork)),
 		),
 } as const
 

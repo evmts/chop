@@ -1,6 +1,7 @@
 // Anvil-specific JSON-RPC procedures (anvil_* methods).
 
 import { Effect, Ref } from "effect"
+import { getBalanceHandler } from "../handlers/getBalance.js"
 import {
 	autoImpersonateAccountHandler,
 	impersonateAccountHandler,
@@ -12,7 +13,7 @@ import { setCodeHandler } from "../handlers/setCode.js"
 import { setNonceHandler } from "../handlers/setNonce.js"
 import { setStorageAtHandler } from "../handlers/setStorageAt.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { wrapErrors } from "./errors.js"
+import { InvalidParamsError, wholeNumber, wrapErrors } from "./errors.js"
 import { bigintToHex, type Procedure, parseStorageSlot } from "./eth.js"
 
 // ---------------------------------------------------------------------------
@@ -21,19 +22,24 @@ import { bigintToHex, type Procedure, parseStorageSlot } from "./eth.js"
 
 /**
  * anvil_mine → mine N blocks (default 1).
- * Reads nodeConfig overrides (baseFee, gasLimit, timestamp, timeOffset, interval)
- * and passes them to the mining service.
- * Params: [blockCount?, timestampDelta?]
+ * Params: [blockCount?, secondsBetweenBlocks?]. Like Anvil, the clock moves forward before each block.
  * Returns: null on success.
  */
 export const anvilMine =
 	(node: TevmNodeShape): Procedure =>
-	(params) =>
+	([count, interval]) =>
 		wrapErrors(
 			Effect.gen(function* () {
-				const blockCount = params[0] !== undefined ? Number(params[0]) : 1
-
-				yield* mineConfiguredBlocks(node, blockCount)
+				const blocks = Number(yield* wholeNumber(count ?? 1, "blockCount"))
+				if (interval == null) {
+					yield* mineConfiguredBlocks(node, blocks)
+					return null
+				}
+				const seconds = yield* wholeNumber(interval, "interval")
+				for (let mined = 0; mined < blocks; mined++) {
+					yield* Ref.update(node.nodeConfig.timeOffset, (offset) => offset + seconds)
+					yield* mineConfiguredBlocks(node)
+				}
 				return null
 			}),
 		)
@@ -51,6 +57,43 @@ export const anvilSetBalance =
 				const address = params[0] as string
 				const balance = BigInt(params[1] as string)
 				yield* setBalanceHandler(node)({ address, balance })
+				return null
+			}),
+		)
+
+/** anvil_addBalance(address, amount) → null. Adds to the balance of an account. */
+export const anvilAddBalance =
+	(node: TevmNodeShape): Procedure =>
+	([address, amount]) =>
+		wrapErrors(
+			Effect.gen(function* () {
+				const added = yield* wholeNumber(amount, "amount")
+				const current = yield* getBalanceHandler(node)({ address: String(address) })
+				yield* setBalanceHandler(node)({ address: String(address), balance: current + added })
+				return null
+			}),
+		)
+
+/** anvil_getAutomine → whether each transaction gets its own block at once. */
+export const anvilGetAutomine =
+	(node: TevmNodeShape): Procedure =>
+	(_params) =>
+		Effect.map(node.mining.getMode(), (mode) => mode === "auto")
+
+/** anvil_getIntervalMining → seconds between blocks, or null without interval mining. */
+export const anvilGetIntervalMining =
+	(node: TevmNodeShape): Procedure =>
+	(_params) =>
+		Effect.map(node.mining.getInterval(), (ms) => (ms === 0 ? null : ms / 1000))
+
+/** anvil_setTime(timestamp) → null. The clock continues from this time. */
+export const anvilSetTime =
+	(node: TevmNodeShape): Procedure =>
+	([value]) =>
+		wrapErrors(
+			Effect.gen(function* () {
+				const timestamp = yield* wholeNumber(value, "timestamp")
+				yield* Ref.set(node.nodeConfig.timeOffset, timestamp - BigInt(Math.floor(Date.now() / 1000)))
 				return null
 			}),
 		)
@@ -256,14 +299,11 @@ export const anvilSetNextBlockBaseFeePerGas =
  */
 export const anvilSetCoinbase =
 	(node: TevmNodeShape): Procedure =>
-	(params) =>
-		wrapErrors(
-			Effect.gen(function* () {
-				const address = params[0] as string
-				yield* Ref.set(node.nodeConfig.coinbase, address)
-				return null
-			}),
-		)
+	([address]) =>
+		// Executing code reads this address, so a malformed one would fail every later transaction.
+		typeof address === "string" && /^0x[0-9a-fA-F]{40}$/.test(address)
+			? Ref.set(node.nodeConfig.coinbase, address).pipe(Effect.as(null))
+			: Effect.fail(new InvalidParamsError({ message: "Expected a 20-byte coinbase address" }))
 
 /**
  * anvil_setBlockGasLimit → set the block gas limit.

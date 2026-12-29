@@ -357,16 +357,16 @@ describe("chop keccak (E2E)", () => {
 // ---------------------------------------------------------------------------
 
 describe("chop sig (E2E)", () => {
-	it("computes transfer selector", async () => {
-		const result = await runCli("sig 'transfer(address,uint256)'")
+	it.each([
+		["transfer(address,uint256)", "0xa9059cbb"],
+		["balanceOf(address)", "0x70a08231"],
+		["totalSupply()", "0x18160ddd"],
+		["transferFrom(address,address,uint256)", "0x23b872dd"],
+		["setRecord((address,uint256)[])", "0x52a0991c"],
+	])("computes the selector for %s", async (signature, expected) => {
+		const result = await runCli(`sig '${signature}'`)
 		expect(result.exitCode).toBe(0)
-		expect(result.stdout.trim()).toBe("0xa9059cbb")
-	})
-
-	it("computes balanceOf selector", async () => {
-		const result = await runCli("sig 'balanceOf(address)'")
-		expect(result.exitCode).toBe(0)
-		expect(result.stdout.trim()).toBe("0x70a08231")
+		expect(result.stdout.trim()).toBe(expected)
 	})
 
 	it("produces JSON output with --json flag", async () => {
@@ -375,12 +375,6 @@ describe("chop sig (E2E)", () => {
 		const parsed = JSON.parse(result.stdout.trim())
 		expect(parsed.result).toBe("0xa9059cbb")
 	})
-
-	it("computes totalSupply selector", async () => {
-		const result = await runCli("sig 'totalSupply()'")
-		expect(result.exitCode).toBe(0)
-		expect(result.stdout.trim()).toBe("0x18160ddd")
-	})
 })
 
 // ---------------------------------------------------------------------------
@@ -388,16 +382,18 @@ describe("chop sig (E2E)", () => {
 // ---------------------------------------------------------------------------
 
 describe("chop sig-event (E2E)", () => {
-	it("computes Transfer event topic", async () => {
-		const result = await runCli("sig-event 'Transfer(address,address,uint256)'")
+	it.each([
+		["Transfer(address,address,uint256)", "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"],
+		["Approval(address,address,uint256)", "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925"],
+		["SomeEvent(uint256)", "0x379340f64b65a8890c7ea4f6d86d2359beaf41080f36a7ea64b78a2c06eee3f0"],
+		[
+			"TransferBatch(address,address,address,uint256[],uint256[])",
+			"0x4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb",
+		],
+	])("computes the event topic for %s", async (signature, expected) => {
+		const result = await runCli(`sig-event '${signature}'`)
 		expect(result.exitCode).toBe(0)
-		expect(result.stdout.trim()).toBe("0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef")
-	})
-
-	it("computes Approval event topic", async () => {
-		const result = await runCli("sig-event 'Approval(address,address,uint256)'")
-		expect(result.exitCode).toBe(0)
-		expect(result.stdout.trim()).toBe("0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925")
+		expect(result.stdout.trim()).toBe(expected)
 	})
 
 	it("produces JSON output with --json flag", async () => {
@@ -500,13 +496,6 @@ describe("keccakHandler — extended edge cases", () => {
 // ---------------------------------------------------------------------------
 
 describe("sigHandler — more selectors", () => {
-	it.effect("computes approve(address,uint256) selector → 0x095ea7b3", () =>
-		Effect.gen(function* () {
-			const result = yield* sigHandler("approve(address,uint256)")
-			expect(result).toBe("0x095ea7b3")
-		}),
-	)
-
 	it.effect("computes transferFrom(address,address,uint256) selector → 0x23b872dd", () =>
 		Effect.gen(function* () {
 			const result = yield* sigHandler("transferFrom(address,address,uint256)")
@@ -514,24 +503,10 @@ describe("sigHandler — more selectors", () => {
 		}),
 	)
 
-	it.effect("computes totalSupply() selector → 0x18160ddd", () =>
-		Effect.gen(function* () {
-			const result = yield* sigHandler("totalSupply()")
-			expect(result).toBe("0x18160ddd")
-		}),
-	)
-
 	it.effect("computes allowance(address,address) selector → 0xdd62ed3e", () =>
 		Effect.gen(function* () {
 			const result = yield* sigHandler("allowance(address,address)")
 			expect(result).toBe("0xdd62ed3e")
-		}),
-	)
-
-	it.effect("computes name() selector → 0x06fdde03", () =>
-		Effect.gen(function* () {
-			const result = yield* sigHandler("name()")
-			expect(result).toBe("0x06fdde03")
 		}),
 	)
 
@@ -555,20 +530,6 @@ describe("sigHandler — more selectors", () => {
 // ---------------------------------------------------------------------------
 
 describe("sigEventHandler — more events", () => {
-	it.effect("computes Approval(address,address,uint256) topic → 0x8c5be1e5...", () =>
-		Effect.gen(function* () {
-			const result = yield* sigEventHandler("Approval(address,address,uint256)")
-			expect(result).toBe("0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925")
-		}),
-	)
-
-	it.effect("computes Transfer(address,address,uint256) topic", () =>
-		Effect.gen(function* () {
-			const result = yield* sigEventHandler("Transfer(address,address,uint256)")
-			expect(result).toBe("0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef")
-		}),
-	)
-
 	it.effect("computes OwnershipTransferred(address,address) topic", () =>
 		Effect.gen(function* () {
 			const result = yield* sigEventHandler("OwnershipTransferred(address,address)")
@@ -1048,30 +1009,6 @@ describe("chop keccak (E2E) — additional edge cases", () => {
 	})
 })
 
-describe("chop sig (E2E) — additional edge cases", () => {
-	it("handles no-arg function signature", async () => {
-		const result = await runCli("sig 'totalSupply()'")
-		expect(result.exitCode).toBe(0)
-		expect(result.stdout.trim()).toBe("0x18160ddd")
-	})
-
-	it("handles complex multi-arg signature", async () => {
-		const result = await runCli("sig 'transferFrom(address,address,uint256)'")
-		expect(result.exitCode).toBe(0)
-		expect(result.stdout.trim()).toBe("0x23b872dd")
-	})
-})
-
-describe("chop sig-event (E2E) — additional edge cases", () => {
-	it("handles single-arg event", async () => {
-		const result = await runCli("sig-event 'SomeEvent(uint256)'")
-		expect(result.exitCode).toBe(0)
-		const output = result.stdout.trim()
-		expect(output).toMatch(/^0x[0-9a-f]{64}$/)
-		expect(output.length).toBe(66)
-	})
-})
-
 describe("chop hash-message (E2E) — additional edge cases", () => {
 	it("handles numeric string message", async () => {
 		const result = await runCli("hash-message 12345")
@@ -1115,13 +1052,6 @@ describe("keccakHandler — more boundary conditions", () => {
 			const result = yield* keccakHandler(largeHex)
 			expect(result).toMatch(/^0x[0-9a-f]{64}$/)
 			expect(result.length).toBe(66)
-		}),
-	)
-
-	it.effect("hashes hex with single byte '0x00'", () =>
-		Effect.gen(function* () {
-			const result = yield* keccakHandler("0x00")
-			expect(result).toBe("0xbc36789e7a1e281436464229828f817d6612f7b477d66591ff96a9e064bcc98a")
 		}),
 	)
 
@@ -1391,12 +1321,6 @@ describe("E2E edge cases — additional", () => {
 	it("chop sig with no arg should error (missing required argument)", async () => {
 		const result = await runCli("sig")
 		expect(result.exitCode).not.toBe(0)
-	})
-
-	it("chop sig-event 'Transfer(address,address,uint256)' matches known topic hash", async () => {
-		const result = await runCli("sig-event 'Transfer(address,address,uint256)'")
-		expect(result.exitCode).toBe(0)
-		expect(result.stdout.trim()).toBe("0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef")
 	})
 
 	it("chop hash-message with multi-word message", async () => {

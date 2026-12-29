@@ -3,8 +3,7 @@ import { Checkbox as CheckboxPrimitive, useCheckboxContext } from '@kobalte/core
 import type { PolymorphicProps } from '@kobalte/core/polymorphic'
 import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
-import { Show, type ValidComponent, type VoidProps } from 'solid-js'
-import { splitProps } from 'solid-js'
+import { type JSX, Show, splitProps, type ValidComponent, type VoidProps } from 'solid-js'
 import { cn } from '~/lib/cn'
 
 /**
@@ -49,13 +48,21 @@ export const checkboxVariants = cva(
  * ```
  */
 export type CheckboxControlProps<T extends ValidComponent = 'div'> = VoidProps<
-	KobalteCheckboxControlProps<T> & VariantProps<typeof checkboxVariants> & { class?: string }
+	KobalteCheckboxControlProps<T> &
+		VariantProps<typeof checkboxVariants> &
+		Pick<JSX.AriaAttributes, 'aria-label' | 'aria-labelledby' | 'aria-describedby'> & { class?: string }
 >
 
 export const CheckboxControl = <T extends ValidComponent = 'div'>(
 	props: PolymorphicProps<T, CheckboxControlProps<T>>,
 ) => {
-	const [local, rest] = splitProps(props as CheckboxControlProps, ['class', 'size', 'aria-label', 'aria-labelledby', 'aria-describedby'])
+	const [local, rest] = splitProps(props as CheckboxControlProps, [
+		'class',
+		'size',
+		'aria-label',
+		'aria-labelledby',
+		'aria-describedby',
+	])
 
 	const state = useCheckboxContext()
 
@@ -90,7 +97,8 @@ export const CheckboxControl = <T extends ValidComponent = 'div'>(
 				<CheckboxPrimitive.Indicator class="flex items-center justify-center text-current">
 					{/* Show checkmark when checked */}
 					<Show when={!state.indeterminate()}>
-						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class={iconSize()}>
+						<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class={iconSize()}>
+							<title>Checkbox checked</title>
 							<path
 								fill="none"
 								stroke="currentColor"
@@ -99,12 +107,12 @@ export const CheckboxControl = <T extends ValidComponent = 'div'>(
 								stroke-width="2"
 								d="m5 12l5 5L20 7"
 							/>
-							<title>Checkbox checked</title>
 						</svg>
 					</Show>
 					{/* Show minus icon when indeterminate */}
 					<Show when={state.indeterminate()}>
-						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class={iconSize()}>
+						<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class={iconSize()}>
+							<title>Checkbox indeterminate</title>
 							<path
 								fill="none"
 								stroke="currentColor"
@@ -113,7 +121,6 @@ export const CheckboxControl = <T extends ValidComponent = 'div'>(
 								stroke-width="2"
 								d="M5 12h14"
 							/>
-							<title>Checkbox indeterminate</title>
 						</svg>
 					</Show>
 				</CheckboxPrimitive.Indicator>

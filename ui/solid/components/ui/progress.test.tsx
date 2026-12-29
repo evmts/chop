@@ -1,4 +1,6 @@
 import { render, screen } from '@solidjs/testing-library'
+import { createSignal } from 'solid-js'
+import { compile } from 'tailwindcss'
 import { describe, expect, it } from 'vitest'
 import { Progress, ProgressLabel, ProgressValueLabel } from './progress'
 
@@ -86,19 +88,22 @@ describe('Progress Component', () => {
 	})
 
 	describe('Progress Values', () => {
-		it('should handle 0% progress', () => {
-			render(() => <Progress value={0} />)
-			expect(document.querySelector('[role="progressbar"]')).toBeInTheDocument()
-		})
+		it('sizes the fill to the current percentage through completion and reset', async ({ onTestFinished }) => {
+			const [value, setValue] = createSignal(0)
+			render(() => <Progress value={value()} fillClass="test-fill" />)
+			const fill = screen.getByRole('progressbar').querySelector('.test-fill')!
 
-		it('should handle 100% progress', () => {
-			render(() => <Progress value={100} />)
-			expect(document.querySelector('[role="progressbar"]')).toBeInTheDocument()
-		})
+			// Vitest omits app.css. Apply the actual Tailwind utilities from the rendered fill.
+			const { build } = await compile('@tailwind utilities;')
+			const styles = document.createElement('style')
+			styles.textContent = build([...fill.classList])
+			document.head.append(styles)
+			onTestFinished(() => styles.remove())
 
-		it('should handle partial progress', () => {
-			render(() => <Progress value={42} />)
-			expect(document.querySelector('[role="progressbar"]')).toBeInTheDocument()
+			for (const percentage of [0, 25, 100, 0]) {
+				setValue(percentage)
+				expect(getComputedStyle(fill).width).toBe(`${percentage}%`)
+			}
 		})
 	})
 

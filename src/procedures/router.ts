@@ -1,11 +1,14 @@
 import { Effect } from "effect"
 import type { TevmNodeShape } from "../node/index.js"
 import {
+	anvilAddBalance,
 	anvilAutoImpersonateAccount,
 	anvilDropAllTransactions,
 	anvilDropTransaction,
 	anvilDumpState,
 	anvilEnableTraces,
+	anvilGetAutomine,
+	anvilGetIntervalMining,
 	anvilImpersonateAccount,
 	anvilLoadState,
 	anvilMine,
@@ -23,15 +26,17 @@ import {
 	anvilSetNonce,
 	anvilSetRpcUrl,
 	anvilSetStorageAt,
+	anvilSetTime,
 	anvilStopImpersonatingAccount,
 } from "./anvil.js"
 import { debugTraceBlockByHash, debugTraceBlockByNumber, debugTraceCall, debugTraceTransaction } from "./debug.js"
-import { type CallRevertedError, type InternalError, type InvalidParamsError, MethodNotFoundError } from "./errors.js"
+import { type ExecutionError, type InvalidParamsError, MethodNotFoundError } from "./errors.js"
 import {
 	ethAccounts,
 	ethBlockNumber,
 	ethCall,
 	ethChainId,
+	ethCreateAccessList,
 	ethEstimateGas,
 	ethFeeHistory,
 	ethGasPrice,
@@ -56,11 +61,21 @@ import {
 	ethNewPendingTransactionFilter,
 	ethSendRawTransaction,
 	ethSendTransaction,
-	ethSign,
 	ethUninstallFilter,
 	type Procedure,
 	type ProcedureResult,
 } from "./eth.js"
+import {
+	ethBlobBaseFee,
+	ethGetBlockReceipts,
+	ethGetFilterLogs,
+	ethGetRawTransactionByHash,
+	ethGetUncleCount,
+	ethSyncing,
+	txpoolContent,
+	txpoolInspect,
+	txpoolStatus,
+} from "./eth-reads.js"
 import {
 	evmIncreaseTime,
 	evmMine,
@@ -71,6 +86,8 @@ import {
 	evmSnapshot,
 } from "./evm.js"
 import { netListening, netPeerCount, netVersion } from "./net.js"
+import { ethSign, ethSignTransaction, ethSignTypedData, personalSign } from "./signing.js"
+import { ethSimulateV1 } from "./simulate.js"
 import { web3ClientVersion, web3Sha3 } from "./web3.js"
 
 // ---------------------------------------------------------------------------
@@ -96,9 +113,14 @@ const methods: Record<string, (node: TevmNodeShape) => Procedure> = {
 	eth_gasPrice: ethGasPrice,
 	eth_maxPriorityFeePerGas: ethMaxPriorityFeePerGas,
 	eth_estimateGas: ethEstimateGas,
+	eth_createAccessList: ethCreateAccessList,
+	eth_simulateV1: ethSimulateV1,
 	eth_feeHistory: ethFeeHistory,
 	eth_getLogs: ethGetLogs,
 	eth_sign: ethSign,
+	eth_signTransaction: ethSignTransaction,
+	eth_signTypedData_v4: ethSignTypedData,
+	personal_sign: personalSign,
 	eth_getProof: ethGetProof,
 	eth_newFilter: ethNewFilter,
 	eth_getFilterChanges: ethGetFilterChanges,
@@ -110,6 +132,17 @@ const methods: Record<string, (node: TevmNodeShape) => Procedure> = {
 	eth_getBlockTransactionCountByNumber: ethGetBlockTransactionCountByNumber,
 	eth_getTransactionByBlockHashAndIndex: ethGetTransactionByBlockHashAndIndex,
 	eth_getTransactionByBlockNumberAndIndex: ethGetTransactionByBlockNumberAndIndex,
+	eth_getBlockReceipts: ethGetBlockReceipts,
+	eth_getUncleCountByBlockHash: ethGetUncleCount,
+	eth_getUncleCountByBlockNumber: ethGetUncleCount,
+	eth_getRawTransactionByHash: ethGetRawTransactionByHash,
+	eth_getFilterLogs: ethGetFilterLogs,
+	eth_blobBaseFee: ethBlobBaseFee,
+	eth_syncing: ethSyncing,
+	// txpool_* methods
+	txpool_content: txpoolContent,
+	txpool_inspect: txpoolInspect,
+	txpool_status: txpoolStatus,
 	// net_* methods
 	net_version: netVersion,
 	net_listening: netListening,
@@ -120,6 +153,10 @@ const methods: Record<string, (node: TevmNodeShape) => Procedure> = {
 	// Anvil methods
 	anvil_mine: anvilMine,
 	anvil_setBalance: anvilSetBalance,
+	anvil_addBalance: anvilAddBalance,
+	anvil_getAutomine: anvilGetAutomine,
+	anvil_getIntervalMining: anvilGetIntervalMining,
+	anvil_setTime: anvilSetTime,
 	anvil_setCode: anvilSetCode,
 	anvil_setNonce: anvilSetNonce,
 	anvil_setStorageAt: anvilSetStorageAt,
@@ -148,6 +185,8 @@ const methods: Record<string, (node: TevmNodeShape) => Procedure> = {
 	debug_traceBlockByHash: debugTraceBlockByHash,
 	// EVM methods
 	evm_mine: evmMine,
+	evm_setAccountNonce: anvilSetNonce,
+	evm_setTime: anvilSetTime,
 	evm_setAutomine: evmSetAutomine,
 	evm_setIntervalMining: evmSetIntervalMining,
 	evm_snapshot: evmSnapshot,
@@ -183,30 +222,28 @@ const resolveMethodAlias = (method: string): string => {
 // Router
 // ---------------------------------------------------------------------------
 
-/** Whether a method can change the node: transaction submission and everything under anvil_* or evm_*. */
-export const changesNode = (method: unknown): boolean =>
-	typeof method === "string" && /^(eth_send|anvil_|evm_)/.test(resolveMethodAlias(method))
-
 /**
  * Route a JSON-RPC method name + params to the appropriate procedure.
  * Unknown methods fail with MethodNotFoundError. Known methods preserve their procedure errors.
  *
  * Supports hardhat_* and ganache_* compatibility aliases for all anvil_* methods.
  *
- * Changes run one at a time. Each reads state, may pause (for an upstream fork read or a long
- * execution) and then writes, so overlapping changes would overwrite each other. Reads stay concurrent.
+ * Contract execution is asynchronous, so requests can overlap. A method that can change the node runs alone.
+ * Every other method shares the lock with its peers, so it sees no half-applied change. Requests take the lock
+ * in arrival order, so later items of a batch see the changes of earlier ones.
  */
 export const methodRouter =
 	(node: TevmNodeShape) =>
 	(
 		method: string,
 		params: readonly unknown[],
-	): Effect.Effect<ProcedureResult, MethodNotFoundError | InternalError | CallRevertedError | InvalidParamsError> => {
+	): Effect.Effect<ProcedureResult, MethodNotFoundError | ExecutionError | InvalidParamsError> => {
 		const resolved = resolveMethodAlias(method)
 		const factory = methods[resolved]
 		if (!factory) {
 			return Effect.fail(new MethodNotFoundError({ method }))
 		}
-		const result = factory(node)(params)
-		return changesNode(method) ? node.stateLock.withPermits(1)(result) : result
+		const { exclusive, shared } = node.stateLock
+		const run = /^(eth_send|anvil_|evm_)/.test(resolved) ? exclusive : shared
+		return run(factory(node)(params))
 	}

@@ -31,7 +31,6 @@ interface EvmDebuggerProps {
 }
 
 const EvmDebugger = (props: EvmDebuggerProps) => {
-	const [isUpdating, setIsUpdating] = createSignal(false)
 	const [activePanel, setActivePanel] = createSignal('all')
 
 	return (
@@ -60,7 +59,7 @@ const EvmDebugger = (props: EvmDebuggerProps) => {
 			/>
 			<div class="mx-auto flex max-w-7xl flex-col gap-6 px-3 pb-6 sm:px-6">
 				<ErrorAlert error={props.error()} setError={props.setError} />
-				<StateSummary state={props.state as EvmState} isUpdating={isUpdating()} />
+				<StateSummary state={props.state as EvmState} isUpdating={props.isRunning()} />
 				<Show when={activePanel() === 'all' || activePanel() === 'bytecode'}>
 					<ExecutionStepsView
 						blocks={props.state.blocks}

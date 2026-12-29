@@ -1,9 +1,9 @@
+import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
 import { createSignal } from 'solid-js'
-import { render, screen, fireEvent, waitFor } from '@solidjs/testing-library'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import Memory from './Memory'
-import type { EvmState } from '~/lib/types'
 import { toast } from 'solid-sonner'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EvmState } from '~/lib/types'
+import Memory from './Memory'
 
 // Mock dependencies
 vi.mock('solid-sonner', () => ({
@@ -22,7 +22,8 @@ describe('Memory', () => {
 		gasLeft: 1000000,
 		depth: 1,
 		stack: [],
-		memory: '0xdeadbeef00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899aabb',
+		memory:
+			'0xdeadbeef00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899aabb',
 		storage: [],
 		logs: [],
 		returnData: '0x',

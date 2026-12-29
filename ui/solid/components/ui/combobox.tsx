@@ -68,7 +68,8 @@ export const ComboboxTrigger = <T extends ValidComponent = 'button'>(
 			>
 				{local.children}
 				<ComboboxPrimitive.Icon class="flex h-3.5 w-3.5 items-center justify-center">
-					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="h-4 w-4 opacity-50">
+					<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="h-4 w-4 opacity-50">
+						<title>Arrow</title>
 						<path
 							fill="none"
 							stroke="currentColor"
@@ -77,7 +78,6 @@ export const ComboboxTrigger = <T extends ValidComponent = 'button'>(
 							stroke-width="2"
 							d="m8 9l4-4l4 4m0 6l-4 4l-4-4"
 						/>
-						<title>Arrow</title>
 					</svg>
 				</ComboboxPrimitive.Icon>
 			</ComboboxPrimitive.Trigger>
@@ -127,7 +127,8 @@ export const ComboboxItem = <T extends ValidComponent = 'li'>(props: Polymorphic
 			{...rest}
 		>
 			<ComboboxPrimitive.ItemIndicator class="absolute right-2 flex h-3.5 w-3.5 items-center justify-center">
-				<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="h-4 w-4">
+				<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="h-4 w-4">
+					<title>Checked</title>
 					<path
 						fill="none"
 						stroke="currentColor"
@@ -136,7 +137,6 @@ export const ComboboxItem = <T extends ValidComponent = 'li'>(props: Polymorphic
 						stroke-width="2"
 						d="m5 12l5 5L20 7"
 					/>
-					<title>Checked</title>
 				</svg>
 			</ComboboxPrimitive.ItemIndicator>
 			<ComboboxPrimitive.ItemLabel>{local.children}</ComboboxPrimitive.ItemLabel>

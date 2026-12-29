@@ -49,16 +49,16 @@ const INITCODE_WORD_SIZE = 32n
 const FLOOR_COST_MULTIPLIER = 10n
 
 /** Gas per authorization tuple (EIP-7702). */
-const AUTHORIZATION_GAS = 12500n
+const AUTHORIZATION_GAS = 25000n
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-/** Access list entry for EIP-2930. */
+/** Access list entry for EIP-2930. Only the number of entries and keys affects the price. */
 export interface AccessListEntry {
-	readonly address: string
-	readonly storageKeys: readonly string[]
+	readonly address: string | Uint8Array
+	readonly storageKeys: readonly (string | Uint8Array)[]
 }
 
 /** Parameters for intrinsic gas calculation. */
@@ -84,7 +84,7 @@ export interface IntrinsicGasParams {
  *
  * @param params - Transaction parameters for gas calculation.
  * @param spec - Release spec with hardfork feature flags.
- * @returns Standard intrinsic gas and the minimum admissible transaction gas limit.
+ * @returns Standard intrinsic gas, the calldata floor and the minimum admissible transaction gas limit.
  */
 export const intrinsicGasCosts = (params: IntrinsicGasParams, spec: ReleaseSpecShape) => {
 	let gas = TX_BASE_COST
@@ -124,8 +124,19 @@ export const intrinsicGasCosts = (params: IntrinsicGasParams, spec: ReleaseSpecS
 	}
 
 	const floorGas = spec.isEip7623Enabled ? TX_BASE_COST + FLOOR_COST_MULTIPLIER * (zeroBytes + 4n * nonZeroBytes) : 0n
-	return { standard: gas, minimum: floorGas > gas ? floorGas : gas }
+	return { standard: gas, floor: floorGas, minimum: floorGas > gas ? floorGas : gas }
 }
 
 export const calculateIntrinsicGas = (params: IntrinsicGasParams, spec: ReleaseSpecShape): bigint =>
 	intrinsicGasCosts(params, spec).minimum
+
+/** Gas a transaction pays for. EIP-3529 caps the refund at a fifth of the gas spent. The calldata floor applies after it.
+ * A refund can bring the total below the intrinsic gas. */
+export const chargedGas = (
+	{ standard, floor }: Pick<ReturnType<typeof intrinsicGasCosts>, "standard" | "floor">,
+	{ gasUsed, refund = 0n }: { readonly gasUsed: bigint; readonly refund?: bigint },
+): bigint => {
+	const spent = standard + gasUsed
+	const net = spent - (refund < spent / 5n ? refund : spent / 5n)
+	return net < floor ? floor : net
+}

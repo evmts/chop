@@ -87,7 +87,9 @@ export const registerPrompts = (server: McpServer): void => {
 				address: z.string().describe("The contract address to inspect (0x-prefixed, 20 bytes)."),
 				slots: z
 					.string()
-					.describe("Comma-separated list of storage slot numbers to read (e.g., '0,1,2' or '0x0,0x1,0x2')."),
+					.describe(
+						"Comma-separated storage slots to read, each as 0x followed by 1 to 64 hex digits (e.g., '0x0,0x1,0x2').",
+					),
 			},
 		},
 		async ({ address, slots }) => ({

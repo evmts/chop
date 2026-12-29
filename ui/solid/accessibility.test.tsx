@@ -1,10 +1,9 @@
 import { render, screen } from '@solidjs/testing-library'
 import { createSignal } from 'solid-js'
 import { createStore } from 'solid-js/store'
-import { describe, it, expect, beforeEach } from 'vitest'
-import App from './App'
-import Header from './components/evm-debugger/Header'
+import { beforeEach, describe, expect, it } from 'vitest'
 import Controls from './components/evm-debugger/Controls'
+import Header from './components/evm-debugger/Header'
 import Memory from './components/evm-debugger/Memory'
 import Stack from './components/evm-debugger/Stack'
 import Storage from './components/evm-debugger/Storage'
@@ -436,19 +435,13 @@ describe('Accessibility Tests', () => {
 			})
 		})
 
-		it('should use article or section for main content areas', () => {
+		it('names the memory region using its visible heading', () => {
 			const [state] = createStore(mockEvmState)
-
-			const { container } = render(() => <Memory state={state} />)
-
-			// Should have semantic sectioning elements
-			const hasSemanticSections =
-				container.querySelector('article') ||
-				container.querySelector('section') ||
-				container.querySelector('[role="region"]')
-
-			// At minimum should have proper card structure
-			expect(container.querySelector('[class*="card"]')).toBeInTheDocument()
+			render(() => <Memory state={state} />)
+			const heading = screen.getByRole('heading', { name: /^Memory \(/ })
+			const region = screen.getByRole('region', { name: heading.textContent! })
+			expect(region).toContainElement(heading)
+			expect(region).toHaveAttribute('aria-labelledby', heading.id)
 		})
 	})
 

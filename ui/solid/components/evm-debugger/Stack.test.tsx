@@ -1,9 +1,9 @@
+import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
 import { createSignal } from 'solid-js'
-import { render, screen, fireEvent, waitFor } from '@solidjs/testing-library'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import Stack from './Stack'
-import type { EvmState } from '~/lib/types'
 import { toast } from 'solid-sonner'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EvmState } from '~/lib/types'
+import Stack from './Stack'
 
 // Mock dependencies
 vi.mock('solid-sonner', () => ({
@@ -100,7 +100,7 @@ describe('Stack', () => {
 
 			await waitFor(() => {
 				expect(copyToClipboard).toHaveBeenCalledWith(
-					'0x0000000000000000000000000000000000000000000000000000000000000003'
+					'0x0000000000000000000000000000000000000000000000000000000000000003',
 				)
 			})
 		})
@@ -161,9 +161,7 @@ describe('Stack', () => {
 		})
 
 		it('should handle large stack', () => {
-			const largeStack = Array.from({ length: 100 }, (_, i) =>
-				`0x${i.toString(16).padStart(64, '0')}`
-			)
+			const largeStack = Array.from({ length: 100 }, (_, i) => `0x${i.toString(16).padStart(64, '0')}`)
 			const largeState = { ...mockState, stack: largeStack }
 
 			render(() => <Stack state={largeState} />)

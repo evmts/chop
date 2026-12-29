@@ -20,9 +20,7 @@ interface BytecodeLoaderProps {
 const DEFAULT_CONTRACT_INDEX = 7
 const getDefaultContract = () => {
 	if (DEFAULT_CONTRACT_INDEX < 0 || DEFAULT_CONTRACT_INDEX >= sampleContracts.length) {
-		console.warn(
-			`DEFAULT_CONTRACT_INDEX ${DEFAULT_CONTRACT_INDEX} is out of bounds. Using first contract.`,
-		)
+		console.warn(`DEFAULT_CONTRACT_INDEX ${DEFAULT_CONTRACT_INDEX} is out of bounds. Using first contract.`)
 		return sampleContracts[0]
 	}
 	return sampleContracts[DEFAULT_CONTRACT_INDEX]
@@ -79,7 +77,10 @@ const validateBytecode = (bytecode: string): BytecodeValidationResult => {
 	// Check maximum length (50KB = 50000 bytes reasonable limit)
 	const MAX_BYTECODE_LENGTH = 50000
 	if (byteLength > MAX_BYTECODE_LENGTH) {
-		return { isValid: false, error: `Bytecode exceeds maximum length of ${MAX_BYTECODE_LENGTH} bytes (current: ${byteLength} bytes)` }
+		return {
+			isValid: false,
+			error: `Bytecode exceeds maximum length of ${MAX_BYTECODE_LENGTH} bytes (current: ${byteLength} bytes)`,
+		}
 	}
 
 	return { isValid: true }
@@ -149,9 +150,7 @@ const BytecodeLoader: Component<BytecodeLoaderProps> = (props) => {
 						<ComboboxItem item={itemProps.item}>
 							<div class="flex flex-col items-start">
 								<span class="font-medium">{itemProps.item.rawValue.name}</span>
-								<span class="text-muted-foreground text-xs">
-									{itemProps.item.rawValue.description}
-								</span>
+								<span class="text-muted-foreground text-xs">{itemProps.item.rawValue.description}</span>
 							</div>
 						</ComboboxItem>
 					)}
@@ -210,12 +209,15 @@ const BytecodeLoader: Component<BytecodeLoaderProps> = (props) => {
 					aria-label="Load bytecode"
 					class="gap-2"
 				>
-					<Show when={!isLoading()} fallback={
-						<div class="flex items-center gap-2">
-							<div class="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-							Loading...
-						</div>
-					}>
+					<Show
+						when={!isLoading()}
+						fallback={
+							<div class="flex items-center gap-2">
+								<div class="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+								Loading...
+							</div>
+						}
+					>
 						<UploadIcon class="h-4 w-4" />
 						Load Bytecode
 					</Show>

@@ -1,19 +1,21 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import App from './App'
+import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
+import type { ComponentProps } from 'solid-js'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type EvmDebugger from '~/components/evm-debugger/EvmDebugger'
 import type { EvmState } from '~/lib/types'
+import App from './App'
 
 // Mock the child components to focus on App.tsx behavior
 vi.mock('~/components/evm-debugger/EvmDebugger', () => ({
-	default: (props: any) => (
+	default: (props: ComponentProps<typeof EvmDebugger>) => (
 		<div data-testid="evm-debugger">
-			<button data-testid="run-pause-btn" onClick={props.handleRunPause}>
+			<button type="button" data-testid="run-pause-btn" onClick={props.handleRunPause}>
 				{props.isRunning() ? 'Pause' : 'Run'}
 			</button>
-			<button data-testid="step-btn" onClick={props.handleStep}>
+			<button type="button" data-testid="step-btn" onClick={props.handleStep}>
 				Step
 			</button>
-			<button data-testid="reset-btn" onClick={props.handleReset}>
+			<button type="button" data-testid="reset-btn" onClick={props.handleReset}>
 				Reset
 			</button>
 			<div data-testid="error-message">{props.error()}</div>
@@ -41,35 +43,21 @@ const mockEvmState: EvmState = {
 	blocks: [],
 }
 
+function notifyReady() {
+	if (!window.on_web_ui_ready) throw new Error('App did not install the ready callback')
+	return window.on_web_ui_ready()
+}
+
 describe('App Component', () => {
 	beforeEach(() => {
-		// Reset localStorage
-		localStorage.clear()
-
 		// Setup window function mocks - return JSON strings
 		window.load_bytecode = vi.fn().mockResolvedValue(JSON.stringify({ success: true }))
 		window.reset_evm = vi.fn().mockResolvedValue(JSON.stringify(mockEvmState))
 		window.step_evm = vi.fn().mockResolvedValue(JSON.stringify(mockEvmState))
 		window.get_evm_state = vi.fn().mockResolvedValue(JSON.stringify(mockEvmState))
-
-		// Clear existing window handlers
-		delete window.handleRunPause
-		delete window.handleStep
-		delete window.handleReset
-		delete window.on_web_ui_ready
-	})
-
-	afterEach(() => {
-		cleanup()
-		vi.clearAllMocks()
 	})
 
 	describe('Initialization', () => {
-		it('should render without crashing', () => {
-			render(() => <App />)
-			expect(screen.getByTestId('evm-debugger')).toBeInTheDocument()
-		})
-
 		it('should initialize with light mode by default', () => {
 			render(() => <App />)
 			expect(screen.getByTestId('dark-mode')).toHaveTextContent('light')
@@ -90,111 +78,67 @@ describe('App Component', () => {
 			expect(screen.getByTestId('error-message')).toBeEmptyDOMElement()
 		})
 
-		it('should load execution speed from localStorage', async () => {
-			localStorage.setItem('executionSpeed', '500')
+		it.each([
+			['10', '10'],
+			['500', '500'],
+			['5000', '5000'],
+			['9', '200'],
+			['5001', '200'],
+			['invalid', '200'],
+		])('uses %s from storage or falls back to the default (expected %s ms)', (saved, expected) => {
+			localStorage.setItem('executionSpeed', saved)
 			render(() => <App />)
-			await waitFor(() => {
-				expect(screen.getByTestId('execution-speed')).toHaveTextContent('500')
-			})
-		})
-
-		it('should ignore invalid execution speed from localStorage', async () => {
-			localStorage.setItem('executionSpeed', 'invalid')
-			render(() => <App />)
-			await waitFor(() => {
-				expect(screen.getByTestId('execution-speed')).toHaveTextContent('200')
-			})
-		})
-
-		it('should clamp execution speed to valid range (10-5000)', async () => {
-			localStorage.setItem('executionSpeed', '10000')
-			render(() => <App />)
-			await waitFor(() => {
-				expect(screen.getByTestId('execution-speed')).toHaveTextContent('200')
-			})
+			expect(screen.getByTestId('execution-speed').textContent).toBe(expected)
 		})
 	})
 
-	describe('Window Functions Setup', () => {
-		it('should set up window.handleRunPause before mount', () => {
-			render(() => <App />)
-			expect(window.handleRunPause).toBeDefined()
-			expect(typeof window.handleRunPause).toBe('function')
-		})
+	describe('Native callbacks', () => {
+		const callbacks = ['handleRunPause', 'handleStep', 'handleReset', 'on_web_ui_ready'] as const
 
-		it('should set up window.handleStep before mount', () => {
-			render(() => <App />)
-			expect(window.handleStep).toBeDefined()
-			expect(typeof window.handleStep).toBe('function')
-		})
-
-		it('should set up window.handleReset before mount', () => {
-			render(() => <App />)
-			expect(window.handleReset).toBeDefined()
-			expect(typeof window.handleReset).toBe('function')
-		})
-
-		it('should set up window.on_web_ui_ready before mount', () => {
-			render(() => <App />)
-			expect(window.on_web_ui_ready).toBeDefined()
-			expect(typeof window.on_web_ui_ready).toBe('function')
-		})
-
-		it('should handle on_web_ui_ready called before mount completes (race condition)', async () => {
-			// Call before render to simulate race condition
-			render(() => <App />)
-
-			// Call immediately - should queue the callback
-			await window.on_web_ui_ready()
-
-			// Wait for mount to complete and process queue
-			await waitFor(() => {
-				expect(window.load_bytecode).toHaveBeenCalled()
-				expect(window.reset_evm).toHaveBeenCalled()
+		it('queues an early ready notification and releases the callbacks on unmount', async () => {
+			const { unmount } = render(() => {
+				const app = <App />
+				// Solid runs onMount after this render function returns.
+				for (const name of callbacks) expect(window[name]).toBeTypeOf('function')
+				void notifyReady()
+				expect(window.load_bytecode).not.toHaveBeenCalled()
+				return app
 			})
+
+			await waitFor(() => expect(window.reset_evm).toHaveBeenCalledTimes(1))
+			expect(window.load_bytecode).toHaveBeenCalledTimes(1)
+			unmount()
+			for (const name of callbacks) expect(window[name]).toBeUndefined()
+			fireEvent.keyDown(window, { key: 's' })
+			expect(window.step_evm).not.toHaveBeenCalled()
 		})
 
-		it('should handle on_web_ui_ready called after mount', async () => {
+		it('waits for the mounted backend to load bytecode before resetting', async () => {
 			render(() => <App />)
-			await waitFor(() => {})
-
-			await window.on_web_ui_ready()
-
-			expect(window.load_bytecode).toHaveBeenCalled()
-			expect(window.reset_evm).toHaveBeenCalled()
-		})
-	})
-
-	describe('Memory Leak Prevention', () => {
-		it('should clean up window functions on unmount', () => {
-			const { unmount } = render(() => <App />)
-
-			expect(window.handleRunPause).toBeDefined()
-			expect(window.handleStep).toBeDefined()
-			expect(window.handleReset).toBeDefined()
-			expect(window.on_web_ui_ready).toBeDefined()
-
-			unmount()
-
-			expect(window.handleRunPause).toBeUndefined()
-			expect(window.handleStep).toBeUndefined()
-			expect(window.handleReset).toBeUndefined()
-			expect(window.on_web_ui_ready).toBeUndefined()
+			expect(window.load_bytecode).not.toHaveBeenCalled()
+			await notifyReady()
+			expect(window.load_bytecode).toHaveBeenCalledTimes(1)
+			expect(window.reset_evm).toHaveBeenCalledTimes(1)
+			expect(window.load_bytecode).toHaveBeenCalledBefore(vi.mocked(window.reset_evm))
 		})
 
-		it('should remove keydown event listener on unmount', () => {
-			const addEventListenerSpy = vi.spyOn(window, 'addEventListener')
-			const removeEventListenerSpy = vi.spyOn(window, 'removeEventListener')
-
+		it('does not reset the backend if the app unmounts during bytecode loading', async () => {
 			const { unmount } = render(() => <App />)
-
-			const addCalls = addEventListenerSpy.mock.calls.filter((call) => call[0] === 'keydown')
-			expect(addCalls.length).toBeGreaterThan(0)
-
+			const initializing = notifyReady()
+			expect(window.load_bytecode).toHaveBeenCalledTimes(1)
 			unmount()
+			await initializing
+			expect(window.reset_evm).not.toHaveBeenCalled()
+		})
 
-			const removeCalls = removeEventListenerSpy.mock.calls.filter((call) => call[0] === 'keydown')
-			expect(removeCalls.length).toBe(addCalls.length)
+		it('stops handling keyboard input on unmount', async () => {
+			const { unmount } = render(() => <App />)
+			fireEvent.keyDown(window, { key: 's' })
+			await waitFor(() => expect(window.step_evm).toHaveBeenCalledTimes(1))
+			unmount()
+			for (const name of callbacks) expect(window[name]).toBeUndefined()
+			fireEvent.keyDown(window, { key: 's' })
+			expect(window.step_evm).toHaveBeenCalledTimes(1)
 		})
 	})
 
@@ -323,13 +267,13 @@ describe('App Component', () => {
 			fireEvent.click(button)
 
 			await vi.advanceTimersByTimeAsync(200)
-			const callCount = (window.step_evm as any).mock.calls.length
+			const callCount = vi.mocked(window.step_evm).mock.calls.length
 
 			unmount()
 
 			await vi.advanceTimersByTimeAsync(200)
 			// Should not increase after unmount
-			expect((window.step_evm as any).mock.calls.length).toBe(callCount)
+			expect(vi.mocked(window.step_evm).mock.calls.length).toBe(callCount)
 
 			vi.useRealTimers()
 		})
@@ -506,44 +450,31 @@ describe('App Component', () => {
 				expect(screen.getByTestId('run-pause-btn')).toHaveTextContent('Pause')
 			})
 
-			const initialCallCount = (window.step_evm as any).mock.calls.length
+			const initialCallCount = vi.mocked(window.step_evm).mock.calls.length
 
 			// Try to step while running
 			fireEvent.keyDown(window, { key: 's' })
 			await vi.advanceTimersByTimeAsync(50)
 
 			// Should not increase call count
-			expect((window.step_evm as any).mock.calls.length).toBe(initialCallCount)
+			expect(vi.mocked(window.step_evm).mock.calls.length).toBe(initialCallCount)
 
 			vi.useRealTimers()
 		})
 
-		it('should not trigger shortcuts when typing in input field', () => {
-			render(() => <App />)
+		it.each(['input', 'textarea', 'select', 'div'])('leaves keyboard input to a focused %s', (tag) => {
+			const { container } = render(() => <App />)
+			const field = document.createElement(tag)
+			if (tag === 'div') field.contentEditable = 'true'
+			container.append(field)
+			field.focus()
 
-			const input = document.createElement('input')
-			document.body.appendChild(input)
-
-			fireEvent.keyDown(input, { code: 'Space', key: ' ' })
-
-			// Should not toggle run/pause
+			expect(fireEvent.keyDown(field, { code: 'Space', key: ' ' })).toBe(true)
+			expect(fireEvent.keyDown(field, { key: 'r' })).toBe(true)
+			expect(fireEvent.keyDown(field, { key: 's' })).toBe(true)
 			expect(screen.getByTestId('run-pause-btn')).toHaveTextContent('Run')
-
-			document.body.removeChild(input)
-		})
-
-		it('should not trigger shortcuts when typing in textarea', () => {
-			render(() => <App />)
-
-			const textarea = document.createElement('textarea')
-			document.body.appendChild(textarea)
-
-			fireEvent.keyDown(textarea, { code: 'Space', key: ' ' })
-
-			// Should not toggle run/pause
-			expect(screen.getByTestId('run-pause-btn')).toHaveTextContent('Run')
-
-			document.body.removeChild(textarea)
+			expect(window.reset_evm).not.toHaveBeenCalled()
+			expect(window.step_evm).not.toHaveBeenCalled()
 		})
 	})
 
@@ -552,7 +483,7 @@ describe('App Component', () => {
 			window.load_bytecode = vi.fn().mockRejectedValue(new Error('Load failed'))
 
 			render(() => <App />)
-			await window.on_web_ui_ready()
+			await notifyReady()
 
 			await waitFor(() => {
 				expect(screen.getByTestId('error-message')).toHaveTextContent('Load failed')

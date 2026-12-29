@@ -1,51 +1,42 @@
 import { Effect } from "effect"
-import { bigintToBytes32, bytesToHex, hexToBytes } from "../evm/conversions.js"
-import { frameBalances } from "../evm/host-adapter.js"
+import { bytesToHex } from "../evm/conversions.js"
 import type { TraceResult, TracerConfig } from "../evm/trace-types.js"
-import type { ExecuteParams } from "../evm/wasm.js"
+import type { ExecuteParams, HostCallbacks } from "../evm/wasm.js"
 import type { TevmNodeShape } from "../node/index.js"
-import { HandlerError } from "./errors.js"
+import { warmList } from "./authorizations.js"
+import { simulationTarget } from "./blockContext.js"
+import { buildExecuteParams, type CallParams } from "./call.js"
+import { HandlerError, type UnknownBlockError } from "./errors.js"
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
 /** Parameters for traceCallHandler. */
-export interface TraceCallParams {
-	/** Target contract address (0x-prefixed hex). If omitted, `data` is treated as raw bytecode. */
-	readonly to?: string
-	/** Caller address (0x-prefixed hex). Defaults to zero address. */
-	readonly from?: string
-	/** Calldata or bytecode (0x-prefixed hex). */
-	readonly data?: string
-	/** Value to send in wei. */
-	readonly value?: bigint
-	/** Gas limit. Defaults to 10_000_000. */
-	readonly gas?: bigint
+export interface TraceCallParams extends CallParams {
 	/** Optional tracer configuration. */
 	readonly tracerConfig?: TracerConfig
 }
 
 // ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
-
-/**
- * Build ExecuteParams, only including optional fields when they have values.
- * Uses conditional spreading to maintain type safety with exactOptionalPropertyTypes.
- */
-const buildExecuteParams = (base: { bytecode: Uint8Array }, extras: TraceCallParams): ExecuteParams => ({
-	bytecode: base.bytecode,
-	...(extras.from ? { caller: hexToBytes(extras.from) } : {}),
-	...(extras.value !== undefined ? { value: bigintToBytes32(extras.value) } : {}),
-	...(extras.gas !== undefined ? { gas: extras.gas } : {}),
-	...(extras.to ? { address: hexToBytes(extras.to) } : {}),
-	...(extras.data && extras.to ? { calldata: hexToBytes(extras.data) } : {}),
-})
-
-// ---------------------------------------------------------------------------
 // Handler
 // ---------------------------------------------------------------------------
+
+/** Execute with tracing. A reverted or halted execution still returns the steps it took. */
+export const traceExecution = (
+	node: TevmNodeShape,
+	params: ExecuteParams,
+	host: HostCallbacks,
+): Effect.Effect<TraceResult, HandlerError> =>
+	node.evm.executeWithTrace(params, host).pipe(
+		Effect.mapError((e) => new HandlerError({ message: e.message, cause: e })),
+		Effect.map((result) => ({
+			gas: result.gasUsed,
+			failed: !result.success,
+			returnValue: bytesToHex(result.output),
+			structLogs: result.structLogs,
+		})),
+	)
 
 /**
  * Handler for debug_traceCall.
@@ -58,52 +49,10 @@ const buildExecuteParams = (base: { bytecode: Uint8Array }, extras: TraceCallPar
  * @returns A function that takes trace call params and returns the trace result.
  */
 export const traceCallHandler =
-	(node: TevmNodeShape, replay?: { outstandingValue: bigint; refundedGas: bigint }) =>
-	(params: TraceCallParams): Effect.Effect<TraceResult, HandlerError> =>
+	(node: TevmNodeShape) =>
+	(params: TraceCallParams): Effect.Effect<TraceResult, HandlerError | UnknownBlockError> =>
 		Effect.gen(function* () {
-			// Resolve bytecode: from deployed contract or raw data
-			let bytecode: Uint8Array
-
-			if (params.to) {
-				// Contract call: look up code at `to`, use `data` as calldata
-				const toBytes = hexToBytes(params.to)
-				const account = yield* node.hostAdapter.getAccount(toBytes)
-
-				if (account.code.length === 0) {
-					// No code at address — return empty trace (like a transfer)
-					return {
-						gas: 0n,
-						failed: false,
-						returnValue: "0x",
-						structLogs: [],
-					} satisfies TraceResult
-				}
-
-				bytecode = account.code
-			} else {
-				// No `to` — treat `data` as raw bytecode
-				if (!params.data) {
-					return yield* Effect.fail(new HandlerError({ message: "traceCall requires either 'to' or 'data'" }))
-				}
-
-				bytecode = hexToBytes(params.data)
-			}
-
-			// Execute with tracing
-			const executeParams = buildExecuteParams({ bytecode }, params)
-			// Keep the original CALLVALUE, adjusting only outstanding balance deltas.
-			const frame = replay ? { ...executeParams, value: bigintToBytes32(replay.outstandingValue) } : executeParams
-			const callbacks = frameBalances(node.hostAdapter.hostCallbacks, frame, replay?.refundedGas)
-			const result = yield* node.evm
-				.executeWithTrace(executeParams, callbacks)
-				.pipe(
-					Effect.catchTag("WasmExecutionError", (e) => Effect.fail(new HandlerError({ message: e.message, cause: e }))),
-				)
-
-			return {
-				gas: result.gasUsed,
-				failed: !result.success,
-				returnValue: bytesToHex(result.output),
-				structLogs: result.structLogs,
-			} satisfies TraceResult
+			const { block, host, delegations } = yield* simulationTarget(node, params)
+			const execute = yield* buildExecuteParams(params, "traceCall")
+			return yield* traceExecution(node, { ...execute, ...warmList(params.accessList, delegations), block }, host)
 		})

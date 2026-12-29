@@ -1,8 +1,7 @@
 import type { PolymorphicProps } from '@kobalte/core/polymorphic'
-import type { PopoverContentProps, PopoverRootProps } from '@kobalte/core/popover'
+import type { PopoverRootProps } from '@kobalte/core/popover'
 import { Popover as PopoverPrimitive } from '@kobalte/core/popover'
-import { Show, type ParentProps, type ValidComponent } from 'solid-js'
-import { mergeProps, splitProps } from 'solid-js'
+import { mergeProps, type ParentProps, Show, splitProps, type ValidComponent } from 'solid-js'
 import { cn } from '~/lib/cn'
 
 /**
@@ -49,7 +48,7 @@ export const Popover = (props: PopoverRootProps) => {
  * ```
  */
 export type PopoverContentProps<T extends ValidComponent = 'div'> = ParentProps<
-	PopoverContentProps<T> & {
+	import('@kobalte/core/popover').PopoverContentProps<T> & {
 		class?: string
 		/** Whether to show the close button. Defaults to true. */
 		showCloseButton?: boolean

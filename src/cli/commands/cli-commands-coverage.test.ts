@@ -21,6 +21,7 @@ import { FetchHttpClient } from "@effect/platform"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../../tests/fixtures/dev-account.js"
 import { hexToBytes } from "../../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
@@ -119,8 +120,8 @@ describe("findBlockCommand body — coverage", () => {
 		Effect.gen(function* () {
 			const { server, url, node } = yield* setupServer
 			try {
-				const from = node.accounts[0]!.address
-				const to = node.accounts[1]!.address
+				const from = devAccount(node, 0).address
+				const to = devAccount(node, 1).address
 				// Send a couple of transactions to create blocks
 				yield* sendHandler(url, to, from, undefined, [], "0x1")
 				yield* sendHandler(url, to, from, undefined, [], "0x1")
@@ -379,8 +380,8 @@ describe("sendCommand body — coverage", () => {
 		Effect.gen(function* () {
 			const { server, url, node } = yield* setupServer
 			try {
-				const from = node.accounts[0]!.address
-				const to = node.accounts[1]!.address
+				const from = devAccount(node, 0).address
+				const to = devAccount(node, 1).address
 				const result = yield* sendHandler(url, to, from, undefined, [], "0x1")
 				// The non-JSON path does: Console.log(result)
 				expect(result).toMatch(/^0x[0-9a-f]{64}$/)
@@ -394,8 +395,8 @@ describe("sendCommand body — coverage", () => {
 		Effect.gen(function* () {
 			const { server, url, node } = yield* setupServer
 			try {
-				const from = node.accounts[0]!.address
-				const to = node.accounts[1]!.address
+				const from = devAccount(node, 0).address
+				const to = devAccount(node, 1).address
 				const result = yield* sendHandler(url, to, from, undefined, [], "0x1")
 				// The JSON path does: Console.log(JSON.stringify({ txHash: result }))
 				const jsonOutput = JSON.stringify({ txHash: result })
@@ -412,8 +413,8 @@ describe("sendCommand body — coverage", () => {
 		Effect.gen(function* () {
 			const { server, url, node } = yield* setupServer
 			try {
-				const from = node.accounts[0]!.address
-				const to = node.accounts[1]!.address
+				const from = devAccount(node, 0).address
+				const to = devAccount(node, 1).address
 				// sendHandler converts non-0x values: `0x${BigInt(value).toString(16)}`
 				const result = yield* sendHandler(url, to, from, undefined, [], "1000")
 				expect(result).toMatch(/^0x[0-9a-f]{64}$/)
@@ -431,8 +432,8 @@ describe("sendCommand body — coverage", () => {
 		Effect.gen(function* () {
 			const { server, url, node } = yield* setupServer
 			try {
-				const from = node.accounts[0]!.address
-				const to = node.accounts[1]!.address
+				const from = devAccount(node, 0).address
+				const to = devAccount(node, 1).address
 				const result = yield* sendHandler(url, to, from, undefined, [])
 				expect(result).toMatch(/^0x[0-9a-f]{64}$/)
 			} finally {

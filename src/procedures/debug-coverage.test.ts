@@ -75,27 +75,13 @@ describe("debugTraceCall branch coverage", () => {
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 
-	it.effect("numeric 'to' and 'from' (not string) with valid 'data' — exercises typeof !== 'string' branches", () =>
+	it.effect("rejects a 'to' or 'from' that is not an address", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-
-			// Pass numeric values for 'to' and 'from' so typeof !== 'string' branches are taken
-			// 'data' is a valid string so handler won't reject
-			// STOP opcode
-			const data = bytesToHex(new Uint8Array([0x00]))
-			const result = (yield* debugTraceCall(node)([
-				{
-					to: 12345, // not a string — should be skipped
-					from: 67890, // not a string — should be skipped
-					data, // valid string — included
-					value: "0x0", // value uses !== undefined check, so this is included
-					gas: "0xfffff", // gas uses !== undefined check, so this is included
-				},
-			])) as Record<string, unknown>
-
-			// Should succeed — to/from were skipped, data/value/gas included
-			expect(result.failed).toBe(false)
-			expect(typeof result.gas).toBe("string")
+			for (const call of [{ to: 12345 }, { from: 67890 }, { to: "0x12" }, { from: "alice" }]) {
+				const error = yield* Effect.flip(debugTraceCall(node)([{ data: "0x00", gas: "0xfffff", ...call }]))
+				expect(error._tag).toBe("InvalidParamsError")
+			}
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
 

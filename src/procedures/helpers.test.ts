@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { expect } from "vitest"
-import { serializeBlock, serializeLog, serializeTransaction } from "./helpers.js"
+import { logsBloom, serializeBlock, serializeLog, serializeTransaction } from "./helpers.js"
 
 describe("serializeBlock", () => {
 	it("serializes block with correct fields", () => {
@@ -62,6 +62,34 @@ describe("serializeBlock", () => {
 				value: "0x3e8",
 			}),
 		])
+	})
+
+	it("covers the logs of every transaction in the bloom, also when it lists hashes", () => {
+		const block = {
+			hash: `0x${"aa".repeat(32)}`,
+			parentHash: `0x${"bb".repeat(32)}`,
+			number: 42n,
+			timestamp: 1n,
+			gasLimit: 30_000_000n,
+			gasUsed: 0n,
+			baseFeePerGas: 1n,
+			transactionHashes: ["0x1", "0x2"],
+		}
+		const base = { from: "0x", value: 0n, gas: 0n, gasPrice: 0n, nonce: 0n, data: "0x" }
+		const [first, second] = ["11", "22"].map((byte) => ({
+			address: `0x${byte.repeat(20)}`,
+			topics: [`0x${byte.repeat(32)}`],
+			data: "0x",
+		}))
+		const txs = [
+			{ ...base, hash: "0x1", logs: first ? [first] : [] },
+			{ ...base, hash: "0x2", logs: second ? [second] : [] },
+		]
+		const { logsBloom: bloom, transactions } = serializeBlock(block, false, txs)
+		const union = txs.reduce((all, { logs }) => all | BigInt(logsBloom(logs)), 0n)
+		expect(transactions).toEqual(["0x1", "0x2"])
+		expect(union).not.toBe(BigInt(logsBloom(txs[0]?.logs ?? [])))
+		expect(BigInt(String(bloom))).toBe(union)
 	})
 
 	it("falls back to hashes when includeFullTxs is true but no fullTxs provided", () => {

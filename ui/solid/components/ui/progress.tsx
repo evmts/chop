@@ -24,7 +24,7 @@ const progressTrackVariants = cva('overflow-hidden rounded-full bg-primary/20', 
 })
 
 const progressFillVariants = cva(
-	'h-full w-[--kb-progress-fill-width] bg-primary transition-all duration-500 ease-linear data-[progress=complete]:bg-primary',
+	'h-full w-(--kb-progress-fill-width) bg-primary transition-all duration-500 ease-linear data-[progress=complete]:bg-primary',
 	{
 		variants: {
 			indeterminate: {
@@ -68,7 +68,11 @@ export const Progress = <T extends ValidComponent = 'div'>(props: PolymorphicPro
 	const [local, rest] = splitProps(props as ProgressProps, ['class', 'children', 'fillClass', 'size', 'indeterminate'])
 
 	return (
-		<ProgressPrimitive indeterminate={local.indeterminate ?? false} class={cn('flex w-full flex-col gap-2', local.class)} {...rest}>
+		<ProgressPrimitive
+			indeterminate={local.indeterminate ?? false}
+			class={cn('flex w-full flex-col gap-2', local.class)}
+			{...rest}
+		>
 			{local.children}
 			<ProgressPrimitive.Track class={progressTrackVariants({ size: local.size })}>
 				<ProgressPrimitive.Fill

@@ -2,6 +2,7 @@ import { FetchHttpClient } from "@effect/platform"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../../tests/fixtures/dev-account.js"
 import { hexToBytes } from "../../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
@@ -62,7 +63,7 @@ describe("RPC handlers — balance with funded account", () => {
 			const server = yield* startRpcServer({ port: 0 }, node)
 
 			// Use a funded account from the node
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 			try {
 				const result = yield* balanceHandler(`http://127.0.0.1:${server.port}`, sender.address)
 				// Should be the DEFAULT_BALANCE as decimal

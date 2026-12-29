@@ -1,3 +1,4 @@
+import { responseFor } from "../rpc/envelope.js"
 import type { CompiledContract } from "./compile.js"
 
 export function localRpcUrl(value: string): URL {
@@ -22,8 +23,8 @@ async function rpc(url: URL, method: string, params: readonly unknown[] = []): P
 		signal: AbortSignal.timeout(5000),
 	})
 	if (!response.ok) throw new Error(`RPC returned HTTP ${response.status}`)
-	const body = (await response.json()) as { error?: { message?: string }; result?: unknown }
-	if (body.error) throw new Error(body.error.message ?? "RPC request failed")
+	const body = responseFor(await response.json(), 1)
+	if (body.error) throw new Error(body.error.message || "RPC request failed")
 	return body.result
 }
 

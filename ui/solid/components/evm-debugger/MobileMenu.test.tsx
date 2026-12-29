@@ -1,6 +1,6 @@
-import { render, screen, fireEvent, waitFor } from '@solidjs/testing-library'
+import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
 import { createSignal } from 'solid-js'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import MobileMenu from './MobileMenu'
 
 describe('MobileMenu', () => {
@@ -295,14 +295,6 @@ describe('MobileMenu', () => {
 	})
 
 	describe('Accessibility', () => {
-		it('should have proper ARIA label for menu button', () => {
-			const props = createProps()
-			render(() => <MobileMenu {...props} />)
-
-			const menuButton = screen.getByLabelText('Open menu')
-			expect(menuButton).toBeInTheDocument()
-		})
-
 		it('should have proper ARIA expanded state', async () => {
 			const props = createProps()
 			render(() => <MobileMenu {...props} />)

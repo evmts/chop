@@ -1,4 +1,4 @@
-import '@testing-library/jest-dom'
+import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@solidjs/testing-library'
 import { Storage } from 'happy-dom'
 import { afterEach, beforeEach, vi } from 'vitest'
@@ -12,6 +12,8 @@ document.head.append(initialStyles)
 // Cleanup after each test
 afterEach(() => {
 	cleanup()
+	vi.clearAllMocks()
+	vi.unstubAllGlobals()
 })
 
 // Setup window mocks before each test
@@ -26,10 +28,9 @@ beforeEach(() => {
 	window.get_evm_state = async () => 'OK'
 
 	// Reset other window properties
-	delete window.handleRunPause
-	delete window.handleStep
-	delete window.handleReset
-	delete window.on_web_ui_ready
+	for (const name of ['handleRunPause', 'handleStep', 'handleReset', 'on_web_ui_ready']) {
+		Reflect.deleteProperty(window, name)
+	}
 })
 
 // Mock matchMedia

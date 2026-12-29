@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { Tooltip, TooltipArrow, TooltipContent, TooltipTrigger } from './tooltip'
 
 describe('Tooltip Components', () => {
@@ -57,7 +57,7 @@ describe('Tooltip Components', () => {
 				() => {
 					expect(screen.getByText('Tooltip content')).toBeInTheDocument()
 				},
-				{ timeout: 1000 }
+				{ timeout: 1000 },
 			)
 		})
 

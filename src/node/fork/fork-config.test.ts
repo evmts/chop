@@ -2,7 +2,13 @@ import { describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { expect } from "vitest"
 import { ForkRpcError } from "./errors.js"
-import { ForkConfigFromRpc, ForkConfigService, ForkConfigStatic, resolveForkConfig } from "./fork-config.js"
+import {
+	ForkConfigFromRpc,
+	ForkConfigService,
+	ForkConfigStatic,
+	fetchForkNonces,
+	resolveForkConfig,
+} from "./fork-config.js"
 import { type HttpTransportApi, HttpTransportService } from "./http-transport.js"
 
 // ---------------------------------------------------------------------------
@@ -129,3 +135,45 @@ it.effect("rejects negative pinned and upstream fork heights", () =>
 		}
 	}),
 )
+
+// ---------------------------------------------------------------------------
+// fetchForkNonces
+// ---------------------------------------------------------------------------
+
+describe("fetchForkNonces", () => {
+	it.effect("reads every nonce at the fork block in one batch", () =>
+		Effect.gen(function* () {
+			const batches: unknown[] = []
+			const transport: HttpTransportApi = {
+				...mockTransport({}),
+				batchRequest: (calls) => {
+					batches.push(calls)
+					return Effect.succeed(calls.map((_, i) => `0x${(i + 7).toString(16)}`))
+				},
+			}
+			expect(yield* fetchForkNonces(transport, ["0xaa", "0xbb"], 255n)).toEqual([7n, 8n])
+			expect(batches).toEqual([
+				[
+					{ method: "eth_getTransactionCount", params: ["0xaa", "0xff"] },
+					{ method: "eth_getTransactionCount", params: ["0xbb", "0xff"] },
+				],
+			])
+			// A node without accounts sends nothing, because an empty batch is an invalid request.
+			expect(yield* fetchForkNonces(transport, [], 255n)).toEqual([])
+			expect(batches).toHaveLength(1)
+		}),
+	)
+
+	it.effect("fails when the upstream has no answer", () =>
+		Effect.gen(function* () {
+			const missing = yield* Effect.flip(fetchForkNonces(mockTransport({}), ["0xaa"], 1n))
+			expect(missing).toMatchObject({ _tag: "ForkDataError" })
+			const offline: HttpTransportApi = {
+				...mockTransport({}),
+				batchRequest: () => Effect.fail(new ForkRpcError({ method: "batch", message: "offline" })),
+			}
+			const failed = yield* Effect.flip(fetchForkNonces(offline, ["0xaa"], 1n))
+			expect(failed.message).toBe("Failed to fetch account nonces: offline")
+		}),
+	)
+})

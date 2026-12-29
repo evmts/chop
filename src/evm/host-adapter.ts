@@ -1,18 +1,18 @@
 import { Context, Effect, Layer } from "effect"
 import type { Account } from "../state/account.js"
 import type { InvalidSnapshotError, MissingAccountError } from "../state/errors.js"
-import type { WorldStateDump, WorldStateSnapshot } from "../state/world-state.js"
+import type { WorldStateDump, WorldStateReader, WorldStateSnapshot } from "../state/world-state.js"
 import { WorldStateService, WorldStateTest } from "../state/world-state.js"
-import { bigintToBytes32, bytesToBigint, bytesToHex } from "./conversions.js"
+import { bigintToBytes32, bytesToHex } from "./conversions.js"
 import { WasmExecutionError } from "./errors.js"
-import type { ExecuteParams, HostCallbacks } from "./wasm.js"
+import type { HostCallbacks } from "./wasm.js"
 
 // ---------------------------------------------------------------------------
 // Service shape
 // ---------------------------------------------------------------------------
 
-/** Shape of the HostAdapter service — bridges EVM WASM to WorldState. */
-export interface HostAdapterShape {
+/** State at one point in time, for code to run on and for requests to read. */
+export interface StateReader {
 	/**
 	 * HostCallbacks object wired to WorldState for EvmWasmService.executeAsync().
 	 * The callbacks convert between Uint8Array (WASM convention) and
@@ -22,18 +22,27 @@ export interface HostAdapterShape {
 
 	/** Get account by byte address. Returns EMPTY_ACCOUNT for non-existent. */
 	readonly getAccount: (address: Uint8Array) => Effect.Effect<Account>
+	/** Get storage value by byte address + slot. Returns bigint. */
+	readonly getStorage: (address: Uint8Array, slot: Uint8Array) => Effect.Effect<bigint>
+}
+
+/** Shape of the HostAdapter service — bridges EVM WASM to WorldState. */
+export interface HostAdapterShape extends StateReader {
 	/** Set account at byte address. */
 	readonly setAccount: (address: Uint8Array, account: Account) => Effect.Effect<void>
 	/** Delete account at byte address. */
 	readonly deleteAccount: (address: Uint8Array) => Effect.Effect<void>
-	/** Get storage value by byte address + slot. Returns bigint. */
-	readonly getStorage: (address: Uint8Array, slot: Uint8Array) => Effect.Effect<bigint>
 	/** Set storage value. Fails if account doesn't exist. */
 	readonly setStorage: (
 		address: Uint8Array,
 		slot: Uint8Array,
 		value: bigint,
 	) => Effect.Effect<void, MissingAccountError>
+
+	/** Mark the current state, so `at` can read it after later changes. */
+	readonly mark: () => Effect.Effect<number>
+	/** Read the state at a mark. The reader is valid until the next change. */
+	readonly at: (mark: number) => Effect.Effect<StateReader>
 
 	/** Create a snapshot for later restore/commit. Delegates to WorldState. */
 	readonly snapshot: () => Effect.Effect<WorldStateSnapshot>
@@ -57,6 +66,37 @@ export interface HostAdapterShape {
 /** Context tag for the HostAdapter service. */
 export class HostAdapterService extends Context.Tag("HostAdapter")<HostAdapterService, HostAdapterShape>() {}
 
+const stateReader = (state: WorldStateReader): StateReader => {
+	const hostCallbacks: HostCallbacks = {
+		onStorageRead: (address: Uint8Array, slot: Uint8Array) =>
+			Effect.gen(function* () {
+				const addrHex = bytesToHex(address)
+				const slotHex = bytesToHex(slot)
+				const value = yield* state.getStorage(addrHex, slotHex)
+				return bigintToBytes32(value)
+			}).pipe(
+				Effect.catchAll((cause) => Effect.fail(new WasmExecutionError({ message: "Storage read failed", cause }))),
+			),
+
+		onAccountRead: (address: Uint8Array) => state.getAccount(bytesToHex(address)),
+
+		onBalanceRead: (address: Uint8Array) =>
+			Effect.gen(function* () {
+				const addrHex = bytesToHex(address)
+				const account = yield* state.getAccount(addrHex)
+				return bigintToBytes32(account.balance)
+			}).pipe(
+				Effect.catchAll((cause) => Effect.fail(new WasmExecutionError({ message: "Balance read failed", cause }))),
+			),
+	}
+
+	return {
+		hostCallbacks,
+		getAccount: (address) => state.getAccount(bytesToHex(address)),
+		getStorage: (address, slot) => state.getStorage(bytesToHex(address), bytesToHex(slot)),
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Live layer — depends on WorldStateService
 // ---------------------------------------------------------------------------
@@ -67,37 +107,16 @@ export const HostAdapterLive: Layer.Layer<HostAdapterService, never, WorldStateS
 	Effect.gen(function* () {
 		const worldState = yield* WorldStateService
 
-		const hostCallbacks: HostCallbacks = {
-			onStorageRead: (address: Uint8Array, slot: Uint8Array) =>
-				Effect.gen(function* () {
-					const addrHex = bytesToHex(address)
-					const slotHex = bytesToHex(slot)
-					const value = yield* worldState.getStorage(addrHex, slotHex)
-					return bigintToBytes32(value)
-				}).pipe(
-					Effect.catchAll((cause) => Effect.fail(new WasmExecutionError({ message: "Storage read failed", cause }))),
-				),
-
-			onBalanceRead: (address: Uint8Array) =>
-				Effect.gen(function* () {
-					const addrHex = bytesToHex(address)
-					const account = yield* worldState.getAccount(addrHex)
-					return bigintToBytes32(account.balance)
-				}).pipe(
-					Effect.catchAll((cause) => Effect.fail(new WasmExecutionError({ message: "Balance read failed", cause }))),
-				),
-		}
-
 		return {
-			hostCallbacks,
+			...stateReader(worldState),
 
-			getAccount: (address) => worldState.getAccount(bytesToHex(address)),
+			mark: () => worldState.mark(),
+
+			at: (mark) => Effect.map(worldState.at(mark), stateReader),
 
 			setAccount: (address, account) => worldState.setAccount(bytesToHex(address), account),
 
 			deleteAccount: (address) => worldState.deleteAccount(bytesToHex(address)),
-
-			getStorage: (address, slot) => worldState.getStorage(bytesToHex(address), bytesToHex(slot)),
 
 			setStorage: (address, slot, value) => worldState.setStorage(bytesToHex(address), bytesToHex(slot), value),
 
@@ -122,37 +141,3 @@ export const HostAdapterLive: Layer.Layer<HostAdapterService, never, WorldStateS
 
 /** Self-contained test layer (includes fresh WorldStateService + JournalService). */
 export const HostAdapterTest: Layer.Layer<HostAdapterService> = HostAdapterLive.pipe(Layer.provide(WorldStateTest))
-
-/**
- * BALANCE sees the transfer and the up-front gas payment while code runs.
- * Scope those deltas to reads in this frame. Only the transaction handler
- * commits the actual transfer and the final gas charge after execution.
- */
-export const frameBalances = (
-	host: HostCallbacks,
-	frame: Pick<ExecuteParams, "address" | "caller" | "value">,
-	prepaidGas = 0n,
-): HostCallbacks => {
-	const read = host.onBalanceRead
-	const value = frame.value ? bytesToBigint(frame.value) : 0n
-	if (!read || !frame.address || (value === 0n && prepaidGas === 0n)) return host
-	const target = bytesToHex(frame.address)
-	const sender = bytesToHex(frame.caller ?? new Uint8Array(20))
-	return {
-		...host,
-		onBalanceRead: (address) => {
-			const key = bytesToHex(address)
-			const credit = key === target ? value : 0n
-			const debit = key === sender ? value + prepaidGas : 0n
-			if (credit === debit) return read(address)
-			return read(address).pipe(
-				Effect.flatMap((bytes) => {
-					const adjusted = bytesToBigint(bytes) + credit - debit
-					return adjusted < 0n
-						? Effect.fail(new WasmExecutionError({ message: "Insufficient balance for simulated transfer" }))
-						: Effect.succeed(bigintToBytes32(adjusted))
-				}),
-			)
-		},
-	}
-}

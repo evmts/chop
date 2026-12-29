@@ -1,9 +1,12 @@
 import type { PolymorphicProps } from '@kobalte/core/polymorphic'
-import type { SwitchControlProps as KobalteSwitchControlProps, SwitchThumbProps as KobalteSwitchThumbProps } from '@kobalte/core/switch'
+import type {
+	SwitchControlProps as KobalteSwitchControlProps,
+	SwitchThumbProps as KobalteSwitchThumbProps,
+} from '@kobalte/core/switch'
 import { Switch as SwitchPrimitive } from '@kobalte/core/switch'
 import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
-import type { ComponentProps, ParentProps, ValidComponent, VoidProps } from 'solid-js'
+import type { ComponentProps, JSX, ParentProps, ValidComponent, VoidProps } from 'solid-js'
 import { createContext, splitProps, useContext } from 'solid-js'
 import { cn } from '~/lib/cn'
 
@@ -66,7 +69,9 @@ const switchThumbVariants = cva(
 )
 
 export type SwitchControlProps<T extends ValidComponent = 'input'> = ParentProps<
-	KobalteSwitchControlProps<T> & VariantProps<typeof switchControlVariants> & { class?: string }
+	KobalteSwitchControlProps<T> &
+		VariantProps<typeof switchControlVariants> &
+		Pick<JSX.AriaAttributes, 'aria-label' | 'aria-labelledby' | 'aria-describedby'> & { class?: string }
 >
 
 /**
@@ -76,7 +81,14 @@ export const SwitchControl = <T extends ValidComponent = 'input'>(
 	props: PolymorphicProps<T, SwitchControlProps<T>>,
 ) => {
 	const rootLabel = useContext(SwitchLabelContext)
-	const [local, rest] = splitProps(props as SwitchControlProps, ['class', 'children', 'size', 'aria-label', 'aria-labelledby', 'aria-describedby'])
+	const [local, rest] = splitProps(props as SwitchControlProps, [
+		'class',
+		'children',
+		'size',
+		'aria-label',
+		'aria-labelledby',
+		'aria-describedby',
+	])
 
 	return (
 		<>
@@ -86,10 +98,7 @@ export const SwitchControl = <T extends ValidComponent = 'input'>(
 				aria-describedby={local['aria-describedby']}
 				class="[&:focus-visible+div]:outline-none [&:focus-visible+div]:ring-[1.5px] [&:focus-visible+div]:ring-ring [&:focus-visible+div]:ring-offset-2 [&:focus-visible+div]:ring-offset-background"
 			/>
-			<SwitchPrimitive.Control
-				class={cn(switchControlVariants({ size: local.size }), local.class)}
-				{...rest}
-			>
+			<SwitchPrimitive.Control class={cn(switchControlVariants({ size: local.size }), local.class)} {...rest}>
 				{local.children}
 			</SwitchPrimitive.Control>
 		</>
@@ -106,10 +115,5 @@ export type SwitchThumbProps<T extends ValidComponent = 'div'> = VoidProps<
 export const SwitchThumb = <T extends ValidComponent = 'div'>(props: PolymorphicProps<T, SwitchThumbProps<T>>) => {
 	const [local, rest] = splitProps(props as SwitchThumbProps, ['class', 'size'])
 
-	return (
-		<SwitchPrimitive.Thumb
-			class={cn(switchThumbVariants({ size: local.size }), local.class)}
-			{...rest}
-		/>
-	)
+	return <SwitchPrimitive.Thumb class={cn(switchThumbVariants({ size: local.size }), local.class)} {...rest} />
 }

@@ -1,240 +1,206 @@
-//! ABI encoding/decoding commands
-
+//! Scalar ABI commands. Voltaire owns the binary format. Each command
+//! owns a short-lived arena for parsed arguments, codec data and output.
 const std = @import("std");
 const primitives = @import("primitives");
-const crypto_mod = @import("crypto");
+const abi = primitives.AbiEncoding;
 const cli = @import("../mod.zig");
-
 const Context = cli.Context;
-const CliError = cli.CliError;
+const Allocator = std.mem.Allocator;
+const Text = []const u8;
+const Type = abi.AbiType;
+const Value = abi.AbiValue;
+const trim = std.mem.trim;
+const spaces = " \t\r\n";
 
-/// ABI encode arguments (without selector)
-/// Usage: chop abi-encode <signature> [args...]
-pub fn encode(ctx: *Context, args: []const []const u8) CliError!void {
-    if (args.len == 0) {
-        try ctx.err("Usage: chop abi-encode <signature> [args...]\n", .{});
-        try ctx.err("Example: chop abi-encode \"transfer(address,uint256)\" 0x123... 1000\n", .{});
-        return CliError.MissingArgument;
+const Signature = struct {
+    name: Text,
+    inputs: []const Type,
+    outputs: []const Type,
+
+    fn parse(a: Allocator, source: Text) !Signature {
+        const s = trim(u8, source, spaces);
+        const open = std.mem.indexOfScalar(u8, s, '(') orelse return error.InvalidSignature;
+        const name = s[0..open];
+        for (name, 0..) |c, i| {
+            if (c != '_' and !std.ascii.isAlphabetic(c) and !(i > 0 and std.ascii.isDigit(c))) return error.InvalidName;
+        }
+        var rest = s[open..];
+        const inputs = try group(a, &rest);
+        const outputs = if (rest.len > 0) try group(a, &rest) else &.{};
+        if (rest.len != 0) return error.InvalidSignature;
+        return .{ .name = name, .inputs = inputs, .outputs = outputs };
     }
 
-    const signature = args[0];
-    const func_args = args[1..];
-
-    // Parse signature to extract types
-    const types = parseSignatureTypes(signature) catch {
-        try ctx.err("error: invalid function signature\n", .{});
-        return CliError.InvalidArgument;
-    };
-
-    // Encode arguments
-    const encoded = encodeArgs(ctx.allocator, types, func_args) catch |e| {
-        try ctx.err("error: encoding failed: {}\n", .{e});
-        return CliError.EncodingError;
-    };
-    defer ctx.allocator.free(encoded);
-
-    // Output
-    if (ctx.format == .json) {
-        try ctx.print("{{\"encoded\":\"0x", .{});
-        for (encoded) |byte| {
-            try ctx.print("{x:0>2}", .{byte});
+    // Only scalar types have a single, unambiguous comma-separated group.
+    fn group(a: Allocator, rest: *Text) ![]const Type {
+        if (rest.*[0] != '(') return error.InvalidSignature;
+        const close = std.mem.indexOfScalar(u8, rest.*, ')') orelse return error.InvalidSignature;
+        const body = trim(u8, rest.*[1..close], spaces);
+        rest.* = rest.*[close + 1 ..];
+        if (body.len == 0) return &.{};
+        var types: std.ArrayList(Type) = .empty;
+        var tokens = std.mem.splitScalar(u8, body, ',');
+        while (tokens.next()) |token| {
+            const t = trim(u8, token, spaces);
+            const kind: Type = if (std.mem.eql(u8, t, "uint"))
+                .uint256
+            else if (std.mem.eql(u8, t, "int"))
+                .int256
+            else
+                std.meta.stringToEnum(Type, t) orelse return error.InvalidAbiType;
+            if (std.mem.indexOfScalar(u8, t, '[') != null) return error.UnsupportedAbiType;
+            try types.append(a, kind);
         }
-        try ctx.print("\"}}\n", .{});
-    } else {
-        try ctx.print("0x", .{});
-        for (encoded) |byte| {
-            try ctx.print("{x:0>2}", .{byte});
-        }
-        try ctx.print("\n", .{});
+        return types.items;
     }
-}
-
-/// ABI decode data
-/// Usage: chop abi-decode <signature> <data>
-pub fn decode(ctx: *Context, args: []const []const u8) CliError!void {
-    if (args.len < 2) {
-        try ctx.err("Usage: chop abi-decode <signature> <data>\n", .{});
-        return CliError.MissingArgument;
-    }
-
-    // TODO: Full ABI decoding implementation
-    const signature = args[0];
-    const data = args[1];
-    try ctx.err("error: abi-decode not yet fully implemented for '{s}' with data '{s}'\n", .{ signature, data });
-    return CliError.EncodingError;
-}
-
-/// Encode function calldata (selector + args)
-/// Usage: chop calldata <signature> [args...]
-pub fn calldata(ctx: *Context, args: []const []const u8) CliError!void {
-    if (args.len == 0) {
-        try ctx.err("Usage: chop calldata <signature> [args...]\n", .{});
-        try ctx.err("Example: chop calldata \"transfer(address,uint256)\" 0x123... 1000\n", .{});
-        return CliError.MissingArgument;
-    }
-
-    const signature = args[0];
-    const func_args = args[1..];
-
-    // Compute selector (first 4 bytes of keccak256)
-    const sig_hash = crypto_mod.Hash.keccak256(signature);
-    const selector = sig_hash[0..4];
-
-    // Parse signature to extract types
-    const types = parseSignatureTypes(signature) catch {
-        try ctx.err("error: invalid function signature\n", .{});
-        return CliError.InvalidArgument;
-    };
-
-    // Encode arguments
-    const encoded_args = encodeArgs(ctx.allocator, types, func_args) catch |e| {
-        try ctx.err("error: encoding failed: {}\n", .{e});
-        return CliError.EncodingError;
-    };
-    defer ctx.allocator.free(encoded_args);
-
-    // Output selector + encoded args
-    if (ctx.format == .json) {
-        try ctx.print("{{\"calldata\":\"0x", .{});
-        for (selector) |byte| {
-            try ctx.print("{x:0>2}", .{byte});
-        }
-        for (encoded_args) |byte| {
-            try ctx.print("{x:0>2}", .{byte});
-        }
-        try ctx.print("\"}}\n", .{});
-    } else {
-        try ctx.print("0x", .{});
-        for (selector) |byte| {
-            try ctx.print("{x:0>2}", .{byte});
-        }
-        for (encoded_args) |byte| {
-            try ctx.print("{x:0>2}", .{byte});
-        }
-        try ctx.print("\n", .{});
-    }
-}
-
-const AbiType = enum {
-    address,
-    uint256,
-    uint128,
-    uint64,
-    uint32,
-    uint16,
-    uint8,
-    int256,
-    int128,
-    int64,
-    int32,
-    int16,
-    int8,
-    bool_type,
-    bytes32,
-    bytes,
-    string,
 };
 
-fn parseSignatureTypes(signature: []const u8) ![]const AbiType {
-    // Find opening paren
-    var start: usize = 0;
-    while (start < signature.len and signature[start] != '(') : (start += 1) {}
-    if (start >= signature.len) return error.InvalidSignature;
-    start += 1;
-
-    // Find closing paren
-    var end = signature.len - 1;
-    while (end > start and signature[end] != ')') : (end -= 1) {}
-    if (end <= start) {
-        // Empty params
-        return &[_]AbiType{};
-    }
-
-    // Get params string
-    const params = signature[start..end];
-    if (params.len == 0) return &[_]AbiType{};
-
-    // For now, return a static slice based on common patterns
-    // This is simplified - full implementation would parse dynamically
-    // Count commas to determine number of params
-    var count: usize = 1;
-    for (params) |c| {
-        if (c == ',') count += 1;
-    }
-
-    // Return appropriate static slice based on count
-    // Common pattern: (address,uint256)
-    if (count == 2) return &[_]AbiType{ .address, .uint256 };
-    if (count == 1) return &[_]AbiType{.address};
-    if (count == 3) return &[_]AbiType{ .address, .address, .uint256 };
-
-    return &[_]AbiType{ .address, .uint256 };
+fn withoutPrefix(s: Text) Text {
+    return if (s.len >= 2 and s[0] == '0' and (s[1] == 'x' or s[1] == 'X')) s[2..] else s;
 }
 
-fn encodeArgs(allocator: std.mem.Allocator, types: []const AbiType, args: []const []const u8) ![]u8 {
-    if (types.len != args.len) return error.ArgCountMismatch;
-    if (types.len == 0) return allocator.alloc(u8, 0);
+fn readHex(a: Allocator, input: Text) ![]u8 {
+    const digits = withoutPrefix(input);
+    if (digits.len % 2 != 0) return error.InvalidHex;
+    return std.fmt.hexToBytes(try a.alloc(u8, digits.len / 2), digits) catch return error.InvalidHex;
+}
 
-    // Each ABI-encoded value is 32 bytes
-    const result = try allocator.alloc(u8, types.len * 32);
-    errdefer allocator.free(result);
+fn number(comptime T: type, s: Text) !T {
+    if (s.len == 0 or std.mem.indexOfScalar(u8, s, '_') != null) return error.InvalidNumber;
+    const digits = withoutPrefix(s);
+    if (digits.len != s.len) {
+        if (digits.len == 0 or !std.ascii.isHex(digits[0])) return error.InvalidNumber;
+        return std.fmt.parseInt(T, digits, 16) catch return error.InvalidNumber;
+    }
+    return std.fmt.parseInt(T, s, 10) catch return error.InvalidNumber;
+}
 
-    for (types, args, 0..) |typ, arg, i| {
-        const offset = i * 32;
-        @memset(result[offset .. offset + 32], 0);
+fn argument(a: Allocator, kind: Type, s: Text) !Value {
+    return switch (kind) {
+        inline .uint8, .uint16, .uint32, .uint64, .uint128, .uint256, .int8, .int16, .int32, .int64, .int128 => |k| blk: {
+            const tag = @tagName(k);
+            break :blk @unionInit(Value, tag, try number(@FieldType(Value, tag), s));
+        },
+        // The pinned codec does not implement int256. Its unsigned word
+        // has the same bit representation, including the sign bit.
+        .int256 => .{ .uint256 = @bitCast(try number(i256, s)) },
+        .address => .{ .address = primitives.Address.fromHex(s) catch return error.InvalidAddress },
+        .bool => if (std.mem.eql(u8, s, "true") or std.mem.eql(u8, s, "1"))
+            .{ .bool = true }
+        else if (std.mem.eql(u8, s, "false") or std.mem.eql(u8, s, "0"))
+            .{ .bool = false }
+        else
+            error.InvalidBoolean,
+        inline .bytes1, .bytes2, .bytes3, .bytes4, .bytes8, .bytes16, .bytes32 => |k| blk: {
+            const tag = @tagName(k);
+            var bytes: @FieldType(Value, tag) = undefined;
+            const hex = withoutPrefix(s);
+            if (hex.len != 2 * bytes.len) return error.InvalidLength;
+            _ = std.fmt.hexToBytes(&bytes, hex) catch return error.InvalidHex;
+            break :blk @unionInit(Value, tag, bytes);
+        },
+        .string => if (std.unicode.utf8ValidateSlice(s)) .{ .string = s } else error.InvalidUtf8,
+        .bytes => .{ .bytes = try readHex(a, s) },
+        else => error.UnsupportedAbiType,
+    };
+}
 
-        switch (typ) {
-            .address => {
-                // Parse address and right-pad to 32 bytes
-                const addr = primitives.Address.fromHex(arg) catch return error.InvalidAddress;
-                @memcpy(result[offset + 12 .. offset + 32], &addr.bytes);
-            },
-            .uint256, .uint128, .uint64, .uint32, .uint16, .uint8 => {
-                // Parse number and encode as big-endian 32 bytes
-                const value = parseNumber(arg) catch return error.InvalidNumber;
-                std.mem.writeInt(u256, result[offset..][0..32], value, .big);
-            },
-            .int256, .int128, .int64, .int32, .int16, .int8 => {
-                // Parse signed number
-                const value = parseNumber(arg) catch return error.InvalidNumber;
-                std.mem.writeInt(u256, result[offset..][0..32], value, .big);
-            },
-            .bool_type => {
-                const value: u8 = if (std.mem.eql(u8, arg, "true") or std.mem.eql(u8, arg, "1")) 1 else 0;
-                result[offset + 31] = value;
-            },
-            .bytes32 => {
-                const bytes = parseBytes32(arg) catch return error.InvalidBytes;
-                @memcpy(result[offset .. offset + 32], &bytes);
-            },
-            .bytes, .string => {
-                // Dynamic types need different encoding
-                return error.DynamicTypeNotSupported;
-            },
+pub fn encode(ctx: *Context, args: []const Text) cli.CliError!void {
+    return encodeCommand(ctx, args, false);
+}
+
+pub fn calldata(ctx: *Context, args: []const Text) cli.CliError!void {
+    return encodeCommand(ctx, args, true);
+}
+
+fn encodeCommand(ctx: *Context, args: []const Text, with_selector: bool) !void {
+    if (args.len == 0) {
+        try ctx.err("Usage: chop {s} <signature> [args...]\n", .{if (with_selector) "calldata" else "abi-encode"});
+        return error.MissingArgument;
+    }
+
+    var arena = std.heap.ArenaAllocator.init(ctx.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const sig = try Signature.parse(a, args[0]);
+    if (with_selector and sig.name.len == 0) return error.MissingFunctionName;
+    if (sig.inputs.len != args.len - 1) return error.ArgCountMismatch;
+
+    const values = try a.alloc(Value, sig.inputs.len);
+    for (values, sig.inputs, args[1..]) |*v, kind, arg| v.* = try argument(a, kind, arg);
+    const data = try abi.encodeAbiParameters(a, values);
+    const prefix = if (with_selector)
+        try std.fmt.allocPrint(a, "{x}", .{abi.computeSelector(try abi.createFunctionSignature(a, sig.name, sig.inputs))})
+    else
+        "";
+    const line = if (ctx.format == .json)
+        try std.fmt.allocPrint(a, "{{\"{s}\":\"0x{s}{x}\"}}\n", .{ if (with_selector) "calldata" else "encoded", prefix, data })
+    else
+        try std.fmt.allocPrint(a, "0x{s}{x}\n", .{ prefix, data });
+    try ctx.stdout.writeAll(line);
+}
+
+/// Require disjoint, consecutive dynamic tails before Voltaire follows
+/// offsets. This bounds the total decoded storage by the supplied data.
+fn checkLayout(data: Text, types: []const Type) !void {
+    if (data.len % 32 != 0 or types.len > data.len / 32) return error.InvalidAbiData;
+    var tail = types.len * 32;
+    for (types, 0..) |kind, i| {
+        if (kind != .bytes and kind != .string) continue;
+        const offset = std.mem.readInt(u256, data[i * 32 ..][0..32], .big);
+        if (offset != tail or data.len - tail < 32) return error.InvalidAbiOffset;
+        const size = std.mem.readInt(u256, data[tail..][0..32], .big);
+        tail += 32;
+        if (size > data.len - tail) return error.InvalidAbiLength;
+        tail += std.mem.alignForward(usize, @intCast(size), 32);
+    }
+    if (tail != data.len) return error.TrailingAbiData;
+}
+
+fn formatValue(a: Allocator, kind: Type, value: Value) !Text {
+    if (kind == .int256) return std.fmt.allocPrint(a, "{d}", .{@as(i256, @bitCast(value.uint256))});
+    return switch (value) {
+        inline .uint8, .uint16, .uint32, .uint64, .uint128, .uint256, .int8, .int16, .int32, .int64, .int128 => |n| try std.fmt.allocPrint(a, "{d}", .{n}),
+        .bool => |b| if (b) "true" else "false",
+        .address => |addr| try std.fmt.allocPrint(a, "0x{x}", .{addr.bytes}),
+        .string => |s| s,
+        inline .bytes, .bytes1, .bytes2, .bytes3, .bytes4, .bytes8, .bytes16, .bytes32 => |b| try std.fmt.allocPrint(a, "0x{x}", .{b}),
+        else => error.UnsupportedAbiType,
+    };
+}
+
+pub fn decode(ctx: *Context, args: []const Text) cli.CliError!void {
+    if (args.len != 2) {
+        try ctx.err("Usage: chop abi-decode <signature> <data>\n", .{});
+        return if (args.len < 2) error.MissingArgument else error.ArgCountMismatch;
+    }
+
+    var arena = std.heap.ArenaAllocator.init(ctx.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const sig = try Signature.parse(a, args[0]);
+    const types = if (sig.outputs.len != 0) sig.outputs else sig.inputs;
+    const data = try readHex(a, args[1]);
+    try checkLayout(data, types);
+
+    const wire_types = try a.dupe(Type, types);
+    for (wire_types) |*kind| {
+        if (kind.* == .int256) kind.* = .uint256;
+    }
+    const values = try abi.decodeAbiParameters(a, data, wire_types);
+    // The decoder accepts nonzero padding, truncated integers and noncanonical
+    // booleans. Reject any input that cannot be reproduced byte for byte.
+    if (!std.mem.eql(u8, data, try abi.encodeAbiParameters(a, values))) return error.NonCanonicalData;
+    const fields = try a.alloc(Text, types.len);
+    for (fields, types, values) |*field, kind, value| field.* = try formatValue(a, kind, value);
+
+    if (ctx.format == .json) {
+        try ctx.stdout.writeAll(try std.json.Stringify.valueAlloc(a, .{ .result = fields }, .{}));
+        try ctx.stdout.writeAll("\n");
+    } else {
+        for (fields) |field| {
+            try ctx.stdout.writeAll(field);
+            try ctx.stdout.writeAll("\n");
         }
     }
-
-    return result;
-}
-
-fn parseNumber(input: []const u8) !u256 {
-    if (input.len >= 2 and input[0] == '0' and (input[1] == 'x' or input[1] == 'X')) {
-        return std.fmt.parseUnsigned(u256, input[2..], 16);
-    }
-    return std.fmt.parseUnsigned(u256, input, 10);
-}
-
-fn parseBytes32(input: []const u8) ![32]u8 {
-    const hex = if (input.len >= 2 and input[0] == '0' and (input[1] == 'x' or input[1] == 'X'))
-        input[2..]
-    else
-        input;
-
-    if (hex.len != 64) return error.InvalidLength;
-
-    var result: [32]u8 = undefined;
-    for (0..32) |i| {
-        result[i] = std.fmt.parseUnsigned(u8, hex[i * 2 .. i * 2 + 2], 16) catch return error.InvalidHex;
-    }
-    return result;
 }

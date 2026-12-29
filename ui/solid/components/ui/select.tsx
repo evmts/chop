@@ -80,9 +80,10 @@ export const SelectTrigger = <T extends ValidComponent = 'button'>(
 	)
 }
 
-export type SelectContentProps<T extends ValidComponent = 'div'> = import('@kobalte/core/select').SelectContentProps<T> & {
-	class?: string
-}
+export type SelectContentProps<T extends ValidComponent = 'div'> =
+	import('@kobalte/core/select').SelectContentProps<T> & {
+		class?: string
+	}
 
 /**
  * SelectContent - Container for select options.
@@ -124,7 +125,8 @@ export const SelectItem = <T extends ValidComponent = 'li'>(props: PolymorphicPr
 			{...rest}
 		>
 			<SelectPrimitive.ItemIndicator class="absolute right-2 flex h-3.5 w-3.5 items-center justify-center">
-				<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24">
+				<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24">
+					<title>Checked</title>
 					<path
 						fill="none"
 						stroke="currentColor"
@@ -133,7 +135,6 @@ export const SelectItem = <T extends ValidComponent = 'li'>(props: PolymorphicPr
 						stroke-width="2"
 						d="m5 12l5 5L20 7"
 					/>
-					<title>Checked</title>
 				</svg>
 			</SelectPrimitive.ItemIndicator>
 			<SelectPrimitive.ItemLabel>{local.children}</SelectPrimitive.ItemLabel>

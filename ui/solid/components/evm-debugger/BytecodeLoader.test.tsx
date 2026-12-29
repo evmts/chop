@@ -1,10 +1,10 @@
 import { render, screen, waitFor } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { createSignal } from 'solid-js'
-import BytecodeLoader from './BytecodeLoader'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EvmState } from '~/lib/types'
 import * as utils from '~/lib/utils'
+import BytecodeLoader from './BytecodeLoader'
 
 // Mock the utils module
 vi.mock('~/lib/utils', () => ({
@@ -39,9 +39,9 @@ describe('BytecodeLoader Component', () => {
 
 	const createTestProps = () => {
 		const [bytecode, setBytecode] = createSignal('0x6001')
-		const [error, setError] = createSignal('')
-		const [isRunning, setIsRunning] = createSignal(false)
-		const [state, setState] = createSignal<EvmState>(mockEvmState)
+		const [, setError] = createSignal('')
+		const [, setIsRunning] = createSignal(false)
+		const [, setState] = createSignal<EvmState>(mockEvmState)
 
 		return {
 			bytecode: bytecode(),
@@ -126,7 +126,7 @@ describe('BytecodeLoader Component', () => {
 		it('should clear validation error when user starts typing', async () => {
 			const user = userEvent.setup()
 			const [bytecode, setBytecode] = createSignal('')
-			const [error, setError] = createSignal('')
+			const [, setError] = createSignal('')
 			const props = {
 				...createTestProps(),
 				bytecode: bytecode(),
@@ -188,7 +188,7 @@ describe('BytecodeLoader Component', () => {
 		it('should reject empty bytecode', async () => {
 			const user = userEvent.setup()
 			const [bytecode, setBytecode] = createSignal('')
-			const [error, setError] = createSignal('')
+			const [, setError] = createSignal('')
 			const props = {
 				...createTestProps(),
 				bytecode: bytecode(),
@@ -210,7 +210,7 @@ describe('BytecodeLoader Component', () => {
 		it('should reject bytecode without 0x prefix', async () => {
 			const user = userEvent.setup()
 			const [bytecode, setBytecode] = createSignal('6001')
-			const [error, setError] = createSignal('')
+			const [, setError] = createSignal('')
 			const props = {
 				...createTestProps(),
 				bytecode: bytecode(),
@@ -232,7 +232,7 @@ describe('BytecodeLoader Component', () => {
 		it('should reject bytecode with only 0x prefix', async () => {
 			const user = userEvent.setup()
 			const [bytecode, setBytecode] = createSignal('0x')
-			const [error, setError] = createSignal('')
+			const [, setError] = createSignal('')
 			const props = {
 				...createTestProps(),
 				bytecode: bytecode(),
@@ -254,7 +254,7 @@ describe('BytecodeLoader Component', () => {
 		it('should reject bytecode with invalid hex characters', async () => {
 			const user = userEvent.setup()
 			const [bytecode, setBytecode] = createSignal('0x60xyz')
-			const [error, setError] = createSignal('')
+			const [, setError] = createSignal('')
 			const props = {
 				...createTestProps(),
 				bytecode: bytecode(),
@@ -276,7 +276,7 @@ describe('BytecodeLoader Component', () => {
 		it('should reject bytecode with odd length', async () => {
 			const user = userEvent.setup()
 			const [bytecode, setBytecode] = createSignal('0x600')
-			const [error, setError] = createSignal('')
+			const [, setError] = createSignal('')
 			const props = {
 				...createTestProps(),
 				bytecode: bytecode(),
@@ -300,7 +300,7 @@ describe('BytecodeLoader Component', () => {
 			// Create bytecode > 50000 bytes (100000 hex chars + 0x prefix)
 			const longBytecode = '0x' + '00'.repeat(50001)
 			const [bytecode, setBytecode] = createSignal(longBytecode)
-			const [error, setError] = createSignal('')
+			const [, setError] = createSignal('')
 			const props = {
 				...createTestProps(),
 				bytecode: bytecode(),
@@ -322,7 +322,7 @@ describe('BytecodeLoader Component', () => {
 		it('should accept valid bytecode', async () => {
 			const user = userEvent.setup()
 			const [bytecode, setBytecode] = createSignal('0x6001')
-			const [error, setError] = createSignal('')
+			const [, setError] = createSignal('')
 			const props = {
 				...createTestProps(),
 				bytecode: bytecode(),
@@ -342,7 +342,7 @@ describe('BytecodeLoader Component', () => {
 
 		it('should accept bytecode with uppercase hex', async () => {
 			const user = userEvent.setup()
-			const [bytecode, setBytecode] = createSignal('0x6001ABCD')
+			const [bytecode] = createSignal('0x6001ABCD')
 			const props = {
 				...createTestProps(),
 				bytecode: bytecode(),
@@ -362,7 +362,7 @@ describe('BytecodeLoader Component', () => {
 
 		it('should handle whitespace in bytecode', async () => {
 			const user = userEvent.setup()
-			const [bytecode, setBytecode] = createSignal('  0x6001  ')
+			const [bytecode] = createSignal('  0x6001  ')
 			const props = {
 				...createTestProps(),
 				bytecode: bytecode(),
@@ -503,10 +503,13 @@ describe('BytecodeLoader Component', () => {
 			const loadButton = screen.getByRole('button', { name: /load bytecode/i })
 			await user.click(loadButton)
 
-			await waitFor(() => {
-				// Check that error was set
-				expect(error()).toContain('Load failed')
-			}, { timeout: 3000 })
+			await waitFor(
+				() => {
+					// Check that error was set
+					expect(error()).toContain('Load failed')
+				},
+				{ timeout: 3000 },
+			)
 		})
 
 		it('should clear previous errors on successful load', async () => {
@@ -532,10 +535,13 @@ describe('BytecodeLoader Component', () => {
 			const loadButton = screen.getByRole('button', { name: /load bytecode/i })
 			await user.click(loadButton)
 
-			await waitFor(() => {
-				// Error should be cleared
-				expect(error()).toBe('')
-			}, { timeout: 3000 })
+			await waitFor(
+				() => {
+					// Error should be cleared
+					expect(error()).toBe('')
+				},
+				{ timeout: 3000 },
+			)
 		})
 
 		it('should stop loading state on error', async () => {
@@ -584,11 +590,14 @@ describe('BytecodeLoader Component', () => {
 			const loadButton = screen.getByRole('button', { name: /load bytecode/i })
 			await user.click(loadButton)
 
-			await waitFor(() => {
-				expect(utils.resetEvm).toHaveBeenCalled()
-				// Check that state was updated
-				expect(state()).toEqual(mockEvmState)
-			}, { timeout: 3000 })
+			await waitFor(
+				() => {
+					expect(utils.resetEvm).toHaveBeenCalled()
+					// Check that state was updated
+					expect(state()).toEqual(mockEvmState)
+				},
+				{ timeout: 3000 },
+			)
 		})
 
 		it('should set isRunning to false on successful load', async () => {
@@ -614,10 +623,13 @@ describe('BytecodeLoader Component', () => {
 			const loadButton = screen.getByRole('button', { name: /load bytecode/i })
 			await user.click(loadButton)
 
-			await waitFor(() => {
-				// Check that isRunning was set to false
-				expect(isRunning()).toBe(false)
-			}, { timeout: 3000 })
+			await waitFor(
+				() => {
+					// Check that isRunning was set to false
+					expect(isRunning()).toBe(false)
+				},
+				{ timeout: 3000 },
+			)
 		})
 	})
 
