@@ -116,12 +116,21 @@ export const createApp = (renderer: CliRenderer, node?: TevmNodeShape, compilerR
 	// Dashboard refresh
 	// -------------------------------------------------------------------------
 
+	let dashboardRequest = 0
 	const refreshDashboard = (): void => {
 		if (!node || state.activeTab !== 0) return
+		const request = ++dashboardRequest
 		// Effect.runPromise at the application edge — acceptable per project rules
 		Effect.runPromise(getDashboardData(node)).then(
-			(data) => dashboard.update(data),
+			(data) => {
+				// A slow previous read must not replace a newer dashboard snapshot.
+				if (request !== dashboardRequest) return
+				dashboard.update(data)
+				statusBar.update(data)
+			},
 			(err) => {
+				if (request !== dashboardRequest) return
+				statusBar.update()
 				console.error("[chop] dashboard refresh failed:", err)
 			},
 		)

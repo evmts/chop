@@ -1,47 +1,59 @@
-/**
- * Status bar component — bottom bar with chain info.
- *
- * Shows static placeholder content for T4.1.
- * Future tasks will make it dynamic (chain ID, block number, gas price, etc.).
- */
-
-import type { BoxRenderable } from "@opentui/core"
+/** Bottom bar showing the most recent dashboard snapshot and a help hint. */
+import type { BoxRenderable, CliRenderer } from "@opentui/core"
 import { getOpenTui } from "../opentui.js"
 import { DRACULA } from "../theme.js"
+import type { DashboardData } from "../views/dashboard-data.js"
+import { formatWei } from "../views/dashboard-format.js"
 
-/** Handle returned by createStatusBar. */
 export interface StatusBarHandle {
-	/** The root box renderable (for layout composition). */
 	readonly container: BoxRenderable
+	readonly update: (data?: DashboardData) => void
 }
 
-/**
- * Create a status bar with placeholder chain info.
- *
- * Layout: single row at bottom with chain info and help hint.
- *
- * @param renderer - The OpenTUI render context (CliRenderer)
- * @returns A handle with `container` for composition.
- */
-export const createStatusBar = (renderer: import("@opentui/core").CliRenderer): StatusBarHandle => {
+export const createStatusBar = (renderer: CliRenderer): StatusBarHandle => {
 	const { BoxRenderable: Box, TextRenderable: Text } = getOpenTui()
-
 	const container = new Box(renderer, {
 		width: "100%",
 		height: 1,
+		flexShrink: 0,
 		flexDirection: "row",
 		backgroundColor: DRACULA.currentLine,
 	})
-
 	const statusText = new Text(renderer, {
-		content: " \u26D3 31337 \u2502 \u25AA #0 \u2502 \u26FD 0 gwei \u2502 0 accounts \u2502 local \u2502 ?=help ",
 		fg: DRACULA.foreground,
 		bg: DRACULA.currentLine,
+		wrapMode: "none",
 		truncate: true,
 		flexGrow: 1,
 	})
-
 	container.add(statusText)
+	const hint = " ?=help "
+	container.add(
+		new Text(renderer, {
+			content: hint,
+			fg: DRACULA.foreground,
+			bg: DRACULA.currentLine,
+			flexShrink: 0,
+		}),
+	)
 
-	return { container }
+	let snapshot: DashboardData | undefined
+	const render = () => {
+		if (!snapshot) {
+			statusText.content = " Chain data unavailable"
+			return
+		}
+		const { chainId, blockNumber, gasPrice } = snapshot.chainInfo
+		const count = snapshot.accounts.length
+		const chain = ` Chain ${chainId} │ #${blockNumber}`
+		const full = `${chain} │ Gas ${formatWei(gasPrice)} │ ${count} account${count === 1 ? "" : "s"}`
+		statusText.content = full.length + hint.length <= container.width ? full : chain
+	}
+	container.onSizeChange = render
+	const update = (data?: DashboardData) => {
+		snapshot = data
+		render()
+	}
+	render()
+	return { container, update }
 }
