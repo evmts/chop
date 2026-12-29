@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Context, Effect, Layer, Ref, TestClock } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../tests/fixtures/dev-account.js"
 import { bigintToBytes32, bytesToBigint, hexToBytes } from "../evm/conversions.js"
 import { DEFAULT_BALANCE } from "./accounts.js"
 import { TevmNode, TevmNodeService } from "./index.js"
@@ -74,7 +75,7 @@ describe("TevmNodeService — accounts", () => {
 	it.effect("accounts are funded with DEFAULT_BALANCE", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const first = node.accounts[0]!
+			const first = devAccount(node, 0)
 			const addrBytes = hexToBytes(first.address)
 			const account = yield* node.hostAdapter.getAccount(addrBytes)
 			expect(account.balance).toBe(DEFAULT_BALANCE)

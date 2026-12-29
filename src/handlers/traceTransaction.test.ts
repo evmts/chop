@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../tests/fixtures/dev-account.js"
 import { bytesToHex } from "../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { sendTransactionHandler } from "./sendTransaction.js"
@@ -16,8 +17,8 @@ describe("traceTransactionHandler", () => {
 			const node = yield* TevmNodeService
 
 			// First, send a transaction to create something in the pool
-			const from = node.accounts[0]!.address
-			const to = node.accounts[1]!.address
+			const from = devAccount(node, 0).address
+			const to = devAccount(node, 1).address
 
 			const { hash } = yield* sendTransactionHandler(node)({
 				from,
@@ -43,7 +44,7 @@ describe("traceTransactionHandler", () => {
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
 
-			const from = node.accounts[0]!.address
+			const from = devAccount(node, 0).address
 			// Deploy code at some address first via setCode, then sendTransaction to it
 			const contractAddr = "0x1111111111111111111111111111111111111111"
 

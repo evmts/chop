@@ -4,6 +4,7 @@ import { NodeContext } from "@effect/platform-node"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../../tests/fixtures/dev-account.js"
 import { hexToBytes } from "../../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
@@ -67,7 +68,7 @@ describe("hexToDecimal — via chainIdHandler / blockNumberHandler", () => {
 			const server = yield* startRpcServer({ port: 0 }, node)
 			try {
 				// node.accounts[0] is funded with 10,000 ETH
-				const funded = node.accounts[0]!
+				const funded = devAccount(node, 0)
 				const result = yield* balanceHandler(`http://127.0.0.1:${server.port}`, funded.address)
 				const balanceWei = BigInt(result)
 				// 10_000 ETH = 10_000 * 10^18 wei
@@ -229,7 +230,7 @@ describe("balanceHandler — funded accounts", () => {
 			const node = yield* TevmNodeService
 			const server = yield* startRpcServer({ port: 0 }, node)
 			try {
-				const account = node.accounts[1]!
+				const account = devAccount(node, 1)
 				const result = yield* balanceHandler(`http://127.0.0.1:${server.port}`, account.address)
 				expect(BigInt(result)).toBe(10_000n * 10n ** 18n)
 			} finally {
@@ -281,7 +282,7 @@ describe("nonceHandler — accounts with non-zero nonce", () => {
 			const node = yield* TevmNodeService
 			const server = yield* startRpcServer({ port: 0 }, node)
 			try {
-				const account = node.accounts[0]!
+				const account = devAccount(node, 0)
 				const result = yield* nonceHandler(`http://127.0.0.1:${server.port}`, account.address)
 				// Funded accounts start with nonce 0
 				expect(result).toBe("0")

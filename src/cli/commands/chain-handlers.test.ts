@@ -10,6 +10,7 @@ import { FetchHttpClient } from "@effect/platform"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../../tests/fixtures/dev-account.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { rpcCall } from "../../rpc/client.js"
 import { startRpcServer } from "../../rpc/server.js"
@@ -174,7 +175,7 @@ describe("txHandler — edge cases", () => {
 			const node = yield* TevmNodeService
 			const server = yield* startRpcServer({ port: 0 }, node)
 			const url = `http://127.0.0.1:${server.port}`
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			try {
 				// Send a transaction to create one
@@ -227,7 +228,7 @@ describe("receiptHandler — edge cases", () => {
 			const node = yield* TevmNodeService
 			const server = yield* startRpcServer({ port: 0 }, node)
 			const url = `http://127.0.0.1:${server.port}`
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			try {
 				// Send a transaction (auto-mined)
@@ -507,7 +508,7 @@ describe("format functions — indirect coverage via handler return shapes", () 
 			const node = yield* TevmNodeService
 			const server = yield* startRpcServer({ port: 0 }, node)
 			const url = `http://127.0.0.1:${server.port}`
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			try {
 				const txHash = (yield* rpcCall(url, "eth_sendTransaction", [
@@ -537,7 +538,7 @@ describe("format functions — indirect coverage via handler return shapes", () 
 			const node = yield* TevmNodeService
 			const server = yield* startRpcServer({ port: 0 }, node)
 			const url = `http://127.0.0.1:${server.port}`
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			try {
 				const txHash = (yield* rpcCall(url, "eth_sendTransaction", [

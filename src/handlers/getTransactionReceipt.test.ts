@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../tests/fixtures/dev-account.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import type { TransactionReceipt } from "../node/tx-pool.js"
 import { getTransactionReceiptHandler } from "./getTransactionReceipt.js"
@@ -14,7 +15,7 @@ describe("getTransactionReceiptHandler", () => {
 	it.effect("returns receipt for a mined transaction", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			// Send a transaction first
 			const sendResult = yield* sendTransactionHandler(node)({
@@ -51,7 +52,7 @@ describe("getTransactionReceiptHandler", () => {
 	it.effect("receipt has correct effective gas price", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const sendResult = yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -70,7 +71,7 @@ describe("getTransactionReceiptHandler", () => {
 	it.effect("receipt has contractAddress null for non-create tx", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const sendResult = yield* sendTransactionHandler(node)({
 				from: sender.address,

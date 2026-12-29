@@ -2,6 +2,7 @@ import { FetchHttpClient } from "@effect/platform"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../../tests/fixtures/dev-account.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
 import {
@@ -28,8 +29,8 @@ const setupWithTx = Effect.gen(function* () {
 	const url = `http://127.0.0.1:${server.port}`
 
 	// Send a simple ETH transfer
-	const from = node.accounts[0]!.address
-	const to = node.accounts[1]!.address
+	const from = devAccount(node, 0).address
+	const to = devAccount(node, 1).address
 	const txHash = yield* sendHandler(url, to, from, undefined, [], "0")
 
 	return { server, url, txHash, node }
@@ -116,8 +117,8 @@ describe("findBlockHandler — binary search", () => {
 			const server = yield* startRpcServer({ port: 0 }, node)
 			const url = `http://127.0.0.1:${server.port}`
 			try {
-				const from = node.accounts[0]!.address
-				const to = node.accounts[1]!.address
+				const from = devAccount(node, 0).address
+				const to = devAccount(node, 1).address
 
 				// Mine several blocks to create a chain with different timestamps
 				yield* sendHandler(url, to, from, undefined, [], "0")

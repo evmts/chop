@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../tests/fixtures/dev-account.js"
 import { hexToBytes } from "../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { sendTransactionHandler } from "./sendTransaction.js"
@@ -17,7 +18,7 @@ describe("sendTransactionHandler — legacy gasPrice path", () => {
 			const account = yield* node.hostAdapter.getAccount(target)
 			yield* node.hostAdapter.setAccount(target, { ...account, code: hexToBytes("0x600100") })
 			const result = yield* sendTransactionHandler(node)({
-				from: node.accounts[0]!.address,
+				from: devAccount(node, 0).address,
 				to: `0x${"22".repeat(20)}`,
 				data: "0xff",
 				gas: 21040n,
@@ -31,7 +32,7 @@ describe("sendTransactionHandler — legacy gasPrice path", () => {
 	it.effect("uses gasPrice when maxFeePerGas is not set (legacy tx)", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const balanceBefore = (yield* node.hostAdapter.getAccount(hexToBytes(sender.address))).balance
 
@@ -119,7 +120,7 @@ describe("sendTransactionHandler — contract creation", () => {
 	it.effect("handles tx without 'to' field (contract creation)", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const result = yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -145,7 +146,7 @@ describe("sendTransactionHandler — data field", () => {
 	it.effect("handles tx with data field", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const result = yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -163,7 +164,7 @@ describe("sendTransactionHandler — data field", () => {
 	it.effect("handles tx with empty data field", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const result = yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -179,7 +180,7 @@ describe("sendTransactionHandler — data field", () => {
 	it.effect("fails with ConversionError for odd-length data hex", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const result = yield* sendTransactionHandler(node)({
 				from: sender.address,
@@ -204,7 +205,7 @@ describe("sendTransactionHandler — effective gas price", () => {
 	it.effect("uses min(maxFeePerGas, baseFee + priorityFee) for effective price", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const balanceBefore = (yield* node.hostAdapter.getAccount(hexToBytes(sender.address))).balance
 
@@ -228,7 +229,7 @@ describe("sendTransactionHandler — effective gas price", () => {
 	it.effect("caps effective price at maxFeePerGas when baseFee + priority > maxFee", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const balanceBefore = (yield* node.hostAdapter.getAccount(hexToBytes(sender.address))).balance
 
@@ -258,7 +259,7 @@ describe("sendTransactionHandler — manual mining mode", () => {
 	it.effect("tx stays pending when mining mode is manual", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			// Switch to manual mode
 			yield* node.mining.setAutomine(false)

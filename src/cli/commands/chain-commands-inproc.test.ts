@@ -12,6 +12,7 @@ import { FetchHttpClient } from "@effect/platform"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../../tests/fixtures/dev-account.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
 import {
@@ -44,8 +45,8 @@ const setupServer = Effect.gen(function* () {
 /** Create a test server with a transaction mined */
 const setupWithTx = Effect.gen(function* () {
 	const { server, url, node } = yield* setupServer
-	const from = node.accounts[0]!.address
-	const to = node.accounts[1]!.address
+	const from = devAccount(node, 0).address
+	const to = devAccount(node, 1).address
 	const txHash = yield* sendHandler(url, to, from, undefined, [], "0x1")
 	return { server, url, node, txHash, from, to }
 })

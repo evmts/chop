@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect, Ref } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../tests/fixtures/dev-account.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { mineHandler, setAutomineHandler, setIntervalMiningHandler } from "./mine.js"
 import { sendTransactionHandler } from "./sendTransaction.js"
@@ -103,7 +104,7 @@ describe("mine handler — integration with sendTransaction", () => {
 	it.effect("manual mode: send tx → block number unchanged → mine → increments", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			// Switch to manual mining
 			yield* setAutomineHandler(node)(false)
@@ -145,7 +146,7 @@ describe("mine handler — integration with sendTransaction", () => {
 	it.effect("auto-mine: send tx → block number increments immediately", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			const headBefore = yield* node.blockchain.getHeadBlockNumber()
 
@@ -163,7 +164,7 @@ describe("mine handler — integration with sendTransaction", () => {
 	it.effect("auto-mine: block has correct tx count and gasUsed", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const sender = node.accounts[0]!
+			const sender = devAccount(node, 0)
 
 			yield* sendTransactionHandler(node)({
 				from: sender.address,

@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { devAccount } from "../../tests/fixtures/dev-account.js"
 import { bytesToHex } from "../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { sendTransactionHandler } from "./sendTransaction.js"
@@ -15,7 +16,7 @@ describe("traceTransactionHandler — contract creation", () => {
 	it.effect("traces a contract creation transaction (no to field)", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const from = node.accounts[0]!.address
+			const from = devAccount(node, 0).address
 
 			// Contract creation: PUSH1 0x42, PUSH1 0x00, MSTORE, PUSH1 0x20, PUSH1 0x00, RETURN
 			const initCode = new Uint8Array([0x60, 0x42, 0x60, 0x00, 0x52, 0x60, 0x20, 0x60, 0x00, 0xf3])
@@ -44,7 +45,7 @@ describe("traceTransactionHandler — data field", () => {
 	it.effect("traces a transaction with calldata (data field forwarded)", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const from = node.accounts[0]!.address
+			const from = devAccount(node, 0).address
 			const contractAddr = "0x2222222222222222222222222222222222222222"
 
 			// Deploy simple bytecode: PUSH1 0x42, PUSH1 0x00, MSTORE, PUSH1 0x20, PUSH1 0x00, RETURN
@@ -69,8 +70,8 @@ describe("traceTransactionHandler — data field", () => {
 	it.effect("traces a transaction with data='0x' (excluded from trace params)", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const from = node.accounts[0]!.address
-			const to = node.accounts[1]!.address
+			const from = devAccount(node, 0).address
+			const to = devAccount(node, 1).address
 
 			// Send a transaction with data="0x" — should be treated as no data
 			const { hash } = yield* sendTransactionHandler(node)({
@@ -96,7 +97,7 @@ describe("traceTransactionHandler — HandlerError fallback", () => {
 	it.effect("returns failed trace when traceCallHandler throws HandlerError", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const from = node.accounts[0]!.address
+			const from = devAccount(node, 0).address
 			const contractAddr = "0x3333333333333333333333333333333333333333"
 
 			// Deploy code that uses INVALID opcode (0xfe) — will trigger a handler error during tracing
@@ -128,8 +129,8 @@ describe("traceTransactionHandler — value propagation", () => {
 	it.effect("traces a zero-value transaction", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const from = node.accounts[0]!.address
-			const to = node.accounts[1]!.address
+			const from = devAccount(node, 0).address
+			const to = devAccount(node, 1).address
 
 			const { hash } = yield* sendTransactionHandler(node)({
 				from,
