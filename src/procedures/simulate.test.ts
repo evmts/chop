@@ -288,9 +288,12 @@ describe("eth_simulateV1", () => {
 		on(
 			Effect.gen(function* () {
 				const { simulate, rejection } = yield* setup
-				const stateOverrides = { [OTHER]: { code: "0x5b5f56" } } // loops until its gas is gone
+				// PUSH0, PUSH4 0x01000000, MSTORE. Memory expansion alone costs
+				// more than either block allows, so each call runs out of gas immediately.
+				const stateOverrides = { [OTHER]: { code: "0x5f630100000052" } }
 				const block = { calls: [{ to: OTHER }] }
 				const [first, second] = yield* simulate([{ ...block, stateOverrides }, block])
+				expect([first?.calls[0]?.status, second?.calls[0]?.status]).toEqual(["0x0", "0x0"])
 				expect([Number(first?.gasUsed), Number(second?.gasUsed)]).toEqual([30_000_000, 20_000_000])
 				expect(yield* rejection([{ ...block, stateOverrides }, block, block])).toMatchObject({ code: -38026 })
 			}),
