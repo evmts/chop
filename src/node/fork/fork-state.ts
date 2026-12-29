@@ -126,6 +126,12 @@ const fetchRemoteStorage = (
 // Layer — ForkWorldStateLive
 // ---------------------------------------------------------------------------
 
+/** What the local overlay held for an account when it was deleted. */
+interface DeletedAccount {
+	readonly account: Account | null
+	readonly slots: Map<string, bigint> | undefined
+}
+
 /**
  * Fork-mode WorldStateService layer.
  *
@@ -213,15 +219,14 @@ export const ForkWorldStateLive = (
 
 			// --- Journal revert helpers (extracted to reduce cognitive complexity) ---
 			const revertAccountEntry = (addr: string, entry: JournalEntry<string, unknown>): void => {
-				if (entry.previousValue === null) {
+				// "deleted:" and "storage:" entries undo their own changes, so leave those maps alone here.
+				// A remote account can hold local slots that are older than this entry.
+				if (entry.tag === "Delete") {
+					const { account, slots } = entry.previousValue as DeletedAccount
+					if (account !== null) localAccounts.set(addr, account)
+					if (slots !== undefined) localStorage.set(addr, slots)
+				} else if (entry.previousValue === null) {
 					localAccounts.delete(addr)
-					localStorage.delete(addr)
-					localDeleted.delete(addr)
-				} else if (entry.tag === "Delete") {
-					localDeleted.delete(addr)
-					if (entry.previousValue !== undefined) {
-						localAccounts.set(addr, entry.previousValue as Account)
-					}
 				} else {
 					localAccounts.set(addr, entry.previousValue as Account)
 				}
@@ -300,7 +305,8 @@ export const ForkWorldStateLive = (
 						if (previous !== null || cache.hasAccount(address) || !localDeleted.has(address)) {
 							yield* journal.append({
 								key: `account:${address}`,
-								previousValue: previous,
+								// The detached map stays untouched when the address is re-created.
+								previousValue: { account: previous, slots: localStorage.get(address) } satisfies DeletedAccount,
 								tag: "Delete",
 							})
 							// Track deletion in journal
