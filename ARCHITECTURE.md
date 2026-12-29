@@ -1004,7 +1004,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for:
 - [CONTRIBUTING.md](CONTRIBUTING.md) - Contribution guidelines
 - [RELEASE_GUIDE.md](RELEASE_GUIDE.md) - Release process
 - [.github/CICD.md](.github/CICD.md) - CI/CD documentation
-- [evm/README.md](evm/README.md) - Guillotine bindings
+- [Guillotine Go bindings](https://github.com/evmts/chop/blob/02798196f8072929f79860049ae4ed63df323613/evm/README.md) - Archived guide for the Go implementation
 - [Bubble Tea Tutorial](https://github.com/charmbracelet/bubbletea/tree/master/tutorials)
 - [Ethereum Yellow Paper](https://ethereum.github.io/yellowpaper/paper.pdf)
 
