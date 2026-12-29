@@ -4,6 +4,17 @@ import { describe, expect, it, vi } from 'vitest'
 import App from './App'
 
 describe('native debugger and panel integration', () => {
+	it('keeps the execution badge in sync with Run and Pause', () => {
+		render(() => <App />)
+		expect(screen.getByText('paused')).toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: 'Run EVM (Space)' }))
+		expect(screen.getByText('running')).toBeInTheDocument()
+		expect(screen.queryByText('paused')).not.toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: 'Pause EVM (Space)' }))
+		expect(screen.getByText('paused')).toBeInTheDocument()
+		expect(screen.queryByText('running')).not.toBeInTheDocument()
+	})
+
 	it('keeps Space on the focused panel button without starting the debugger', async () => {
 		const user = userEvent.setup()
 		render(() => <App />)

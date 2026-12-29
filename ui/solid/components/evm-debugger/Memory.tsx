@@ -1,7 +1,7 @@
 import { isMobile } from '@solid-primitives/platform'
 import CopyIcon from 'lucide-solid/icons/copy'
 import RectangleEllipsisIcon from 'lucide-solid/icons/rectangle-ellipsis'
-import { type Component, createMemo, For, Show } from 'solid-js'
+import { type Component, createMemo, createUniqueId, For, Show } from 'solid-js'
 import { toast } from 'solid-sonner'
 import Code from '~/components/Code'
 import InfoTooltip from '~/components/InfoTooltip'
@@ -26,6 +26,7 @@ interface MemoryProps {
 }
 
 const Memory: Component<MemoryProps> = (props) => {
+	const headingId = createUniqueId()
 	const handleCopy = (chunk: string, index: number) => {
 		try {
 			// CRITICAL FIX: Use padStart(4, '0') for consistent 4-digit hex addresses
@@ -52,10 +53,10 @@ const Memory: Component<MemoryProps> = (props) => {
 	})
 
 	return (
-		<Card class="overflow-hidden">
+		<Card class="overflow-hidden" role="region" aria-labelledby={headingId}>
 			<CardHeader class="border-b p-3">
 				<div class="flex items-center justify-between">
-					<CardTitle class="text-sm">
+					<CardTitle id={headingId} class="text-sm">
 						Memory ({memoryChunks().length} chunks, {memorySizeBytes()} bytes)
 					</CardTitle>
 					<InfoTooltip>Hexadecimal representation</InfoTooltip>
