@@ -31,6 +31,8 @@
 
 ### Fixed
 
+- The experimental Zig ABI commands now honor declared types and argument counts. Previously they guessed types from the number of commas, which could silently encode the wrong value. Malformed signatures, invalid widths and nameless calldata now fail. Selectors ignore whitespace and return types. Native decoding now prints values from canonical parameter data. See [native ABI commands](CONTRIBUTING.md#native-abi-commands) for limits and JSON fields.
+
 - Gas refunds can bring a transaction below its intrinsic gas. Only the calldata floor limits them. With an access list for a slot that the transaction cleared, `gasUsed` was too high.
 - State requests use their block argument: `eth_call`, `eth_getBalance`, `eth_getCode`, `eth_getStorageAt`, `eth_getTransactionCount`, `eth_estimateGas`, `eth_createAccessList` and `debug_traceCall`. They always answered for the latest state before, whatever block was asked for. A block that the node does not have returns error -32602.
 - A transaction of type 1 or 2 always has an `accessList`. Without it, Foundry did not recognize the transaction and `cast run` failed with "lack of funds".
