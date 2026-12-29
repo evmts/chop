@@ -78,111 +78,67 @@ describe('App Component', () => {
 			expect(screen.getByTestId('error-message')).toBeEmptyDOMElement()
 		})
 
-		it('should load execution speed from localStorage', async () => {
-			localStorage.setItem('executionSpeed', '500')
+		it.each([
+			['10', '10'],
+			['500', '500'],
+			['5000', '5000'],
+			['9', '200'],
+			['5001', '200'],
+			['invalid', '200'],
+		])('uses %s from storage or falls back to the default (expected %s ms)', (saved, expected) => {
+			localStorage.setItem('executionSpeed', saved)
 			render(() => <App />)
-			await waitFor(() => {
-				expect(screen.getByTestId('execution-speed')).toHaveTextContent('500')
-			})
-		})
-
-		it('should ignore invalid execution speed from localStorage', async () => {
-			localStorage.setItem('executionSpeed', 'invalid')
-			render(() => <App />)
-			await waitFor(() => {
-				expect(screen.getByTestId('execution-speed')).toHaveTextContent('200')
-			})
-		})
-
-		it('should clamp execution speed to valid range (10-5000)', async () => {
-			localStorage.setItem('executionSpeed', '10000')
-			render(() => <App />)
-			await waitFor(() => {
-				expect(screen.getByTestId('execution-speed')).toHaveTextContent('200')
-			})
+			expect(screen.getByTestId('execution-speed').textContent).toBe(expected)
 		})
 	})
 
-	describe('Window Functions Setup', () => {
-		it('should set up window.handleRunPause before mount', () => {
-			render(() => <App />)
-			expect(window.handleRunPause).toBeDefined()
-			expect(typeof window.handleRunPause).toBe('function')
-		})
+	describe('Native callbacks', () => {
+		const callbacks = ['handleRunPause', 'handleStep', 'handleReset', 'on_web_ui_ready'] as const
 
-		it('should set up window.handleStep before mount', () => {
-			render(() => <App />)
-			expect(window.handleStep).toBeDefined()
-			expect(typeof window.handleStep).toBe('function')
-		})
-
-		it('should set up window.handleReset before mount', () => {
-			render(() => <App />)
-			expect(window.handleReset).toBeDefined()
-			expect(typeof window.handleReset).toBe('function')
-		})
-
-		it('should set up window.on_web_ui_ready before mount', () => {
-			render(() => <App />)
-			expect(window.on_web_ui_ready).toBeDefined()
-			expect(typeof window.on_web_ui_ready).toBe('function')
-		})
-
-		it('should handle on_web_ui_ready called before mount completes (race condition)', async () => {
-			// Call before render to simulate race condition
-			render(() => <App />)
-
-			// Call immediately - should queue the callback
-			await notifyReady()
-
-			// Wait for mount to complete and process queue
-			await waitFor(() => {
-				expect(window.load_bytecode).toHaveBeenCalled()
-				expect(window.reset_evm).toHaveBeenCalled()
+		it('queues an early ready notification and releases the callbacks on unmount', async () => {
+			const { unmount } = render(() => {
+				const app = <App />
+				// Solid runs onMount after this render function returns.
+				for (const name of callbacks) expect(window[name]).toBeTypeOf('function')
+				void notifyReady()
+				expect(window.load_bytecode).not.toHaveBeenCalled()
+				return app
 			})
+
+			await waitFor(() => expect(window.reset_evm).toHaveBeenCalledTimes(1))
+			expect(window.load_bytecode).toHaveBeenCalledTimes(1)
+			unmount()
+			for (const name of callbacks) expect(window[name]).toBeUndefined()
+			fireEvent.keyDown(window, { key: 's' })
+			expect(window.step_evm).not.toHaveBeenCalled()
 		})
 
-		it('should handle on_web_ui_ready called after mount', async () => {
+		it('waits for the mounted backend to load bytecode before resetting', async () => {
 			render(() => <App />)
-			await waitFor(() => {})
-
+			expect(window.load_bytecode).not.toHaveBeenCalled()
 			await notifyReady()
-
-			expect(window.load_bytecode).toHaveBeenCalled()
-			expect(window.reset_evm).toHaveBeenCalled()
-		})
-	})
-
-	describe('Memory Leak Prevention', () => {
-		it('should clean up window functions on unmount', () => {
-			const { unmount } = render(() => <App />)
-
-			expect(window.handleRunPause).toBeDefined()
-			expect(window.handleStep).toBeDefined()
-			expect(window.handleReset).toBeDefined()
-			expect(window.on_web_ui_ready).toBeDefined()
-
-			unmount()
-
-			expect(window.handleRunPause).toBeUndefined()
-			expect(window.handleStep).toBeUndefined()
-			expect(window.handleReset).toBeUndefined()
-			expect(window.on_web_ui_ready).toBeUndefined()
+			expect(window.load_bytecode).toHaveBeenCalledTimes(1)
+			expect(window.reset_evm).toHaveBeenCalledTimes(1)
+			expect(window.load_bytecode).toHaveBeenCalledBefore(vi.mocked(window.reset_evm))
 		})
 
-		it('should remove keydown event listener on unmount', () => {
-			const addEventListenerSpy = vi.spyOn(window, 'addEventListener')
-			const removeEventListenerSpy = vi.spyOn(window, 'removeEventListener')
-
+		it('does not reset the backend if the app unmounts during bytecode loading', async () => {
 			const { unmount } = render(() => <App />)
-
-			const addCalls = addEventListenerSpy.mock.calls.filter((call) => call[0] === 'keydown')
-			expect(addCalls.length).toBeGreaterThan(0)
-
+			const initializing = notifyReady()
+			expect(window.load_bytecode).toHaveBeenCalledTimes(1)
 			unmount()
+			await initializing
+			expect(window.reset_evm).not.toHaveBeenCalled()
+		})
 
-			const removeCalls = removeEventListenerSpy.mock.calls.filter((call) => call[0] === 'keydown')
-			expect(removeCalls.length).toBe(addCalls.length)
+		it('stops handling keyboard input on unmount', async () => {
+			const { unmount } = render(() => <App />)
+			fireEvent.keyDown(window, { key: 's' })
+			await waitFor(() => expect(window.step_evm).toHaveBeenCalledTimes(1))
+			unmount()
+			for (const name of callbacks) expect(window[name]).toBeUndefined()
+			fireEvent.keyDown(window, { key: 's' })
+			expect(window.step_evm).toHaveBeenCalledTimes(1)
 		})
 	})
 

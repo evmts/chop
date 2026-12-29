@@ -51,18 +51,18 @@ function App() {
 		}
 	}
 
-	// Fix race condition: Initialize window functions BEFORE onMount
-	// This ensures they're available if the backend calls them early
 	let isReady = false
-	const pendingReadyCall: (() => void)[] = []
+	let disposed = false
+	let pendingReadyCalls = 0
 
 	const initializeEvm = async () => {
 		try {
 			await loadBytecode(bytecode())
+			if (disposed) return
 			const initialState = await resetEvm()
-			setState(initialState)
+			if (!disposed) setState(initialState)
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Unknown error')
+			if (!disposed) setError(err instanceof Error ? err.message : 'Unknown error')
 		}
 	}
 
@@ -71,12 +71,9 @@ function App() {
 	window.handleStep = handleStep
 	window.handleReset = handleReset
 	window.on_web_ui_ready = async () => {
-		if (isReady) {
-			await initializeEvm()
-		} else {
-			// Queue the callback if we're not ready yet
-			pendingReadyCall.push(initializeEvm)
-		}
+		if (disposed) return
+		if (isReady) await initializeEvm()
+		else pendingReadyCalls++
 	}
 
 	onMount(async () => {
@@ -87,13 +84,6 @@ function App() {
 			if (!Number.isNaN(speed) && speed >= 10 && speed <= 5000) {
 				setExecutionSpeed(speed)
 			}
-		}
-
-		// Mark as ready and process any pending calls
-		isReady = true
-		while (pendingReadyCall.length > 0) {
-			const callback = pendingReadyCall.shift()
-			if (callback) await callback()
 		}
 
 		const handleKeyDown = (event: KeyboardEvent) => {
@@ -126,14 +116,21 @@ function App() {
 		}
 		mediaQuery.addEventListener('change', listener)
 		onCleanup(() => {
+			disposed = true
 			window.removeEventListener('keydown', handleKeyDown)
 			mediaQuery.removeEventListener('change', listener)
-			// Fix memory leak: Clean up window functions to prevent memory leaks
 			delete window.handleRunPause
 			delete window.handleStep
 			delete window.handleReset
 			delete window.on_web_ui_ready
 		})
+
+		// Register cleanup synchronously, while Solid still owns this mount.
+		isReady = true
+		while (pendingReadyCalls > 0 && !disposed) {
+			pendingReadyCalls--
+			await initializeEvm()
+		}
 	})
 
 	createEffect(() => {
