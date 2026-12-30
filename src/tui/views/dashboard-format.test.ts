@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
-import { formatGas, formatTimestamp, formatWei, truncateAddress, truncateHash } from "./dashboard-format.js"
+import { addCommas, formatGas, formatTimestamp, formatWei, truncateAddress, truncateHash } from "./dashboard-format.js"
 
 describe("dashboard-format", () => {
 	describe("truncateAddress", () => {
@@ -38,6 +38,25 @@ describe("dashboard-format", () => {
 		it.effect("returns short strings unchanged", () =>
 			Effect.sync(() => {
 				expect(truncateHash("0xabc")).toBe("0xabc")
+			}),
+		)
+	})
+
+	describe("addCommas", () => {
+		it.effect("groups digits from the right without rounding large integers", () =>
+			Effect.sync(() => {
+				expect(addCommas(0n)).toBe("0")
+				expect(addCommas(999n)).toBe("999")
+				expect(addCommas(1_000n)).toBe("1,000")
+				expect(addCommas(123_456n)).toBe("123,456")
+				expect(addCommas(9_007_199_254_740_993n)).toBe("9,007,199,254,740,993")
+			}),
+		)
+
+		it.effect("keeps the minus sign outside groups of three digits", () =>
+			Effect.sync(() => {
+				expect(addCommas(-123n)).toBe("-123")
+				expect(addCommas(-123_456n)).toBe("-123,456")
 			}),
 		)
 	})

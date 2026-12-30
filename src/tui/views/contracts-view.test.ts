@@ -2,8 +2,8 @@ import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
 import { keyToAction } from "../state.js"
-import { type ContractsViewState, contractsReduce, initialContractsState } from "./Contracts.js"
-import type { ContractDetail, ContractSummary } from "./contracts-data.js"
+import { buildSelectorRows, type ContractsViewState, contractsReduce, initialContractsState } from "./Contracts.js"
+import type { ContractDetail, ContractSummary, ResolvedSelector } from "./contracts-data.js"
 
 /** Helper to create a minimal ContractSummary. */
 const makeContract = (overrides: Partial<ContractSummary> = {}): ContractSummary => ({
@@ -39,6 +39,35 @@ const stateWithContracts = (count: number, overrides: Partial<ContractsViewState
 		}),
 	),
 	...overrides,
+})
+
+describe("Contract selector rows", () => {
+	it.effect("clears the overflow row when switching from five selectors to four", () =>
+		Effect.sync(() => {
+			const selectors = Array.from({ length: 5 }, (_, i) => ({ selector: `0x0000000${i}` }))
+			const full = buildSelectorRows(selectors)
+			expect(full).toHaveLength(6)
+			expect(full[4]?.content).toBe("  0x00000003  (unknown)")
+			expect(full[5]?.content).toBe("  ... and 1 more")
+
+			const shorter = buildSelectorRows(selectors.slice(0, 4))
+			expect(shorter[5]?.content).toBe("")
+			expect(buildSelectorRows([]).map((row) => row.content)).toEqual(["No function selectors detected."])
+		}),
+	)
+
+	it.effect("blanks a missing selector while keeping the next row in place", () =>
+		Effect.sync(() => {
+			const selectors: ResolvedSelector[] = []
+			selectors[1] = { selector: "0xa9059cbb", name: "transfer(address,uint256)" }
+			expect(buildSelectorRows(selectors).map((row) => row.content)).toEqual([
+				"Function Selectors:",
+				"",
+				"  0xa9059cbb  transfer(address,uint256)",
+				"",
+			])
+		}),
+	)
 })
 
 describe("Contracts view reducer", () => {
@@ -106,15 +135,12 @@ describe("Contracts view reducer", () => {
 			}),
 		)
 
-		it.effect("enter does nothing if no detail loaded", () =>
+		it.effect("enter requests disassembly before App loads the detail", () =>
 			Effect.sync(() => {
 				const state = stateWithContracts(3, { selectedIndex: 1 })
 				const next = contractsReduce(state, "return")
-				// viewMode stays "list" if detail is null — App.ts loads the detail first
-				// Actually, the reducer should signal "enter was pressed" so App.ts can load detail.
-				// When detail is null, the App.ts will load it and then the view switches.
-				// But the reducer itself should set viewMode to disassembly to signal intent.
 				expect(next.viewMode).toBe("disassembly")
+				expect(next.detail).toBeNull()
 			}),
 		)
 

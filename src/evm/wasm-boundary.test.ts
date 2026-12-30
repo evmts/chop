@@ -14,7 +14,7 @@
 
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { expect } from "vitest"
+import { assert, expect } from "vitest"
 import { WasmExecutionError } from "./errors.js"
 import { EvmWasmService, EvmWasmTest } from "./wasm.js"
 
@@ -139,14 +139,16 @@ describe("EvmWasm — executeWithTrace structLog entries", () => {
 			expect(result.structLogs.length).toBe(2) // PUSH1 + STOP
 
 			// First entry: PUSH1 at pc=0
-			const push1Log = result.structLogs[0]!
+			const push1Log = result.structLogs[0]
+			assert.isDefined(push1Log, "Expected result.structLogs[0]")
 			expect(push1Log.pc).toBe(0)
 			expect(push1Log.op).toBe("PUSH1")
 			expect(push1Log.depth).toBe(1)
 			expect(push1Log.stack).toEqual([]) // stack is empty before PUSH1 executes
 
 			// Second entry: STOP at pc=2
-			const stopLog = result.structLogs[1]!
+			const stopLog = result.structLogs[1]
+			assert.isDefined(stopLog, "Expected result.structLogs[1]")
 			expect(stopLog.pc).toBe(2)
 			expect(stopLog.op).toBe("STOP")
 			expect(stopLog.depth).toBe(1)
@@ -265,7 +267,8 @@ describe("EvmWasm — executeWithTrace structLog entries", () => {
 			expect(result.structLogs.length).toBe(7) // PUSH1, SLOAD, PUSH1, MSTORE, PUSH1, PUSH1, RETURN
 
 			// Verify SLOAD is recorded in trace
-			const sloadLog = result.structLogs[1]!
+			const sloadLog = result.structLogs[1]
+			assert.isDefined(sloadLog, "Expected result.structLogs[1]")
 			expect(sloadLog.op).toBe("SLOAD")
 			expect(sloadLog.pc).toBe(2)
 		}).pipe(Effect.provide(EvmWasmTest)),
@@ -287,7 +290,7 @@ describe("EvmWasm — executeWithTrace structLog entries", () => {
 			// First instruction should have full gas
 			expect(gasValues[0]).toBe(1_000_000n)
 			// Subsequent instructions should have less gas
-			expect(gasValues[1]!).toBeLessThan(gasValues[0]!)
+			expect(gasValues[1]).toBeLessThan(1_000_000n)
 		}).pipe(Effect.provide(EvmWasmTest)),
 	)
 })

@@ -8,3 +8,13 @@ export const devAccount = (node: { readonly accounts: readonly TestAccount[] }, 
 	}
 	return account
 }
+
+/** Read an RPC fixture without treating an error, empty list or malformed address as a sender. */
+export const firstRpcAccount = (result: unknown): string => {
+	if (!Array.isArray(result)) throw new Error("Expected an eth_accounts array")
+	const address: unknown = result[0]
+	if (typeof address !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(address)) {
+		throw new Error("Expected an Ethereum address at eth_accounts[0]")
+	}
+	return address
+}

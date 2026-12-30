@@ -13,7 +13,8 @@
 
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { expect } from "vitest"
+import { assert, expect } from "vitest"
+import { firstRpcAccount } from "../../tests/fixtures/dev-account.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { ethAccounts, ethFeeHistory, ethGetBlockByHash, ethGetBlockByNumber, ethSendTransaction } from "./eth.js"
 
@@ -24,8 +25,7 @@ import { ethAccounts, ethFeeHistory, ethGetBlockByHash, ethGetBlockByNumber, eth
 /** Send a simple ETH transfer and return the tx hash. */
 const sendSimpleTx = (node: Parameters<typeof ethSendTransaction>[0] & { accounts: readonly { address: string }[] }) =>
 	Effect.gen(function* () {
-		const accounts = (yield* ethAccounts(node)([])) as string[]
-		const sender = accounts[0]!
+		const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 		const result = yield* ethSendTransaction(node)([
 			{
 				from: sender,
@@ -66,7 +66,8 @@ describe("ethGetBlockByHash — includeFullTxs=true", () => {
 			const txs = blockFull.transactions as Record<string, unknown>[]
 			expect(txs).toHaveLength(1)
 
-			const tx = txs[0]!
+			const tx = txs[0]
+			assert.isDefined(tx, "Expected txs[0]")
 			// Full transaction objects have these fields (from serializeTransaction)
 			expect(tx.hash).toBe(txHash)
 			expect(typeof tx.from).toBe("string")
@@ -112,8 +113,7 @@ describe("ethGetBlockByHash — includeFullTxs=true", () => {
 			// Switch to manual mining so we can batch transactions
 			yield* node.mining.setAutomine(false)
 
-			const accounts = (yield* ethAccounts(node)([])) as string[]
-			const sender = accounts[0]!
+			const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 
 			// Send two transactions (they stay pending)
 			const txHash1 = (yield* ethSendTransaction(node)([

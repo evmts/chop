@@ -79,8 +79,8 @@ describe("MiningService — buildBlock branch coverage", () => {
 
 			const blocks = yield* mining.mine(1)
 			// Higher gasPrice should come first
-			expect(blocks[0]!.transactionHashes![0]!).toBe(tx1.hash)
-			expect(blocks[0]!.transactionHashes![1]!).toBe(tx2.hash)
+			expect(blocks).toHaveLength(1)
+			expect(blocks[0]?.transactionHashes).toEqual([tx1.hash, tx2.hash])
 		}).pipe(Effect.provide(MiningTestLayer)),
 	)
 

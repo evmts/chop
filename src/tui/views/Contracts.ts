@@ -134,6 +134,24 @@ const LIST_VISIBLE_ROWS = 19
 /** Number of visible lines in the detail pane. */
 const DETAIL_VISIBLE_LINES = 20
 
+/** Reserve a row for the overflow count, clearing it when the next contract has fewer selectors. */
+export const buildSelectorRows = (selectors: ContractDetail["selectors"]) => {
+	if (selectors.length === 0) {
+		return [{ content: "No function selectors detected.", fg: DRACULA.comment }]
+	}
+
+	const rows: { content: string; fg: string }[] = [{ content: "Function Selectors:", fg: DRACULA.comment }]
+	const visible = Math.min(selectors.length, 4)
+	for (let i = 0; i < visible; i++) {
+		const selector = selectors[i]
+		const content = selector ? `  ${formatSelector(selector.selector, selector.name)}` : ""
+		rows.push({ content, fg: SEMANTIC.primary })
+	}
+	const remaining = selectors.length - visible
+	rows.push({ content: remaining > 0 ? `  ... and ${remaining} more` : "", fg: DRACULA.comment })
+	return rows
+}
+
 // ---------------------------------------------------------------------------
 // Factory
 // ---------------------------------------------------------------------------
@@ -317,34 +335,20 @@ export const createContracts = (renderer: CliRenderer): ContractsHandle => {
 		setLine(0, `Contract ${truncateAddress(detail.address)}  (${formatCodeSize(detail.codeSize)})`, DRACULA.cyan)
 		setLine(1, "")
 
-		// Selectors section
-		if (detail.selectors.length > 0) {
-			setLine(2, "Function Selectors:", DRACULA.comment)
-			const maxSelectorLines = Math.min(detail.selectors.length, 4)
-			for (let i = 0; i < maxSelectorLines; i++) {
-				const sel = detail.selectors[i]!
-				setLine(3 + i, `  ${formatSelector(sel.selector, sel.name)}`, SEMANTIC.primary)
-			}
-			if (detail.selectors.length > maxSelectorLines) {
-				setLine(3 + maxSelectorLines, `  ... and ${detail.selectors.length - maxSelectorLines} more`, DRACULA.comment)
-			}
-		} else {
-			setLine(2, "No function selectors detected.", DRACULA.comment)
+		const selectorRows = buildSelectorRows(detail.selectors)
+		for (const [index, row] of selectorRows.entries()) {
+			setLine(2 + index, row.content, row.fg)
 		}
 
 		// Disassembly section
-		const disasmStartLine = detail.selectors.length > 0 ? Math.min(detail.selectors.length, 4) + 5 : 4
+		const disasmStartLine = 3 + selectorRows.length
 		setLine(disasmStartLine - 1, "Disassembly:", DRACULA.comment)
 
 		const availableLines = DETAIL_VISIBLE_LINES - disasmStartLine - 1 // -1 for footer
 		const offset = viewState.detailScrollOffset
 		for (let i = 0; i < availableLines; i++) {
-			const instIdx = i + offset
-			if (instIdx < detail.instructions.length) {
-				setLine(disasmStartLine + i, `  ${formatDisassemblyLine(detail.instructions[instIdx]!)}`, DRACULA.foreground)
-			} else {
-				setLine(disasmStartLine + i, "")
-			}
+			const instruction = detail.instructions[i + offset]
+			setLine(disasmStartLine + i, instruction ? `  ${formatDisassemblyLine(instruction)}` : "")
 		}
 
 		// Footer
@@ -409,9 +413,8 @@ export const createContracts = (renderer: CliRenderer): ContractsHandle => {
 			const offset = viewState.detailScrollOffset
 			const availableLines = DETAIL_VISIBLE_LINES - 4 // title + blank + header + footer
 			for (let i = 0; i < availableLines; i++) {
-				const entryIdx = i + offset
-				if (entryIdx < detail.storageEntries.length) {
-					const entry = detail.storageEntries[entryIdx]!
+				const entry = detail.storageEntries[i + offset]
+				if (entry) {
 					setLine(3 + i, `  ${entry.slot.padEnd(68)} ${formatStorageValue(entry.value)}`, SEMANTIC.value)
 				} else {
 					setLine(3 + i, "")

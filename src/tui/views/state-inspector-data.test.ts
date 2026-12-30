@@ -71,22 +71,17 @@ describe("state-inspector-data", () => {
 		it.effect("writes storage that can be read back via dumpState", () =>
 			Effect.gen(function* () {
 				const node = yield* TevmNodeService
-				// Use the first test account
-				const addr = node.accounts[0]!.address
-
-				// Write a storage value
+				const [target] = node.accounts
+				if (!target) throw new Error("Expected a development account for the storage write")
 				const slot = `0x${"00".repeat(32)}`
-				yield* setStorageValue(node, addr, slot, 42n)
+				yield* setStorageValue(node, target.address, slot, 42n)
 
-				// Read back via dumpState
 				const data = yield* getStateInspectorData(node)
-				const account = data.accounts.find((a) => a.address.toLowerCase() === addr.toLowerCase())
-				expect(account).toBeDefined()
-				expect(account!.storage.length).toBeGreaterThanOrEqual(1)
-				// Find slot 0
-				const slotEntry = account!.storage.find((s) => BigInt(s.slot) === 0n)
-				expect(slotEntry).toBeDefined()
-				expect(BigInt(slotEntry!.value)).toBe(42n)
+				const account = data.accounts.find((a) => a.address.toLowerCase() === target.address.toLowerCase())
+				if (!account) throw new Error(`Missing account ${target.address} in the state dump`)
+				const slotEntry = account.storage.find((s) => BigInt(s.slot) === 0n)
+				if (!slotEntry) throw new Error(`Missing storage slot 0 for ${target.address}`)
+				expect(BigInt(slotEntry.value)).toBe(42n)
 			}).pipe(Effect.provide(TevmNode.LocalTest())),
 		)
 	})

@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { firstRpcAccount } from "../../tests/fixtures/dev-account.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import {
 	ethAccounts,
@@ -22,8 +23,7 @@ import {
 /** Send a simple ETH transfer and return the tx hash. */
 const sendSimpleTx = (node: Parameters<typeof ethSendTransaction>[0] & { accounts: readonly { address: string }[] }) =>
 	Effect.gen(function* () {
-		const accounts = (yield* ethAccounts(node)([])) as string[]
-		const sender = accounts[0]!
+		const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 		const result = yield* ethSendTransaction(node)([
 			{
 				from: sender,
@@ -200,8 +200,7 @@ describe("ethGetFilterChanges — log filter", () => {
 			const filterId = yield* ethNewPendingTransactionFilter(node)([])
 
 			// Add a pending transaction
-			const accounts = (yield* ethAccounts(node)([])) as string[]
-			const sender = accounts[0]!
+			const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 			const send = ethSendTransaction(node)([{ from: sender, to: `0x${"22".repeat(20)}`, value: "0x0" }])
 			const first = yield* send
 			expect(yield* ethGetFilterChanges(node)([filterId])).toEqual([first])

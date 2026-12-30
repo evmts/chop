@@ -52,7 +52,7 @@ export interface ContractDetail {
 	readonly instructions: readonly DisassembledInstruction[]
 	/** Extracted function selectors (PUSH4 + EQ pattern). */
 	readonly selectors: readonly ResolvedSelector[]
-	/** First N storage slots. */
+	/** First ten storage slots in the order returned by dumpState. */
 	readonly storageEntries: readonly StorageEntry[]
 }
 
@@ -78,24 +78,18 @@ export interface ContractsViewData {
  * @returns Array of unique 4-byte selectors (0x-prefixed, 8 hex chars)
  */
 export const extractSelectors = (instructions: readonly DisassembledInstruction[]): readonly string[] => {
-	const selectors: string[] = []
-	const seen = new Set<string>()
+	const selectors = new Set<string>()
 
 	for (let i = 0; i < instructions.length - 1; i++) {
-		const inst = instructions[i]!
-		const next = instructions[i + 1]!
+		const inst = instructions[i]
 
 		// PUSH4 is opcode 0x63, EQ is opcode 0x14
-		if (inst.name === "PUSH4" && inst.pushData && next.name === "EQ") {
-			const selector = inst.pushData.toLowerCase()
-			if (!seen.has(selector)) {
-				seen.add(selector)
-				selectors.push(selector)
-			}
+		if (inst?.name === "PUSH4" && inst.pushData && instructions[i + 1]?.name === "EQ") {
+			selectors.add(inst.pushData.toLowerCase())
 		}
 	}
 
-	return selectors
+	return [...selectors]
 }
 
 // ---------------------------------------------------------------------------
@@ -153,10 +147,7 @@ export const getContractDetail = (node: TevmNodeShape, contract: ContractSummary
 		const storageEntries: StorageEntry[] = []
 
 		if (accountDump?.storage) {
-			const entries = Object.entries(accountDump.storage)
-			// Take first 10 entries
-			for (let i = 0; i < Math.min(entries.length, 10); i++) {
-				const [slot, value] = entries[i]!
+			for (const [slot, value] of Object.entries(accountDump.storage).slice(0, 10)) {
 				storageEntries.push({
 					slot: slot.startsWith("0x") ? slot : `0x${slot}`,
 					value: value.startsWith("0x") ? value : `0x${value}`,

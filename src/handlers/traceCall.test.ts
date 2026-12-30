@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { expect } from "vitest"
+import { assert, expect } from "vitest"
 import { bytesToHex } from "../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { traceCallHandler } from "./traceCall.js"
@@ -22,7 +22,8 @@ describe("traceCallHandler", () => {
 			expect(result.structLogs.length).toBe(6)
 
 			// Check first entry: PUSH1 at pc=0
-			const first = result.structLogs[0]!
+			const first = result.structLogs[0]
+			assert.isDefined(first, "Expected result.structLogs[0]")
 			expect(first.pc).toBe(0)
 			expect(first.op).toBe("PUSH1")
 			expect(typeof first.gas).toBe("bigint")
@@ -30,19 +31,22 @@ describe("traceCallHandler", () => {
 			expect(first.stack).toEqual([])
 
 			// Check second entry: PUSH1 at pc=2
-			const second = result.structLogs[1]!
+			const second = result.structLogs[1]
+			assert.isDefined(second, "Expected result.structLogs[1]")
 			expect(second.pc).toBe(2)
 			expect(second.op).toBe("PUSH1")
 			expect(second.stack.length).toBe(1) // 0x42 on stack
 
 			// Check third entry: MSTORE at pc=4
-			const third = result.structLogs[2]!
+			const third = result.structLogs[2]
+			assert.isDefined(third, "Expected result.structLogs[2]")
 			expect(third.pc).toBe(4)
 			expect(third.op).toBe("MSTORE")
 			expect(third.stack.length).toBe(2) // 0x42 and 0x00 on stack
 
 			// Check last entry: RETURN at pc=9
-			const last = result.structLogs[5]!
+			const last = result.structLogs[5]
+			assert.isDefined(last, "Expected result.structLogs[5]")
 			expect(last.op).toBe("RETURN")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)
@@ -78,7 +82,8 @@ describe("traceCallHandler", () => {
 			expect(result.failed).toBe(true)
 			expect(result.structLogs.length).toBe(3)
 
-			const last = result.structLogs[2]!
+			const last = result.structLogs[2]
+			assert.isDefined(last, "Expected result.structLogs[2]")
 			expect(last.op).toBe("REVERT")
 			expect(last.pc).toBe(4)
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
@@ -97,7 +102,8 @@ describe("traceCallHandler", () => {
 
 			const result = yield* traceCallHandler(node)({ data })
 			// STOP entry should have 0x42 on stack
-			const stopLog = result.structLogs[1]!
+			const stopLog = result.structLogs[1]
+			assert.isDefined(stopLog, "Expected result.structLogs[1]")
 			expect(stopLog.op).toBe("STOP")
 			expect(stopLog.stack.length).toBe(1)
 			expect(stopLog.stack[0]).toBe("0000000000000000000000000000000000000000000000000000000000000042")

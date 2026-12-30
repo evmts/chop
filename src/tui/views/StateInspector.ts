@@ -92,25 +92,21 @@ export const initialStateInspectorState: StateInspectorViewState = {
  */
 export const buildFlatTree = (state: StateInspectorViewState): readonly TreeRow[] => {
 	const rows: TreeRow[] = []
-	const filteredAccounts = state.searchQuery
-		? state.accounts.filter((a) => a.address.toLowerCase().includes(state.searchQuery.toLowerCase()))
-		: state.accounts
+	const query = state.searchQuery.toLowerCase()
 
-	for (let i = 0; i < filteredAccounts.length; i++) {
-		const account = filteredAccounts[i]!
-		// Find original index for expansion tracking
-		const originalIndex = state.accounts.indexOf(account)
-		rows.push({ type: "account", accountIndex: originalIndex })
+	for (const [accountIndex, account] of state.accounts.entries()) {
+		if (query && !account.address.toLowerCase().includes(query)) continue
+		rows.push({ type: "account", accountIndex })
 
-		if (state.expandedAccounts.has(originalIndex)) {
-			rows.push({ type: "balance", accountIndex: originalIndex })
-			rows.push({ type: "nonce", accountIndex: originalIndex })
-			rows.push({ type: "code", accountIndex: originalIndex })
-			rows.push({ type: "storageHeader", accountIndex: originalIndex })
+		if (state.expandedAccounts.has(accountIndex)) {
+			rows.push({ type: "balance", accountIndex })
+			rows.push({ type: "nonce", accountIndex })
+			rows.push({ type: "code", accountIndex })
+			rows.push({ type: "storageHeader", accountIndex })
 
-			if (state.expandedStorage.has(originalIndex)) {
+			if (state.expandedStorage.has(accountIndex)) {
 				for (let s = 0; s < account.storage.length; s++) {
-					rows.push({ type: "storageSlot", accountIndex: originalIndex, slotIndex: s })
+					rows.push({ type: "storageSlot", accountIndex, slotIndex: s })
 				}
 			}
 		}

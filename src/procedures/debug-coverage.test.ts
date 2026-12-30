@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { expect } from "vitest"
+import { assert, expect } from "vitest"
 import { bytesToHex } from "../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { debugTraceBlockByHash, debugTraceBlockByNumber, debugTraceCall, debugTraceTransaction } from "./debug.js"
@@ -192,7 +192,8 @@ describe("debugTraceBlockByNumber branch coverage", () => {
 			const results = (yield* debugTraceBlockByNumber(node)(["0x1"])) as Record<string, unknown>[]
 			expect(results.length).toBe(1)
 
-			const entry = results[0]!
+			const entry = results[0]
+			assert.isDefined(entry, "Expected results[0]")
 			expect(typeof entry.txHash).toBe("string")
 
 			const traceResult = entry.result as Record<string, unknown>
@@ -241,7 +242,8 @@ describe("debugTraceBlockByHash branch coverage", () => {
 			const results = (yield* debugTraceBlockByHash(node)([blockHash])) as Record<string, unknown>[]
 			expect(results.length).toBe(1)
 
-			const entry = results[0]!
+			const entry = results[0]
+			assert.isDefined(entry, "Expected results[0]")
 			expect(typeof entry.txHash).toBe("string")
 
 			const traceResult = entry.result as Record<string, unknown>

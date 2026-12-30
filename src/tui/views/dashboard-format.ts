@@ -32,13 +32,13 @@ export const truncateHash = (hash: string): string => {
 
 /** Add commas as thousands separators (locale-independent). */
 export const addCommas = (n: bigint): string => {
-	const s = n.toString()
-	const chars: string[] = []
-	for (let i = 0; i < s.length; i++) {
-		if (i > 0 && (s.length - i) % 3 === 0) chars.push(",")
-		chars.push(s[i]!)
+	const digits = (n < 0n ? -n : n).toString()
+	const firstGroupLength = digits.length % 3 || 3
+	let formatted = digits.slice(0, firstGroupLength)
+	for (let i = firstGroupLength; i < digits.length; i += 3) {
+		formatted += `,${digits.slice(i, i + 3)}`
 	}
-	return chars.join("")
+	return n < 0n ? `-${formatted}` : formatted
 }
 
 // ---------------------------------------------------------------------------

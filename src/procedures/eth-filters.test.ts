@@ -14,6 +14,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { firstRpcAccount } from "../../tests/fixtures/dev-account.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { InvalidParamsError } from "./errors.js"
 import {
@@ -170,8 +171,7 @@ describe("ethNewBlockFilter + ethGetFilterChanges", () => {
 			const filterId = yield* ethNewBlockFilter(node)([])
 
 			// Send a transaction to trigger mining a new block
-			const accounts = (yield* ethAccounts(node)([])) as string[]
-			const sender = accounts[0]!
+			const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 			yield* ethSendTransaction(node)([
 				{
 					from: sender,

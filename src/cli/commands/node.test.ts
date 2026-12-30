@@ -2,6 +2,7 @@ import * as http from "node:http"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { firstRpcAccount } from "../../../tests/fixtures/dev-account.js"
 import { DEFAULT_BALANCE } from "../../node/accounts.js"
 import { formatBanner } from "./node.js"
 
@@ -149,7 +150,7 @@ describe("chop node — E2E", () => {
 
 			// Get the first account address
 			const accountsRes = yield* rpcCall(server.port, "eth_accounts")
-			const addr = (accountsRes.result as string[])[0]!
+			const addr = firstRpcAccount(accountsRes.result)
 
 			// Get balance
 			const balanceRes = yield* rpcCall(server.port, "eth_getBalance", [addr, "latest"])

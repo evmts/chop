@@ -111,10 +111,12 @@ describe("dashboard-data", () => {
 				const node = yield* TevmNodeService
 				yield* node.mining.mine(1)
 				const blocks = yield* getRecentBlocks(node)
-				const block = blocks[0]!
-				expect(typeof block.gasUsed).toBe("bigint")
-				expect(typeof block.timestamp).toBe("bigint")
-				expect(typeof block.txCount).toBe("number")
+				expect(blocks.map((block) => block.number)).toEqual([1n, 0n])
+				for (const block of blocks) {
+					expect(typeof block.gasUsed).toBe("bigint")
+					expect(typeof block.timestamp).toBe("bigint")
+					expect(block.txCount).toBe(0)
+				}
 			}).pipe(Effect.provide(TevmNode.LocalTest())),
 		)
 	})

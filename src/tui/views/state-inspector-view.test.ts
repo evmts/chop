@@ -163,6 +163,32 @@ describe("state-inspector-view", () => {
 	})
 
 	describe("buildFlatTree", () => {
+		it.effect("keeps expanded storage linked to the original account after filtering", () =>
+			Effect.sync(() => {
+				const state = stateWithAccounts({
+					searchQuery: "c518",
+					expandedAccounts: new Set([1]),
+					expandedStorage: new Set([1]),
+				})
+				const tree = buildFlatTree(state)
+				expect(tree).toHaveLength(7)
+				expect(tree[0]).toEqual({ type: "account", accountIndex: 1 })
+				expect(tree[5]).toEqual({ type: "storageSlot", accountIndex: 1, slotIndex: 0 })
+				expect(tree[6]).toEqual({ type: "storageSlot", accountIndex: 1, slotIndex: 1 })
+			}),
+		)
+
+		it.effect("hides expanded accounts and their children when no address matches", () =>
+			Effect.sync(() => {
+				const state = stateWithAccounts({
+					searchQuery: "deadbeef",
+					expandedAccounts: new Set([0, 1]),
+					expandedStorage: new Set([1]),
+				})
+				expect(buildFlatTree(state)).toEqual([])
+			}),
+		)
+
 		it.effect("collapsed accounts produce one row each", () =>
 			Effect.sync(() => {
 				const state = stateWithAccounts()

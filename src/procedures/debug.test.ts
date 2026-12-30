@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { expect } from "vitest"
+import { assert, expect } from "vitest"
 import { bytesToHex } from "../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import { methodRouter } from "./router.js"
@@ -22,7 +22,8 @@ describe("debug_traceCall", () => {
 			expect(structLogs.length).toBe(6)
 
 			// Verify first entry
-			const first = structLogs[0]!
+			const first = structLogs[0]
+			assert.isDefined(first, "Expected structLogs[0]")
 			expect(first.pc).toBe(0)
 			expect(first.op).toBe("PUSH1")
 			expect(typeof first.gas).toBe("string") // hex
@@ -45,7 +46,8 @@ describe("debug_traceCall", () => {
 			const structLogs = result.structLogs as Record<string, unknown>[]
 			expect(structLogs.length).toBe(3)
 
-			const last = structLogs[2]!
+			const last = structLogs[2]
+			assert.isDefined(last, "Expected structLogs[2]")
 			expect(last.op).toBe("REVERT")
 		}).pipe(Effect.provide(TevmNode.LocalTest())),
 	)

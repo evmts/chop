@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { expect } from "vitest"
+import { firstRpcAccount } from "../../tests/fixtures/dev-account.js"
 import { TevmNode, TevmNodeService } from "../node/index.js"
 import type { TransactionReceipt } from "../node/tx-pool.js"
 import { ethAccounts, ethGetTransactionReceipt, ethSendTransaction } from "./eth.js"
@@ -13,8 +14,7 @@ describe("ethSendTransaction — EIP-1559 fields", () => {
 	it.effect("includes maxPriorityFeePerGas when provided", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const accounts = (yield* ethAccounts(node)([])) as string[]
-			const sender = accounts[0]!
+			const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 
 			const result = yield* ethSendTransaction(node)([
 				{
@@ -34,8 +34,7 @@ describe("ethSendTransaction — EIP-1559 fields", () => {
 	it.effect("works with gasPrice (legacy tx)", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const accounts = (yield* ethAccounts(node)([])) as string[]
-			const sender = accounts[0]!
+			const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 
 			const result = yield* ethSendTransaction(node)([
 				{
@@ -54,8 +53,7 @@ describe("ethSendTransaction — EIP-1559 fields", () => {
 	it.effect("includes explicit nonce", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const accounts = (yield* ethAccounts(node)([])) as string[]
-			const sender = accounts[0]!
+			const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 
 			const result = yield* ethSendTransaction(node)([
 				{
@@ -73,8 +71,7 @@ describe("ethSendTransaction — EIP-1559 fields", () => {
 	it.effect("sends with data field", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const accounts = (yield* ethAccounts(node)([])) as string[]
-			const sender = accounts[0]!
+			const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 
 			const result = yield* ethSendTransaction(node)([
 				{
@@ -92,8 +89,7 @@ describe("ethSendTransaction — EIP-1559 fields", () => {
 	it.effect("sends with gas field", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const accounts = (yield* ethAccounts(node)([])) as string[]
-			const sender = accounts[0]!
+			const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 
 			const result = yield* ethSendTransaction(node)([
 				{
@@ -117,8 +113,7 @@ describe("ethGetTransactionReceipt — receipt fields", () => {
 	it.effect("receipt has all required fields with correct types", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const accounts = (yield* ethAccounts(node)([])) as string[]
-			const sender = accounts[0]!
+			const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 
 			// Send a transaction first
 			const txHash = (yield* ethSendTransaction(node)([
@@ -160,8 +155,7 @@ describe("ethGetTransactionReceipt — receipt fields", () => {
 	it.effect("receipt for EIP-1559 tx has type 0x2", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const accounts = (yield* ethAccounts(node)([])) as string[]
-			const sender = accounts[0]!
+			const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 
 			const txHash = (yield* ethSendTransaction(node)([
 				{
@@ -190,8 +184,7 @@ describe("ethGetTransactionReceipt — receipt fields", () => {
 	it.effect("receipt with logs serializes log fields correctly (lines 170-178)", () =>
 		Effect.gen(function* () {
 			const node = yield* TevmNodeService
-			const accounts = (yield* ethAccounts(node)([])) as string[]
-			const sender = accounts[0]!
+			const sender = firstRpcAccount(yield* ethAccounts(node)([]))
 
 			// Send a real transaction to get it mined and stored
 			const txHash = (yield* ethSendTransaction(node)([
