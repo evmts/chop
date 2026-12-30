@@ -149,28 +149,28 @@ describe("Address — functional tests", () => {
 		expect(Address.ZERO_ADDRESS).toBe("0x0000000000000000000000000000000000000000")
 	})
 
-	it("equals compares addresses case-insensitively", () => {
-		expect(
-			Address.equals(
-				"0xd8da6bf26964af9d7eed9e03e53415d37aa96045" as any,
-				"0xD8DA6BF26964AF9D7EED9E03E53415D37AA96045" as any,
-			),
-		).toBe(true)
-	})
+	itEffect.effect("equals matches the same address parsed from upper and lowercase hex", () =>
+		Effect.gen(function* () {
+			const lower = yield* Address.fromHex("0xd8da6bf26964af9d7eed9e03e53415d37aa96045")
+			const upper = yield* Address.fromHex("0xD8DA6BF26964AF9D7EED9E03E53415D37AA96045")
+			expect(Address.equals(lower, upper)).toBe(true)
+		}),
+	)
 
-	it("equals returns false for different addresses", () => {
-		expect(
-			Address.equals(
-				"0xd8da6bf26964af9d7eed9e03e53415d37aa96045" as any,
-				"0x0000000000000000000000000000000000000000" as any,
-			),
-		).toBe(false)
-	})
+	itEffect.effect("equals returns false for addresses that differ only in the last byte", () =>
+		Effect.gen(function* () {
+			const first = yield* Address.fromHex("0x0000000000000000000000000000000000000000")
+			const next = yield* Address.fromHex("0x0000000000000000000000000000000000000001")
+			expect(Address.equals(first, next)).toBe(false)
+		}),
+	)
 
-	it("equals with same lowercase addresses", () => {
-		const addr = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045" as any
-		expect(Address.equals(addr, addr)).toBe(true)
-	})
+	itEffect.effect("equals accepts the same address twice", () =>
+		Effect.gen(function* () {
+			const address = yield* Address.fromHex("0xd8da6bf26964af9d7eed9e03e53415d37aa96045")
+			expect(Address.equals(address, address)).toBe(true)
+		}),
+	)
 
 	it("isAddress works as alias for validation", () => {
 		expect(typeof Address.isAddress).toBe("function")
@@ -428,7 +428,8 @@ describe("Hash — actual computation tests", () => {
 		Effect.gen(function* () {
 			const nonZero = new Uint8Array(32)
 			nonZero[0] = 0x01
-			const result = yield* Hash.isZero(nonZero as any)
+			const hash = yield* Hash.fromBytes(nonZero)
+			const result = yield* Hash.isZero(hash)
 			expect(result).toBe(false)
 		}),
 	)

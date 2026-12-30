@@ -18,6 +18,8 @@ npm install -g ./tevm-chop-0.2.0.tgz
 
 ## Quick Start
 
+The transfer example runs offline. It encodes a call and reads its arguments back without submitting a transaction. JSON preserves integer arguments as decimal strings, including values too large for a JavaScript number.
+
 ```bash
 # Hash data
 chop keccak "transfer(address,uint256)"
@@ -30,6 +32,12 @@ chop sig "transfer(address,uint256)"
 call=$(chop calldata "transfer(address,uint256)" 0x1111111111111111111111111111111111111111 42)
 chop calldata-decode "transfer(address,uint256)" "$call" --json
 # {"name":"transfer","args":["0x1111111111111111111111111111111111111111","42"]}
+
+# Read the same call one argument per line
+chop calldata-decode "transfer(address,uint256)" "$call"
+# transfer(address,uint256)
+# 0x1111111111111111111111111111111111111111
+# 42
 
 # Convert units
 chop from-wei 1000000000000000000

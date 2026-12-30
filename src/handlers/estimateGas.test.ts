@@ -86,7 +86,10 @@ describe("estimateGasHandler", () => {
 				...node,
 				evm: {
 					...node.evm,
-					executeAsync: (...args: Parameters<typeof node.evm.executeAsync>) => (runs++, node.evm.executeAsync(...args)),
+					executeAsync: (...args: Parameters<typeof node.evm.executeAsync>) => {
+						runs++
+						return node.evm.executeAsync(...args)
+					},
 				},
 			}
 			expect(yield* estimateGasHandler(counted)({ to: outer })).toBe(estimate)

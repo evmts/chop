@@ -126,16 +126,21 @@ describe("README quick start", () => {
 		expect(await ok(step("keccak").args)).toMatch(/^0xa9059cbb/)
 		const recipient = "0x1111111111111111111111111111111111111111"
 		const encode = `calldata ${transfer} ${recipient} 42`
-		const decode = step("calldata-decode")
-		expect(decode.args).toBe(`calldata-decode ${transfer} "$call" --json`)
-		expect(firstBlock("## Quick Start")).toContain(`call=$(chop ${encode})
-chop ${decode.args}`)
+		const json = step("calldata-decode")
+		const plain = quickStart.find(({ args }) => args === `calldata-decode ${transfer} "$call"`)
+		if (!plain) throw new Error("Missing plain text transfer example")
+		expect(json.args).toBe(`${plain.args} --json`)
+		expect(firstBlock("## Quick Start")).toContain(`call=$(chop ${encode})\nchop ${json.args}`)
 
 		const encoded = await ok(encode)
 		expect(encoded).toBe(`0xa9059cbb${recipient.slice(2).padStart(64, "0")}${"2a".padStart(64, "0")}`)
-		const output = await ok(decode.args.replace('"$call"', encoded))
-		expect(decode.printed).toEqual([output])
+		const output = await ok(json.args.replace('"$call"', encoded))
+		expect(json.printed).toEqual([output])
 		expect(JSON.parse(output)).toEqual({ name: "transfer", args: [recipient, "42"] })
+
+		const lines = await ok(plain.args.replace('"$call"', encoded))
+		expect(lines.split("\n")).toEqual(plain.printed)
+		expect(plain.printed).toEqual(["transfer(address,uint256)", recipient, "42"])
 	})
 })
 

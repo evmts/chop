@@ -9,19 +9,13 @@ import { hexToBytes } from "../../evm/conversions.js"
 import { TevmNode, TevmNodeService } from "../../node/index.js"
 import { startRpcServer } from "../../rpc/server.js"
 import {
-	balanceCommand,
 	balanceHandler,
-	blockNumberCommand,
 	blockNumberHandler,
-	callCommand,
 	callHandler,
-	chainIdCommand,
 	chainIdHandler,
-	codeCommand,
 	codeHandler,
-	nonceCommand,
 	nonceHandler,
-	storageCommand,
+	rpcCommands,
 	storageHandler,
 } from "./rpc.js"
 
@@ -517,232 +511,50 @@ describe("storageHandler — with set storage values", () => {
 	)
 })
 
-// ============================================================================
-// In-process Command execution tests — covers Command.make bodies
-// (lines 152-259, 281-289 in rpc.ts)
-// ============================================================================
+// Run the registered commands with a fresh node and an Effect-local output capture.
+// Command.run strips the executable and script from argv.
+const runRpc = Command.run(Command.make("test").pipe(Command.withSubcommands(rpcCommands)), {
+	name: "test",
+	version: "0.0.0",
+})
 
-/**
- * Helper to run a Command in-process with the given argv.
- * This exercises the Command.make body code (option parsing, JSON formatting,
- * Console.log, Effect.provide(FetchHttpClient.layer), handleCommandErrors).
- *
- * Command.run expects process.argv format: [node, script, ...args]
- * The first two elements are stripped, so actual args start at index 2.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const runCommand = (cmd: Command.Command<any, any, any, any>, argv: string[]) => {
-	const runner = Command.run(Command.make("test").pipe(Command.withSubcommands([cmd])), {
-		name: "test",
-		version: "0.0.0",
-	})
-	return runner(["node", "script", ...argv]).pipe(Effect.provide(NodeContext.layer))
-}
+const address = "0x0000000000000000000000000000000000000000"
+const slot = "0x0000000000000000000000000000000000000000000000000000000000000000"
+const cases = [
+	{ argv: ["chain-id"], text: "31337", json: { chainId: "31337" } },
+	{ argv: ["block-number"], text: "0", json: { blockNumber: "0" } },
+	{ argv: ["balance", address], text: "0", json: { address, balance: "0" } },
+	{ argv: ["nonce", address], text: "0", json: { address, nonce: "0" } },
+	{ argv: ["code", address], text: "0x", json: { address, code: "0x" } },
+	{ argv: ["storage", address, slot], text: slot, json: { address, slot, value: slot } },
+	{ argv: ["call", "--to", address], text: "0x", json: { to: address, result: "0x" } },
+]
 
-const ZERO_ADDR = "0x0000000000000000000000000000000000000000"
-const ZERO_SLOT = "0x0000000000000000000000000000000000000000000000000000000000000000"
-
-describe("Command.make bodies — in-process execution", () => {
-	it.effect(
-		"chainIdCommand runs successfully in-process",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(chainIdCommand, ["chain-id", "-r", `http://127.0.0.1:${server.port}`])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"chainIdCommand with --json flag runs successfully",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(chainIdCommand, ["chain-id", "-r", `http://127.0.0.1:${server.port}`, "--json"])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"blockNumberCommand runs successfully in-process",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(blockNumberCommand, ["block-number", "-r", `http://127.0.0.1:${server.port}`])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"blockNumberCommand with --json flag runs successfully",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(blockNumberCommand, ["block-number", "-r", `http://127.0.0.1:${server.port}`, "--json"])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"balanceCommand runs successfully in-process",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(balanceCommand, ["balance", ZERO_ADDR, "-r", `http://127.0.0.1:${server.port}`])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"balanceCommand with --json flag runs successfully",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(balanceCommand, ["balance", ZERO_ADDR, "-r", `http://127.0.0.1:${server.port}`, "--json"])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"nonceCommand runs successfully in-process",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(nonceCommand, ["nonce", ZERO_ADDR, "-r", `http://127.0.0.1:${server.port}`])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"nonceCommand with --json flag runs successfully",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(nonceCommand, ["nonce", ZERO_ADDR, "-r", `http://127.0.0.1:${server.port}`, "--json"])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"codeCommand runs successfully in-process",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(codeCommand, ["code", ZERO_ADDR, "-r", `http://127.0.0.1:${server.port}`])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"codeCommand with --json flag runs successfully",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(codeCommand, ["code", ZERO_ADDR, "-r", `http://127.0.0.1:${server.port}`, "--json"])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"storageCommand runs successfully in-process",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(storageCommand, ["storage", ZERO_ADDR, ZERO_SLOT, "-r", `http://127.0.0.1:${server.port}`])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"storageCommand with --json flag runs successfully",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(storageCommand, [
-						"storage",
-						ZERO_ADDR,
-						ZERO_SLOT,
-						"-r",
-						`http://127.0.0.1:${server.port}`,
-						"--json",
-					])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"callCommand runs successfully in-process (no sig)",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(callCommand, ["call", "--to", ZERO_ADDR, "-r", `http://127.0.0.1:${server.port}`])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
-
-	it.effect(
-		"callCommand with --json flag runs successfully",
-		() =>
-			Effect.gen(function* () {
-				const node = yield* TevmNodeService
-				const server = yield* startRpcServer({ port: 0 }, node)
-				try {
-					yield* runCommand(callCommand, ["call", "--to", ZERO_ADDR, "-r", `http://127.0.0.1:${server.port}`, "--json"])
-				} finally {
-					yield* server.close()
-				}
-			}).pipe(Effect.provide(TevmNode.LocalTest())) as Effect.Effect<void>,
-	)
+describe("RPC command output", () => {
+	for (const { argv, text, json } of cases) {
+		for (const asJson of [false, true]) {
+			it.effect(`chop ${argv[0]} prints ${asJson ? "JSON" : "text"}`, () =>
+				Effect.gen(function* () {
+					const node = yield* TevmNodeService
+					const current = yield* Effect.console
+					const lines: Array<readonly unknown[]> = []
+					const server = yield* startRpcServer({ port: 0 }, node)
+					try {
+						const args = ["node", "script", ...argv, "-r", `http://127.0.0.1:${server.port}`]
+						if (asJson) args.push("--json")
+						yield* runRpc(args).pipe(
+							Effect.provide(NodeContext.layer),
+							Effect.withConsole({
+								...current,
+								log: (...values) => Effect.sync(() => void lines.push(values)),
+							}),
+						)
+						expect(lines).toEqual([[asJson ? JSON.stringify(json) : text]])
+					} finally {
+						yield* server.close()
+					}
+				}).pipe(Effect.provide(TevmNode.LocalTest())),
+			)
+		}
+	}
 })
