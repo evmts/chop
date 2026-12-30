@@ -31,6 +31,11 @@ const Signature = struct {
         return .{ .name = name, .inputs = inputs, .outputs = outputs };
     }
 
+    fn canonical(self: Signature, a: Allocator) !Text {
+        if (self.name.len == 0) return error.MissingFunctionName;
+        return abi.createFunctionSignature(a, self.name, self.inputs);
+    }
+
     // Only scalar types have a single, unambiguous comma-separated group.
     fn group(a: Allocator, rest: *Text) ![]const Type {
         if (rest.*[0] != '(') return error.InvalidSignature;
@@ -123,14 +128,14 @@ fn encodeCommand(ctx: *Context, args: []const Text, with_selector: bool) !void {
     defer arena.deinit();
     const a = arena.allocator();
     const sig = try Signature.parse(a, args[0]);
-    if (with_selector and sig.name.len == 0) return error.MissingFunctionName;
+    const call = if (with_selector) try sig.canonical(a) else null;
     if (sig.inputs.len != args.len - 1) return error.ArgCountMismatch;
 
     const values = try a.alloc(Value, sig.inputs.len);
     for (values, sig.inputs, args[1..]) |*v, kind, arg| v.* = try argument(a, kind, arg);
     const data = try abi.encodeAbiParameters(a, values);
-    const prefix = if (with_selector)
-        try std.fmt.allocPrint(a, "{x}", .{abi.computeSelector(try abi.createFunctionSignature(a, sig.name, sig.inputs))})
+    const prefix = if (call) |signature|
+        try std.fmt.allocPrint(a, "{x}", .{abi.computeSelector(signature)})
     else
         "";
     const line = if (ctx.format == .json)
@@ -170,8 +175,16 @@ fn formatValue(a: Allocator, kind: Type, value: Value) !Text {
 }
 
 pub fn decode(ctx: *Context, args: []const Text) cli.CliError!void {
+    return decodeCommand(ctx, args, false);
+}
+
+pub fn calldataDecode(ctx: *Context, args: []const Text) cli.CliError!void {
+    return decodeCommand(ctx, args, true);
+}
+
+fn decodeCommand(ctx: *Context, args: []const Text, with_selector: bool) !void {
     if (args.len != 2) {
-        try ctx.err("Usage: chop abi-decode <signature> <data>\n", .{});
+        try ctx.err("Usage: chop {s} <signature> <data>\n", .{if (with_selector) "calldata-decode" else "abi-decode"});
         return if (args.len < 2) error.MissingArgument else error.ArgCountMismatch;
     }
 
@@ -179,8 +192,16 @@ pub fn decode(ctx: *Context, args: []const Text) cli.CliError!void {
     defer arena.deinit();
     const a = arena.allocator();
     const sig = try Signature.parse(a, args[0]);
-    const types = if (sig.outputs.len != 0) sig.outputs else sig.inputs;
-    const data = try readHex(a, args[1]);
+    const call = if (with_selector) try sig.canonical(a) else null;
+    const types = if (with_selector or sig.outputs.len == 0) sig.inputs else sig.outputs;
+    var data = try readHex(a, args[1]);
+    if (call) |signature| {
+        const selector = abi.computeSelector(signature);
+        if (data.len < selector.len) return error.MissingSelector;
+        if (!std.mem.eql(u8, data[0..selector.len], &selector)) return error.SelectorMismatch;
+        // Dynamic offsets are relative to the first byte after the selector.
+        data = data[selector.len..];
+    }
     try checkLayout(data, types);
 
     const wire_types = try a.dupe(Type, types);
@@ -195,9 +216,17 @@ pub fn decode(ctx: *Context, args: []const Text) cli.CliError!void {
     for (fields, types, values) |*field, kind, value| field.* = try formatValue(a, kind, value);
 
     if (ctx.format == .json) {
-        try ctx.stdout.writeAll(try std.json.Stringify.valueAlloc(a, .{ .result = fields }, .{}));
+        const line = if (with_selector)
+            try std.json.Stringify.valueAlloc(a, .{ .name = sig.name, .args = fields }, .{})
+        else
+            try std.json.Stringify.valueAlloc(a, .{ .result = fields }, .{});
+        try ctx.stdout.writeAll(line);
         try ctx.stdout.writeAll("\n");
     } else {
+        if (call) |signature| {
+            try ctx.stdout.writeAll(signature);
+            try ctx.stdout.writeAll("\n");
+        }
         for (fields) |field| {
             try ctx.stdout.writeAll(field);
             try ctx.stdout.writeAll("\n");

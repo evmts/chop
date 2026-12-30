@@ -26,11 +26,10 @@ chop keccak "transfer(address,uint256)"
 chop sig "transfer(address,uint256)"
 # 0xa9059cbb
 
-# Encode calldata
-chop calldata "transfer(address,uint256)" 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045 1000
-
-# Decode calldata
-chop calldata-decode "transfer(address,uint256)" 0xa9059cbb...
+# Encode a call, then decode its arguments
+call=$(chop calldata "transfer(address,uint256)" 0x1111111111111111111111111111111111111111 42)
+chop calldata-decode "transfer(address,uint256)" "$call" --json
+# {"name":"transfer","args":["0x1111111111111111111111111111111111111111","42"]}
 
 # Convert units
 chop from-wei 1000000000000000000
@@ -52,6 +51,8 @@ chop block-number -r http://localhost:8545
 ## CLI Reference
 
 ### ABI Encoding
+
+To try the experimental Zig executable, follow the [native ABI instructions](CONTRIBUTING.md#native-abi-commands). It supports scalar arguments. The commands below use the installed TypeScript CLI.
 
 | Command | Description |
 |---------|-------------|

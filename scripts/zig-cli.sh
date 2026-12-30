@@ -48,3 +48,25 @@ status=0
 test "$status" -eq 1
 test ! -s "$tmp/out"
 printf '%s\n' 'error: error.InvalidNumber' | cmp - "$tmp/err"
+
+"$tmp/chop-native" calldata-decode 'totalSupply()(uint256)' 0x18160ddd >"$tmp/out" 2>"$tmp/err"
+printf '%s\n' 'totalSupply()' | cmp - "$tmp/out"
+test ! -s "$tmp/err"
+"$tmp/chop-native" cdd 'totalSupply()' 0x18160ddd --json >"$tmp/out" 2>"$tmp/err"
+printf '%s\n' '{"name":"totalSupply","args":[]}' | cmp - "$tmp/out"
+test ! -s "$tmp/err"
+status=0
+"$tmp/chop-native" cdd 'totalSupply()' 0x18160dde >"$tmp/out" 2>"$tmp/err" || status=$?
+test "$status" -eq 1
+test ! -s "$tmp/out"
+printf '%s\n' 'error: error.SelectorMismatch' | cmp - "$tmp/err"
+
+call=$("$tmp/chop-native" calldata 'f(int256)' -1)
+"$tmp/chop-native" cdd 'f(int)' "$call" --json >"$tmp/out" 2>"$tmp/err"
+printf '%s\n' '{"name":"f","args":["-1"]}' | cmp - "$tmp/out"
+test ! -s "$tmp/err"
+status=0
+"$tmp/chop-native" cdd 'f(int)' >"$tmp/out" 2>"$tmp/err" || status=$?
+test "$status" -eq 1
+test ! -s "$tmp/out"
+printf '%s\n' 'Usage: chop calldata-decode <signature> <data>' 'error: error.MissingArgument' | cmp - "$tmp/err"

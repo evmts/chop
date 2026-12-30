@@ -123,3 +123,33 @@ test "reject truncated, noncanonical and trailing data before emitting any value
     try check(abi.decode, .text, &.{ "(uint8)", "0x" ++ ff }, error.NonCanonicalData);
     try check(abi.decode, .text, &.{ "(int8)", "0x" ++ "0" ** 62 ++ "ff" }, error.NonCanonicalData);
 }
+
+test "calldata-decode checks the selector and reads inputs even when outputs are present" {
+    const signature = "transfer(address,uint256)";
+    try check(abi.calldataDecode, .text, &.{ " transfer(address, uint)(bool) ", transfer }, signature ++ "\n" ++ address ++ "\n42\n");
+    try check(abi.calldataDecode, .json, &.{ signature, transfer }, "{\"name\":\"transfer\",\"args\":[\"" ++ address ++ "\",\"42\"]}\n");
+    try check(abi.calldataDecode, .text, &.{ "totalSupply()(uint256)", "18160DDD" }, "totalSupply()\n");
+    try check(abi.calldataDecode, .json, &.{ "totalSupply()", "0x18160ddd" }, "{\"name\":\"totalSupply\",\"args\":[]}\n");
+}
+
+test "calldata dynamic offsets start after the selector" {
+    const offset = "0" ** 62 ++ "20";
+    const payload = "0x368b8772" ++ offset ++ "0" ** 63 ++ "3" ++ "61220a" ++ "0" ** 58;
+    try check(abi.calldataDecode, .json, &.{ "setMessage(string)", payload }, "{\"name\":\"setMessage\",\"args\":[\"a\\\"\\n\"]}\n");
+    try check(abi.calldataDecode, .text, &.{ "setMessage(string)", "0x368b8772" ++ zero ++ zero }, error.InvalidAbiOffset);
+    try check(abi.calldataDecode, .json, &.{ "setMessage(string)", "0x368b8772" ++ offset ++ one ++ "ff" ++ "0" ** 62 }, error.InvalidUtf8);
+}
+
+test "invalid calldata fails before printing the signature or any arguments" {
+    try check(abi.calldataDecode, .text, &.{"totalSupply()"}, error.MissingArgument);
+    try check(abi.calldataDecode, .text, &.{ "totalSupply()", "0x18160ddd", "extra" }, error.ArgCountMismatch);
+    try check(abi.calldataDecode, .text, &.{ "(address,uint256)", transfer }, error.MissingFunctionName);
+    try check(abi.calldataDecode, .json, &.{ "totalSupply()", "0x18160dd" }, error.InvalidHex);
+    for ([_]Text{ "0x", "0x18", "0x1816", "0x18160d" }) |short|
+        try check(abi.calldataDecode, .text, &.{ "totalSupply()", short }, error.MissingSelector);
+    try check(abi.calldataDecode, .json, &.{ "approve(address,uint256)", transfer }, error.SelectorMismatch);
+    try check(abi.calldataDecode, .text, &.{ "transfer(address,uint8)", transfer }, error.SelectorMismatch);
+    try check(abi.calldataDecode, .json, &.{ "transfer(address,uint256)", "0xa9059cbb00" }, error.InvalidAbiData);
+    try check(abi.calldataDecode, .text, &.{ "transfer(address,uint256)", "0xa9059cbb" ++ addr_word }, error.InvalidAbiData);
+    try check(abi.calldataDecode, .text, &.{ "totalSupply()", "0x18160ddd" ++ zero }, error.TrailingAbiData);
+}

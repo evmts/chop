@@ -48,12 +48,18 @@ To try the command dispatcher on its own, build a separate executable. This leav
 sh scripts/zig-cli.sh build -O ReleaseSafe
 zig-out/bin/chop-native calldata 'totalSupply()(uint256)'
 # 0x18160ddd
+call=$(zig-out/bin/chop-native calldata 'transfer(address,uint256)' 0x1111111111111111111111111111111111111111 42)
+zig-out/bin/chop-native calldata-decode 'transfer(address,uint256)(bool)' "$call" --json
+# {"name":"transfer","args":["0x1111111111111111111111111111111111111111","42"]}
 data=$(zig-out/bin/chop-native abi-encode '(int8,bool)' -1 true)
 zig-out/bin/chop-native abi-decode '(int8,bool)' "$data" --json
 # {"result":["-1","true"]}
 ```
 
+For a comparison with the TypeScript CLI, keep the ReleaseSafe binary above, run `bun install --frozen-lockfile --ignore-scripts` in the root, then run `node scripts/test-calldata.mjs`. The script calls both executables for each case and compares the full encoded call and the decoded text and JSON. It runs offline after installation and needs no RPC connection.
+
 - `abi-encode` reads the first group in a signature. `calldata` also requires a name. Function names start with an ASCII letter or underscore and may also contain digits after the first character. The selector uses the canonical input list, so `transfer(address, uint)(bool)` has the same selector as `transfer(address,uint256)`.
 - `abi-decode` reads the second group when it contains at least one type. Otherwise it reads the first. Supply parameter data without a selector. Text mode prints one value per line. JSON mode returns an array of strings under `result`, preserving all integer digits. The native encoding commands retain the keys `encoded` and `calldata`.
+- `calldata-decode` (alias `cdd`) takes a named signature and the full call. It verifies the first four bytes against the canonical signature, then decodes the inputs even when a return type is present. Text output starts with the canonical signature followed by one line per argument. Use `--json` to preserve embedded newlines. A selector mismatch exits with status 1 and no standard output. To try it, use `approve(address,uint256)` with the same `"$call"` above.
 - Use `address`, `bool` (`true`, `false`, `1`, `0`), UTF-8 `string`, dynamic `bytes`, or fixed bytes of length 1, 2, 3, 4, 8, 16 or 32. Signed and unsigned integer widths are 8, 16, 32, 64, 128 and 256. `int` and `uint` expand to 256 bits. Use decimal integers or unsigned hexadecimal notation with a `0x` prefix. Addresses and byte strings use whole hexadecimal bytes.
-- Unknown types, malformed groups, out-of-range numbers, invalid padding, gaps, overlapping tails and trailing data are errors. Keep using the TypeScript CLI for arrays, packed encoding and `calldata-decode`. The native parser accepts scalar types without parameter names or tuples.
+- Unknown types, malformed groups, out-of-range numbers, invalid padding, gaps, overlapping tails and trailing data are errors. Keep using the TypeScript CLI for arrays and packed encoding. The native parser accepts scalar types without parameter names or tuples.

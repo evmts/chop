@@ -149,6 +149,10 @@ fn dispatchCommand(ctx: *Context, cmd: []const u8, args: []const []const u8) u8 
         commands.abi.decode(ctx, args) catch |e| return handleError(ctx, e);
         return 0;
     }
+    if (std.mem.eql(u8, cmd, "calldata-decode") or std.mem.eql(u8, cmd, "cdd")) {
+        commands.abi.calldataDecode(ctx, args) catch |e| return handleError(ctx, e);
+        return 0;
+    }
     if (std.mem.eql(u8, cmd, "calldata") or std.mem.eql(u8, cmd, "cd")) {
         commands.abi.calldata(ctx, args) catch |e| return handleError(ctx, e);
         return 0;
@@ -254,6 +258,7 @@ fn printHelp(file: std.fs.File) !void {
         \\    abi-encode, ae         ABI encode arguments
         \\    abi-decode, ad         ABI decode data
         \\    calldata, cd           Encode function calldata
+        \\    calldata-decode, cdd   Verify selector and decode function arguments
         \\
         \\  Hex:
         \\    concat-hex, ch         Concatenate hex strings
