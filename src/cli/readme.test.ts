@@ -124,10 +124,18 @@ describe("README quick start", () => {
 
 	it("hashes, encodes and decodes the documented transfer", async () => {
 		expect(await ok(step("keccak").args)).toMatch(/^0xa9059cbb/)
-		const encoded = await ok(step("calldata ").args)
-		const decode = step("calldata-decode").args
-		expect(encoded.startsWith((/0x[0-9a-f]+(?=\.\.\.)/.exec(decode) as RegExpExecArray)[0])).toBe(true)
-		expect(await ok(decode.replace(/0x\S+$/, encoded))).toMatch(/1000/)
+		const recipient = "0x1111111111111111111111111111111111111111"
+		const encode = `calldata ${transfer} ${recipient} 42`
+		const decode = step("calldata-decode")
+		expect(decode.args).toBe(`calldata-decode ${transfer} "$call" --json`)
+		expect(firstBlock("## Quick Start")).toContain(`call=$(chop ${encode})
+chop ${decode.args}`)
+
+		const encoded = await ok(encode)
+		expect(encoded).toBe(`0xa9059cbb${recipient.slice(2).padStart(64, "0")}${"2a".padStart(64, "0")}`)
+		const output = await ok(decode.args.replace('"$call"', encoded))
+		expect(decode.printed).toEqual([output])
+		expect(JSON.parse(output)).toEqual({ name: "transfer", args: [recipient, "42"] })
 	})
 })
 
