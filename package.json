@@ -62,7 +62,7 @@
 		"@opentui/core": "0.9.19",
 		"@paulmillr/trusted-setups": "0.3.0",
 		"@tevm/voltaire": "0.7.0",
-		"effect": "3.22.6",
+		"effect": "4.2.2",
 		"micro-eth-signer": "0.21.0",
 		"solc": "0.8.39",
 		"voltaire-effect": "1.0.1",
