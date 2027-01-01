@@ -1,0 +1,65 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:06.417
+Your contract should emit an event. Here is how to
+prove it with Chop, using only your own machine.
+
+2
+00:00:06.417 --> 00:00:11.542
+First, start the built-in development node. It listens only on your computer.
+
+3
+00:00:11.542 --> 00:00:17.250
+In a second terminal, ask for the chain ID. An answer of 31337 means the node is ready.
+
+4
+00:00:17.250 --> 00:00:22.458
+Next, turn the event signature into the value that Ethereum stores in the log.
+
+5
+00:00:22.458 --> 00:00:28.333
+That value is a hash of the signature. Every Transfer event carries it as its first topic.
+
+6
+00:00:28.333 --> 00:00:35.125
+Deploy the contract by sending its bytecode. This one
+can either emit two events, or emit one and revert.
+
+7
+00:00:35.125 --> 00:00:40.250
+Reading the code back confirms that the contract is installed at its address.
+
+8
+00:00:40.250 --> 00:00:44.750
+Now call the contract with no data, and keep the transaction hash.
+
+9
+00:00:44.750 --> 00:00:49.833
+The receipt is your first proof. It reports success, and it counts two logs.
+
+10
+00:00:49.833 --> 00:00:56.500
+Then filter by contract address and topic. Chop
+returns the Transfer event, with 7 as its second topic.
+
+11
+00:00:56.500 --> 00:01:02.625
+The second event has no topics, so the filter leaves it out. That shows the filter is working.
+
+12
+00:01:02.625 --> 00:01:08.833
+A good test can also fail. Send one byte of data
+and the contract reverts: zero logs this time.
+
+13
+00:01:08.833 --> 00:01:14.917
+Count the contract's logs again. There are still two, so the failed call left nothing behind.
+
+14
+00:01:14.917 --> 00:01:20.750
+Those four checks tell you that the event fired, and that you would notice if it had not.
+
+15
+00:01:20.750 --> 00:01:26.292
+For real compiled contracts, run the same query commands against a local Anvil node.

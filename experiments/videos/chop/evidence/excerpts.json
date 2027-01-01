@@ -1,0 +1,70 @@
+{
+ "router": {
+  "file": "src/procedures/router.ts",
+  "start": 195,
+  "lines": [
+   "const resolved = resolveMethodAlias(method)",
+   "const factory = methods[resolved]",
+   "if (!factory) {",
+   "  return Effect.fail(new MethodNotFoundError({ method }))",
+   "}",
+   "return factory(node)(params)"
+  ]
+ },
+ "send": {
+  "file": "src/handlers/sendTransaction.ts",
+  "start": 176,
+  "lines": [
+   "if (result._tag === \"None\") return halted",
+   "const { success, output, gasUsed, storageWrites = [], logs = [] } = result.value",
+   "if (!success) return { ...halted, gasUsed }",
+   "",
+   "const code = isCreate ? output : new Uint8Array(0)",
+   "const total = gasUsed + BigInt(code.length) * CODE_DEPOSIT_GAS_PER_BYTE",
+   "if (code.length > MAX_CODE_SIZE || code[0] === 0xef || total > tx.gas) return halted",
+   "return { status: 1, gasUsed: total, address, code, storageWrites, logs }"
+  ]
+ },
+ "evm": {
+  "file": "src/evm/wasm.ts",
+  "start": 496,
+  "lines": [
+   "const topics = stack",
+   "  .splice(stack.length - topicCount, topicCount)",
+   "  .reverse()",
+   "  .map(bigintToBytes32)",
+   "const data = size === 0n ? new Uint8Array(0) : memory.slice(Number(offset), Number(offset + size))",
+   "logs.push({ address: address ?? new Uint8Array(20), topics, data })",
+   "return logGasCost(opcode, size)"
+  ]
+ },
+ "mining": {
+  "file": "src/node/mining.ts",
+  "start": 198,
+  "lines": [
+   "logs: (tx.logs ?? []).map((log) => ({",
+   "  ...log,",
+   "  blockNumber,",
+   "  transactionHash: tx.hash,",
+   "  transactionIndex: txIndex,",
+   "  blockHash: block.hash,",
+   "  logIndex: logIndex++,",
+   "  removed: false,",
+   "})),"
+  ]
+ },
+ "logs": {
+  "file": "src/handlers/getLogs.ts",
+  "start": 128,
+  "lines": [
+   "if (!receipt || receipt.blockHash !== block.hash) continue",
+   "",
+   "// Filter logs",
+   "for (const log of receipt.logs) {",
+   "  if (matchesAddress(log, params.address) && matchesTopics(log, params.topics)) {",
+   "    allLogs.push(log)",
+   "  }",
+   "}"
+  ]
+ }
+}

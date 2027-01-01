@@ -1,0 +1,9 @@
+{
+ "date": "2026-12-25",
+ "command": "bunx vitest run src/ --maxWorkers=2",
+ "files_passed": 190,
+ "files_failed": 1,
+ "passed": 3778,
+ "failed": 4,
+ "failed_tests": "src/cli/commands/bytecode.test.ts, chop 4byte and chop 4byte-event (E2E); they call api.openchain.xyz, which was not reachable in the sandbox"
+}
